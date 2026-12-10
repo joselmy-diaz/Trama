@@ -677,3 +677,45 @@ bool trama_actions_validate(
 ) {
     return validate_node_actions(root, context, error, error_size);
 }
+
+static const char *context_scope_get(void *self, const char *name) {
+    return trama_context_get(self, name);
+}
+
+static bool context_scope_set(
+    void *self,
+    const char *name,
+    const char *value,
+    char *error,
+    size_t error_size
+) {
+    return trama_context_set(self, name, value, error, error_size);
+}
+
+static bool context_scope_dispatch(
+    void *self,
+    const MarkupNode *node,
+    const char *event_name,
+    const char *handler,
+    char *error,
+    size_t error_size
+) {
+    (void)node;
+    (void)event_name;
+    return trama_action_execute(self, handler, error, error_size);
+}
+
+void trama_context_bind_scope(TramaContext *context, TramaScope *scope) {
+    if (!scope) {
+        return;
+    }
+    scope->values = (TramaValueStore) {
+        .self = context,
+        .get = context_scope_get,
+        .set = context_scope_set
+    };
+    scope->events = (TramaEventSink) {
+        .self = context,
+        .dispatch = context_scope_dispatch
+    };
+}

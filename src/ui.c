@@ -13,12 +13,12 @@
 static const MarkupNode *last_hover_node;
 static const MarkupNode *inspected_node;
 static const MarkupNode *selected_text_node;
-static TramaContext *selected_text_context;
+static TramaScope *selected_text_scope;
 static const TramaEventState *frame_events;
 static void *clay_memory;
 static char focused_input[MARKUP_MAX_NAME_LENGTH];
 static const MarkupNode *focused_input_node;
-static TramaContext *focused_input_context;
+static TramaScope *focused_input_scope;
 static Clay_ElementId focused_input_id;
 static bool focused_input_id_found;
 static bool focused_input_placeholder;
@@ -49,7 +49,7 @@ static size_t utf8_next_offset(const char *text, size_t length, size_t offset);
 static size_t utf8_previous_offset(const char *text, size_t offset);
 static bool execute_layout_bytecode(
     const TramaBytecode *program,
-    TramaContext *context,
+    TramaScope *scope,
     char *error,
     size_t error_size
 );
@@ -72,7 +72,7 @@ static size_t utf8_clamp_offset(const char *text, size_t length, size_t offset) 
 static void clear_input_focus(void) {
     focused_input[0] = '\0';
     focused_input_node = NULL;
-    focused_input_context = NULL;
+    focused_input_scope = NULL;
     focused_input_id_found = false;
     focused_input_placeholder = false;
     focused_input_viewport_width = 0.0f;
@@ -129,7 +129,7 @@ void trama_ui_destroy(void) {
     clay_memory = NULL;
     clear_input_focus();
     selected_text_node = NULL;
-    selected_text_context = NULL;
+    selected_text_scope = NULL;
     inspected_node = NULL;
     last_hover_node = NULL;
     selection_anchor = 0;
@@ -147,7 +147,7 @@ void trama_ui_reset_page_state(void) {
     last_hover_node = NULL;
     inspected_node = NULL;
     selected_text_node = NULL;
-    selected_text_context = NULL;
+    selected_text_scope = NULL;
     clear_input_focus();
     selection_anchor = 0;
     selection_caret = 0;
@@ -157,6 +157,20 @@ void trama_ui_reset_page_state(void) {
     // El clic que provoco el cambio de pagina puede seguir pulsado: no debe
     // convertirse en un arrastre de scroll sobre la pagina nueva.
     pointer_held_from_previous_page = true;
+    text_render_state_count = 0;
+    scroll_container_count = 0;
+    invalidate_responsive_program();
+}
+
+void trama_ui_forget_nodes(void) {
+    last_hover_node = NULL;
+    inspected_node = NULL;
+    selected_text_node = NULL;
+    selected_text_scope = NULL;
+    selection_anchor = 0;
+    selection_caret = 0;
+    selection_dragging = false;
+    focused_input_node = NULL;
     text_render_state_count = 0;
     scroll_container_count = 0;
     invalidate_responsive_program();
@@ -417,7 +431,7 @@ static bool attribute_enabled(const MarkupNode *node, const char *name) {
 static bool dispatch_markup_event(
     const MarkupNode *node,
     const char *event_name,
-    TramaContext *context,
+    TramaScope *scope,
     char *error,
     size_t error_size
 ) {
@@ -425,7 +439,7 @@ static bool dispatch_markup_event(
     if (!action) {
         return true;
     }
-    if (trama_action_execute(context, action, error, error_size)) {
+    if (trama_events_dispatch(&scope->events, node, event_name, action, error, error_size)) {
         return true;
     }
     char detail[192];
@@ -438,7 +452,7 @@ static bool dispatch_element_events(
     const MarkupNode *node,
     bool hovered,
     bool text_event_order,
-    TramaContext *context,
+    TramaScope *scope,
     char *error,
     size_t error_size
 ) {
@@ -469,30 +483,30 @@ static bool dispatch_element_events(
     }
     for (size_t i = 0; i < 5; i++) {
         if (event_active[i] &&
-            !dispatch_markup_event(node, event_names[i], context, error, error_size)) {
+            !dispatch_markup_event(node, event_names[i], scope, error, error_size)) {
             return false;
         }
     }
     if (frame_events->key_pressed &&
-        !dispatch_markup_event(node, "onkeydown", context, error, error_size)) {
+        !dispatch_markup_event(node, "onkeydown", scope, error, error_size)) {
         return false;
     }
     if (frame_events->key_released &&
-        !dispatch_markup_event(node, "onkeyup", context, error, error_size)) {
+        !dispatch_markup_event(node, "onkeyup", scope, error, error_size)) {
         return false;
     }
     return strcmp(node->name, "ui") != 0 ||
         !frame_events->window_resized ||
-        dispatch_markup_event(node, "onresize", context, error, error_size);
+        dispatch_markup_event(node, "onresize", scope, error, error_size);
 }
 
 static bool replace_input_selection(
-    TramaContext *context,
+    TramaScope *scope,
     const char *text,
     char *error,
     size_t error_size
 ) {
-    const char *current = trama_context_get(context, focused_input);
+    const char *current = trama_scope_get(scope, focused_input);
     if (!current) {
         snprintf(error, error_size, "variable de entrada no declarada: '%s'", focused_input);
         return false;
@@ -514,7 +528,7 @@ static bool replace_input_selection(
     memcpy(updated, current, start);
     memcpy(updated + start, text, text_length);
     memcpy(updated + start + text_length, current + end, current_length - end + 1);
-    if (!trama_context_set(context, focused_input, updated, error, error_size)) {
+    if (!trama_scope_set(scope, focused_input, updated, error, error_size)) {
         return false;
     }
     input_selection_anchor = start + text_length;
@@ -523,12 +537,12 @@ static bool replace_input_selection(
 }
 
 static bool delete_input_selection(
-    TramaContext *context,
+    TramaScope *scope,
     bool backwards,
     char *error,
     size_t error_size
 ) {
-    const char *current = trama_context_get(context, focused_input);
+    const char *current = trama_scope_get(scope, focused_input);
     if (!current) {
         snprintf(error, error_size, "variable de entrada no declarada: '%s'", focused_input);
         return false;
@@ -551,7 +565,7 @@ static bool delete_input_selection(
     }
     input_selection_anchor = start;
     input_selection_caret = end;
-    return replace_input_selection(context, "", error, error_size);
+    return replace_input_selection(scope, "", error, error_size);
 }
 
 static void move_input_cursor(const TramaEventState *events, const char *current) {
@@ -590,7 +604,7 @@ static void move_input_cursor(const TramaEventState *events, const char *current
 
 static bool process_input_events(
     const TramaEventState *events,
-    TramaContext *context,
+    TramaScope *scope,
     char *error,
     size_t error_size
 ) {
@@ -601,7 +615,7 @@ static bool process_input_events(
     if (focused_input[0] == '\0') {
         return true;
     }
-    const char *stored = trama_context_get(context, focused_input);
+    const char *stored = trama_scope_get(scope, focused_input);
     if (!stored) {
         snprintf(error, error_size, "variable de entrada no declarada: '%s'", focused_input);
         return false;
@@ -614,18 +628,18 @@ static bool process_input_events(
         input_selection_caret = strlen(stored);
     }
     if (events->move_left || events->move_right || events->move_home || events->move_end) {
-        move_input_cursor(events, trama_context_get(context, focused_input));
+        move_input_cursor(events, trama_scope_get(scope, focused_input));
     }
     if ((events->backspace || events->delete_forward) &&
-        !delete_input_selection(context, events->backspace, error, error_size)) {
+        !delete_input_selection(scope, events->backspace, error, error_size)) {
         return false;
     }
     if (events->paste &&
-        !replace_input_selection(context, events->paste_text, error, error_size)) {
+        !replace_input_selection(scope, events->paste_text, error, error_size)) {
         return false;
     }
     return !events->text_input[0] ||
-        replace_input_selection(context, events->text_input, error, error_size);
+        replace_input_selection(scope, events->text_input, error, error_size);
 }
 
 static bool emit_text_run(
@@ -725,14 +739,14 @@ static bool emit_plain_text(
 
 static bool get_text_content(
     const MarkupNode *node,
-    const TramaContext *context,
+    const TramaScope *scope,
     char *text,
     size_t text_size,
     size_t *text_length
 ) {
     const char *binding = markup_get_attribute(node, "bind");
     if (binding) {
-        const char *value = trama_context_get(context, binding);
+        const char *value = trama_scope_get(scope, binding);
         if (!value || strlen(value) >= text_size) {
             return false;
         }
@@ -916,7 +930,7 @@ static const Clay_RenderCommand *find_selectable_text_command(
 
 static bool emit_layout_element(
     const MarkupNode *node,
-    TramaContext *context,
+    TramaScope *scope,
     bool keep_open,
     char *error,
     size_t error_size
@@ -969,7 +983,7 @@ static bool emit_layout_element(
             return false;
         }
         const char *binding = markup_get_attribute(node, "bind");
-        const char *bound_value = binding ? trama_context_get(context, binding) : NULL;
+        const char *bound_value = binding ? trama_scope_get(scope, binding) : NULL;
         if (binding && !bound_value) {
             snprintf(error, error_size, "variable no declarada en bind: '%s'", binding);
             return false;
@@ -998,16 +1012,16 @@ static bool emit_layout_element(
         }
         if (hovered && frame_events->mouse_clicked && !frame_events->inspector_enabled && selectable) {
             selected_text_node = node;
-            selected_text_context = context;
+            selected_text_scope = scope;
             clear_input_focus();
             selection_dragging = true;
         } else if (hovered && frame_events->mouse_clicked && !frame_events->inspector_enabled) {
             clear_input_focus();
             selected_text_node = NULL;
-            selected_text_context = NULL;
+            selected_text_scope = NULL;
             selection_dragging = false;
         }
-        if (!dispatch_element_events(node, hovered, true, context, error, error_size)) {
+        if (!dispatch_element_events(node, hovered, true, scope, error, error_size)) {
             Clay__CloseElement();
             return false;
         }
@@ -1052,9 +1066,9 @@ static bool emit_layout_element(
 
     if (is_input) {
         const char *binding = markup_get_attribute(node, "bind");
-        const char *value = binding ? trama_context_get(context, binding) : NULL;
+        const char *value = binding ? trama_scope_get(scope, binding) : NULL;
         if (!binding || !value) {
-            snprintf(error, error_size, "<input> requiere un bind declarado en <context> (linea %u)", node->line);
+            snprintf(error, error_size, "<input> requiere un bind a una variable declarada (linea %u)", node->line);
             return false;
         }
         if (!get_color(node, "background", theme->input_background, &background) ||
@@ -1080,7 +1094,7 @@ static bool emit_layout_element(
         );
         bool is_placeholder = value[0] == '\0' &&
             markup_get_attribute(node, "placeholder") != NULL;
-        if (focused_input_context == context &&
+        if (focused_input_scope == scope &&
             strcmp(focused_input, markup_get_attribute(node, "bind")) == 0) {
             focused_input_placeholder = is_placeholder;
         }
@@ -1224,7 +1238,7 @@ emit_container:
             };
         }
         if (is_input) {
-            bool focused = focused_input_context == context &&
+            bool focused = focused_input_scope == scope &&
                 strcmp(focused_input, markup_get_attribute(node, "bind")) == 0;
             declaration.border.color = focused
                 ? theme->input_border_focused
@@ -1266,7 +1280,7 @@ emit_container:
         } else {
             Clay__OpenElement();
         }
-        if (is_input && focused_input_context == context && strcmp(
+        if (is_input && focused_input_scope == scope && strcmp(
                 focused_input,
                 markup_get_attribute(node, "bind")
             ) == 0) {
@@ -1308,30 +1322,30 @@ emit_container:
             !frame_events->inspector_enabled && !is_input) {
             clear_input_focus();
             selected_text_node = NULL;
-            selected_text_context = NULL;
+            selected_text_scope = NULL;
             selection_dragging = false;
         }
-        if (!dispatch_element_events(node, hovered, false, context, error, error_size)) {
+        if (!dispatch_element_events(node, hovered, false, scope, error, error_size)) {
             Clay__CloseElement();
             return false;
         }
 
         if (is_input) {
             const char *binding = markup_get_attribute(node, "bind");
-            const char *value = trama_context_get(context, binding);
+            const char *value = trama_scope_get(scope, binding);
             if (hovered && frame_events->mouse_clicked && !frame_events->inspector_enabled) {
                 snprintf(focused_input, sizeof(focused_input), "%s", binding);
                 focused_input_node = node;
-                focused_input_context = context;
+                focused_input_scope = scope;
                 input_selection_anchor = strlen(value);
                 input_selection_caret = input_selection_anchor;
                 input_horizontal_offset = 0.0f;
                 focused_input_viewport_width = 0.0f;
                 selected_text_node = NULL;
-                selected_text_context = NULL;
+                selected_text_scope = NULL;
                 selection_dragging = false;
             }
-            bool focused = focused_input_context == context &&
+            bool focused = focused_input_scope == scope &&
                 strcmp(focused_input, binding) == 0;
             bool has_value = value[0] != '\0';
             size_t selection_start = focused && has_value
@@ -1398,7 +1412,7 @@ emit_container:
                 ) ||
                 !execute_layout_bytecode(
                     &responsive_embedded_program,
-                    &view->active_page->context,
+                    trama_page_scope(view->active_page),
                     error,
                     error_size
                 )) {
@@ -1458,7 +1472,7 @@ static bool read_bytecode_node(
 
 static bool execute_layout_bytecode(
     const TramaBytecode *program,
-    TramaContext *context,
+    TramaScope *scope,
     char *error,
     size_t error_size
 ) {
@@ -1490,12 +1504,12 @@ static bool execute_layout_bytecode(
             }
             open_elements++;
         } else if (opcode == TRAMA_BYTECODE_OPEN_ELEMENT) {
-            if (!emit_layout_element(node, context, true, error, error_size)) {
+            if (!emit_layout_element(node, scope, true, error, error_size)) {
                 return false;
             }
             open_elements++;
         } else if (opcode == TRAMA_BYTECODE_DRAW_ELEMENT) {
-            if (!emit_layout_element(node, context, false, error, error_size)) {
+            if (!emit_layout_element(node, scope, false, error, error_size)) {
                 return false;
             }
         } else {
@@ -1524,7 +1538,7 @@ void trama_ui_begin_frame(int width, int height) {
 bool trama_ui_build(
     const TramaBytecode *program,
     const TramaEventState *events,
-    TramaContext *context,
+    TramaScope *scope,
     char *error,
     size_t error_size
 ) {
@@ -1532,24 +1546,24 @@ bool trama_ui_build(
     if (events->inspector_enabled) {
         clear_input_focus();
         selected_text_node = NULL;
-        selected_text_context = NULL;
+        selected_text_scope = NULL;
         selection_dragging = false;
     }
-    TramaContext *input_context = focused_input_context
-        ? focused_input_context
-        : context;
-    if (!process_input_events(events, input_context, error, error_size)) {
+    TramaScope *input_scope = focused_input_scope
+        ? focused_input_scope
+        : scope;
+    if (!process_input_events(events, input_scope, error, error_size)) {
         return false;
     }
     if (events->select_all && selected_text_node && !focused_input[0]) {
         char content[MARKUP_MAX_VALUE_LENGTH];
         size_t content_length = 0;
-        TramaContext *selection_context = selected_text_context
-            ? selected_text_context
-            : context;
+        TramaScope *selection_scope = selected_text_scope
+            ? selected_text_scope
+            : scope;
         if (!get_text_content(
                 selected_text_node,
-                selection_context,
+                selection_scope,
                 content,
                 sizeof(content),
                 &content_length)) {
@@ -1582,19 +1596,19 @@ bool trama_ui_build(
         responsive_program_root = root;
         responsive_program_breakpoint = breakpoint;
     }
-    return execute_layout_bytecode(&responsive_program, context, error, error_size);
+    return execute_layout_bytecode(&responsive_program, scope, error, error_size);
 }
 
-bool trama_ui_copy_selection(const TramaContext *context, char *text, size_t text_size) {
+bool trama_ui_copy_selection(const TramaScope *scope, char *text, size_t text_size) {
     if (!text || text_size == 0) {
         return false;
     }
     text[0] = '\0';
     if (focused_input[0]) {
-        const TramaContext *input_context = focused_input_context
-            ? focused_input_context
-            : context;
-        const char *value = trama_context_get(input_context, focused_input);
+        const TramaScope *input_scope = focused_input_scope
+            ? focused_input_scope
+            : scope;
+        const char *value = trama_scope_get(input_scope, focused_input);
         if (!value) {
             return false;
         }
@@ -1620,12 +1634,12 @@ bool trama_ui_copy_selection(const TramaContext *context, char *text, size_t tex
         return false;
     }
     size_t content_length = 0;
-    const TramaContext *selection_context = selected_text_context
-        ? selected_text_context
-        : context;
+    const TramaScope *selection_scope = selected_text_scope
+        ? selected_text_scope
+        : scope;
     if (!get_text_content(
             selected_text_node,
-            selection_context,
+            selection_scope,
             text,
             text_size,
             &content_length)) {

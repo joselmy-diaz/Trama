@@ -3,6 +3,7 @@
 
 #include "actions.h"
 #include "layout_bytecode.h"
+#include "trama_document.h"
 
 #define TRAMA_PAGE_PATH_LENGTH 4096
 
@@ -14,6 +15,7 @@ struct TramaPage {
     char *source;
     MarkupDocument document;
     TramaContext context;
+    TramaScope scope;   // usar trama_page_scope(): la página se copia al cargarse
     TramaBytecode program;
     TramaPageImage *images;
     TramaPageView *views;
@@ -56,6 +58,11 @@ bool trama_page_take_render_request(
     char *error,
     size_t error_size
 );
+// Interfaces del documento para ui.c (valores y eventos sobre page->context).
+TramaScope *trama_page_scope(TramaPage *page);
 void trama_page_destroy(TramaPage *page);
+// La página como origen del documento de la ventana: procesa `navigate` y
+// `render` después de cada frame. `page` debe vivir mientras se use `source`.
+void trama_page_document_source(TramaPage *page, TramaDocumentSource *source);
 
 #endif

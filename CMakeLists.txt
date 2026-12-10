@@ -14,6 +14,8 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+# Las bibliotecas también se enlazan dentro del plugin `trama` de Kintsugi (.so).
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 option(TRAMA_BUILD_APP "Compilar la aplicacion de escritorio (requiere Blend2D y SDL2)" ON)
 option(TRAMA_WARNINGS "Activar advertencias del compilador en el codigo de Trama" ON)
@@ -39,6 +41,7 @@ set_source_files_properties(src/markup_parser.c PROPERTIES COMPILE_OPTIONS "-w")
 # ---------------------------------------------------------------------------
 add_library(trama_core STATIC
     src/markup.c
+    src/markup_builder.c
     src/markup_parser.c
     src/actions.c
     src/layout_bytecode.c
@@ -83,25 +86,29 @@ add_custom_target(TramaExamples ALL
 )
 
 # ---------------------------------------------------------------------------
-# Aplicacion de escritorio: ventana SDL2 + renderizado con Blend2D.
+# trama_app: ventana SDL2 + renderizado con Blend2D. La usan el ejecutable
+# Trama y el plugin `trama` de Kintsugi.
 # ---------------------------------------------------------------------------
 if(TRAMA_BUILD_APP)
     if(blend2d_FOUND AND SDL2_FOUND)
-        add_executable(${PROJECT_NAME}
-            src/main.c
+        add_library(trama_app STATIC
             src/app.c
             src/renderer_blend2d.c
         )
-        target_compile_definitions(${PROJECT_NAME} PRIVATE
-            TRAMA_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
-        )
-        target_include_directories(${PROJECT_NAME} PRIVATE ${SDL2_INCLUDE_DIRS})
-        target_link_libraries(${PROJECT_NAME} PRIVATE
+        target_include_directories(trama_app PUBLIC ${SDL2_INCLUDE_DIRS})
+        target_link_libraries(trama_app PUBLIC
             trama_ui
             ${SDL2_LIBRARIES}
             ${CMAKE_DL_LIBS}
             pthread
         )
+        trama_target_warnings(trama_app)
+
+        add_executable(${PROJECT_NAME} src/main.c)
+        target_compile_definitions(${PROJECT_NAME} PRIVATE
+            TRAMA_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+        )
+        target_link_libraries(${PROJECT_NAME} PRIVATE trama_app)
         trama_target_warnings(${PROJECT_NAME})
         add_dependencies(${PROJECT_NAME} TramaExamples)
     else()
@@ -134,5 +141,13 @@ if(BUILD_TESTING)
     trama_add_test(TramaMarkupTests tests/markup_test.c trama_core)
     if(blend2d_FOUND)
         trama_add_test(TramaPageTests tests/page_test.c trama_ui)
+    endif()
+    # La ventana completa con el driver de vídeo sin pantalla de SDL.
+    if(TARGET ${PROJECT_NAME})
+        add_test(NAME TramaWindowSmoke
+            COMMAND ${PROJECT_NAME} --size 640x480 --frames 5
+                    ${CMAKE_CURRENT_SOURCE_DIR}/examples/basic.trama)
+        set_tests_properties(TramaWindowSmoke PROPERTIES
+            ENVIRONMENT "SDL_VIDEODRIVER=dummy;ASAN_OPTIONS=detect_leaks=0")
     endif()
 endif()

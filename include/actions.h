@@ -2,6 +2,7 @@
 #define TRAMA_ACTIONS_H
 
 #include "markup.h"
+#include "trama_scope.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -44,6 +45,10 @@ bool trama_action_execute(
     char *error,
     size_t error_size
 );
+// Expone el contexto a ui.c: valores = variables de <context>, eventos =
+// lenguaje de acciones de Trama. `scope` guarda la dirección de `context`.
+void trama_context_bind_scope(TramaContext *context, TramaScope *scope);
+
 bool trama_actions_validate(
     const MarkupNode *root,
     const TramaContext *context,

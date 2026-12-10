@@ -56,6 +56,16 @@ static char *read_file(const char *path, size_t *length) {
     return buffer;
 }
 
+TramaScope *trama_page_scope(TramaPage *page) {
+    if (!page) {
+        return NULL;
+    }
+    // Se vuelve a enlazar en cada llamada: trama_page_load copia la página
+    // candidata sobre la definitiva y la dirección del contexto cambia.
+    trama_context_bind_scope(&page->context, &page->scope);
+    return &page->scope;
+}
+
 void trama_page_destroy(TramaPage *page) {
     if (!page) {
         return;
@@ -583,4 +593,61 @@ bool trama_page_take_render_request(
         error,
         error_size
     );
+}
+
+static const TramaBytecode *page_source_program(void *self) {
+    return &((TramaPage *)self)->program;
+}
+
+static TramaScope *page_source_scope(void *self) {
+    return trama_page_scope(self);
+}
+
+static bool page_source_update(
+    void *self,
+    TramaDocumentChange *change,
+    char *error,
+    size_t error_size
+) {
+    TramaPage *page = self;
+    *change = TRAMA_DOCUMENT_UNCHANGED;
+    bool view_changed = false;
+    if (!trama_page_process_view_requests(page, &view_changed, error, error_size)) {
+        return false;
+    }
+    if (view_changed) {
+        *change = TRAMA_DOCUMENT_REPLACED;
+        return true;
+    }
+    char requested_path[TRAMA_PAGE_PATH_LENGTH];
+    bool render_requested = false;
+    if (!trama_page_take_render_request(
+            page,
+            requested_path,
+            sizeof(requested_path),
+            &render_requested,
+            error,
+            error_size
+        )) {
+        return false;
+    }
+    if (render_requested) {
+        char page_error[512] = { 0 };
+        if (trama_page_load(page, requested_path, page_error, sizeof(page_error))) {
+            *change = TRAMA_DOCUMENT_REPLACED;
+        } else {
+            // No es fatal: se queda la página actual.
+            fprintf(stderr, "No se pudo renderizar '%s': %s\n", requested_path, page_error);
+        }
+    }
+    return true;
+}
+
+void trama_page_document_source(TramaPage *page, TramaDocumentSource *source) {
+    *source = (TramaDocumentSource) {
+        .self = page,
+        .program = page_source_program,
+        .scope = page_source_scope,
+        .update = page_source_update
+    };
 }

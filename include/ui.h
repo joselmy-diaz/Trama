@@ -6,6 +6,7 @@
 #include "layout_bytecode.h"
 #include "markup.h"
 #include "text_render.h"
+#include "trama_scope.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -56,6 +57,9 @@ bool trama_ui_initialize(
 );
 void trama_ui_destroy(void);
 void trama_ui_reset_page_state(void);
+// El árbol del documento se reconstruyó: olvida los punteros a nodos viejos
+// (selección de texto, inspector) pero conserva el foco del campo por bind.
+void trama_ui_forget_nodes(void);
 // Ignora el clic que sigue pulsado tras cambiar de pagina hasta que se suelte.
 void trama_ui_filter_pointer_after_navigation(TramaEventState *events);
 bool trama_ui_handle_scrollbar_input(const TramaEventState *events);
@@ -69,12 +73,12 @@ void trama_ui_begin_frame(int width, int height);
 bool trama_ui_build(
     const TramaBytecode *program,
     const TramaEventState *events,
-    TramaContext *context,
+    TramaScope *scope,
     char *error,
     size_t error_size
 );
 bool trama_ui_copy_selection(
-    const TramaContext *context,
+    const TramaScope *scope,
     char *text,
     size_t text_size
 );

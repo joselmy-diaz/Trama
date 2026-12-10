@@ -41,28 +41,6 @@ static bool parse_size(const char *text, int *width, int *height) {
         parse_dimension(separator + 1, height);
 }
 
-static const char *find_font(void) {
-    const char *configured_path = getenv("TRAMA_FONT");
-    if (configured_path) {
-        return configured_path;
-    }
-    const char *theme_font = trama_theme_get()->font_path;
-    if (theme_font[0]) {
-        return theme_font;
-    }
-    static const char *const candidates[] = {
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-        "/usr/share/fonts/liberation/LiberationSans-Regular.ttf",
-        "/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf"
-    };
-    for (size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]); i++) {
-        if (access(candidates[i], R_OK) == 0) {
-            return candidates[i];
-        }
-    }
-    return NULL;
-}
-
 int main(int argc, char **argv) {
     bool check_only = false;
     const char *theme_path = NULL;
@@ -95,6 +73,14 @@ int main(int argc, char **argv) {
                 fprintf(stderr, "Usa --width ANCHO --height ALTO.\n");
                 return 2;
             }
+        } else if (strcmp(argv[i], "--frames") == 0 && i + 1 < argc) {
+            // Cierra la ventana tras N frames (pruebas automáticas).
+            char *end = NULL;
+            window_options.max_frames = strtoul(argv[++i], &end, 10);
+            if (!end || *end != '\0' || window_options.max_frames == 0) {
+                fprintf(stderr, "--frames requiere un numero positivo.\n");
+                return 2;
+            }
         } else if (strcmp(argv[i], "--theme") == 0 && i + 1 < argc) {
             theme_path = argv[++i];
         } else if (argv[i][0] != '-' && !path_provided) {
@@ -103,7 +89,7 @@ int main(int argc, char **argv) {
         } else {
             fprintf(
                 stderr,
-                "Uso: %s [--size ANCHOxALTO | --width ANCHO --height ALTO] [--theme archivo.conf] [--check] [archivo.trama]\n",
+                "Uso: %s [--size ANCHOxALTO | --width ANCHO --height ALTO] [--theme archivo.conf] [--check] [--frames N] [archivo.trama]\n",
                 argv[0]
             );
             return 2;
@@ -133,14 +119,16 @@ int main(int argc, char **argv) {
         return 0;
     }
 
-    const char *font_path = find_font();
+    const char *font_path = trama_app_find_font();
     if (!font_path) {
         fprintf(stderr, "No se encontro una fuente. Define TRAMA_FONT con la ruta a un archivo TTF/OTF.\n");
         trama_page_destroy(&page);
         return 1;
     }
 
-    int result = trama_app_run(&page, &window_options, font_path);
+    TramaDocumentSource source;
+    trama_page_document_source(&page, &source);
+    int result = trama_app_run(&source, &window_options, font_path);
     trama_page_destroy(&page);
     return result;
 }

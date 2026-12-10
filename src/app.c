@@ -1,12 +1,36 @@
 #include "app.h"
 
 #include "renderer_blend2d.h"
+#include "theme.h"
 #include "ui.h"
 
 #include <SDL2/SDL.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
+
+const char *trama_app_find_font(void) {
+    const char *configured_path = getenv("TRAMA_FONT");
+    if (configured_path) {
+        return configured_path;
+    }
+    const char *theme_font = trama_theme_get()->font_path;
+    if (theme_font[0]) {
+        return theme_font;
+    }
+    static const char *const candidates[] = {
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/liberation/LiberationSans-Regular.ttf",
+        "/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf"
+    };
+    for (size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]); i++) {
+        if (access(candidates[i], R_OK) == 0) {
+            return candidates[i];
+        }
+    }
+    return NULL;
+}
 
 static void reset_frame_events(TramaEventState *events) {
     events->mouse_pressed = false;
@@ -119,7 +143,7 @@ static void activate_context_menu_item(
 }
 
 int trama_app_run(
-    TramaPage *page,
+    const TramaDocumentSource *source,
     const TramaWindowOptions *window_options,
     const char *font_path
 ) {
@@ -136,7 +160,7 @@ int trama_app_run(
     }
 
     SDL_Window *window = SDL_CreateWindow(
-        "Trama",
+        window_options->title ? window_options->title : "Trama",
         SDL_WINDOWPOS_CENTERED,
         SDL_WINDOWPOS_CENTERED,
         requested_width,
@@ -194,7 +218,11 @@ int trama_app_run(
     Clay_Vector2 scroll_delta = { 0.0f, 0.0f };
     int window_width = width;
     int window_height = height;
+    unsigned long frame_count = 0;
     while (running) {
+        if (window_options->max_frames && frame_count++ >= window_options->max_frames) {
+            break;
+        }
         reset_frame_events(&events);
         SDL_GetWindowSize(window, &window_width, &window_height);
         bool menu_blocks_ui = false;
@@ -369,7 +397,13 @@ int trama_app_run(
 
         trama_ui_begin_frame(window_width, window_height);
         char layout_error[192] = { 0 };
-        if (!trama_ui_build(&page->program, &events, &page->context, layout_error, sizeof(layout_error))) {
+        if (!trama_ui_build(
+                source->program(source->self),
+                &events,
+                source->scope(source->self),
+                layout_error,
+                sizeof(layout_error)
+            )) {
             fprintf(stderr, "%s\n", layout_error);
             running = false;
             break;
@@ -385,7 +419,11 @@ int trama_app_run(
         }
         if (events.copy) {
             char selected_text[MARKUP_MAX_VALUE_LENGTH];
-            if (trama_ui_copy_selection(&page->context, selected_text, sizeof(selected_text)) &&
+            if (trama_ui_copy_selection(
+                    source->scope(source->self),
+                    selected_text,
+                    sizeof(selected_text)
+                ) &&
                 SDL_SetClipboardText(selected_text) != 0) {
                 fprintf(stderr, "No se pudo copiar al portapapeles: %s\n", SDL_GetError());
             }
@@ -396,43 +434,20 @@ int trama_app_run(
             running = false;
             break;
         }
-        bool view_changed = false;
-        if (!trama_page_process_view_requests(
-                page,
-                &view_changed,
-                layout_error,
-                sizeof(layout_error)
-            )) {
+        TramaDocumentChange change = TRAMA_DOCUMENT_UNCHANGED;
+        if (!source->update(source->self, &change, layout_error, sizeof(layout_error))) {
             fprintf(stderr, "%s\n", layout_error);
             running = false;
             break;
         }
-        if (view_changed) {
+        if (change == TRAMA_DOCUMENT_REPLACED) {
             trama_ui_reset_page_state();
+            inspector_panel.visible = false;
             continue;
         }
-        char requested_path[TRAMA_PAGE_PATH_LENGTH];
-        bool render_requested = false;
-        if (!trama_page_take_render_request(
-                page,
-                requested_path,
-                sizeof(requested_path),
-                &render_requested,
-                layout_error,
-                sizeof(layout_error)
-            )) {
-            fprintf(stderr, "%s\n", layout_error);
-            running = false;
-            break;
-        }
-        if (render_requested) {
-            char page_error[512] = { 0 };
-            if (trama_page_load(page, requested_path, page_error, sizeof(page_error))) {
-                trama_ui_reset_page_state();
-                inspector_panel.visible = false;
-                continue;
-            }
-            fprintf(stderr, "No se pudo renderizar '%s': %s\n", requested_path, page_error);
+        if (change == TRAMA_DOCUMENT_REBUILT) {
+            trama_ui_forget_nodes();
+            inspector_panel.visible = false;
         }
         context_menu.mouse_x = mouse_x;
         context_menu.mouse_y = mouse_y;

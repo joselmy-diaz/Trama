@@ -31,7 +31,7 @@ static Clay_RenderCommandArray render_test_frame_at_size(
     assert(trama_ui_build(
         &page->program,
         events,
-        &page->context,
+        trama_page_scope(page),
         error,
         error_size
     ));
@@ -99,7 +99,7 @@ int main(void) {
     assert(trama_ui_build(
         &page.program,
         &events,
-        &page.context,
+        trama_page_scope(&page),
         error,
         sizeof(error)
     ));
@@ -112,7 +112,7 @@ int main(void) {
     assert(trama_ui_build(
         &page.program,
         &events,
-        &page.context,
+        trama_page_scope(&page),
         error,
         sizeof(error)
     ));
@@ -274,7 +274,7 @@ int main(void) {
     interaction_events.shift_down = true;
     (void)render_test_frame(&page, &interaction_events, error, sizeof(error));
     char copied_input[16];
-    assert(trama_ui_copy_selection(&page.context, copied_input, sizeof(copied_input)));
+    assert(trama_ui_copy_selection(trama_page_scope(&page), copied_input, sizeof(copied_input)));
     assert(strcmp(copied_input, "X") == 0);
     memset(&interaction_events, 0, sizeof(interaction_events));
     interaction_events.backspace = true;
