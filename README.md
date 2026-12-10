@@ -1,0 +1,192 @@
+# Trama
+
+Trama es un prototipo de lenguaje declarativo de interfaces para escritorio. Usa una sintaxis inspirada en HTML, Lemon para analizarla, Clay para calcular layouts y Blend2D para dibujar.
+
+## Organización del código
+
+El código se agrupa en tres capas, cada una compilada como un objetivo de CMake:
+
+| Capa | Objetivo | Archivos | Dependencias |
+|------|----------|----------|--------------|
+| Lenguaje | `trama_core` | `markup.c`, `markup_parser.c`, `actions.c`, `layout_bytecode.c`, `theme.c` | ninguna (solo libc) |
+| Interfaz | `trama_ui` | `page.c`, `ui.c`, `clay_impl.c` | `trama_core`, Clay, Blend2D |
+| Aplicación | `Trama` | `main.c`, `app.c`, `renderer_blend2d.c` | `trama_ui`, SDL2 |
+
+- `src/main.c`: argumentos, lectura del archivo y validación inicial.
+- `src/markup.c` y `src/markup_parser.c`: lexer, árbol de nodos y parser Lemon (generado desde `parser/markup_parser.y`).
+- `src/actions.c`: contexto de variables y lenguaje de acciones de los eventos.
+- `src/layout_bytecode.c`: compila el árbol validado a instrucciones compactas para el layout.
+- `src/theme.c`: carga y mantiene la personalización global de colores.
+- `src/page.c`: carga, validación y cambio entre documentos `.trama`.
+- `src/ui.c`: estilos, eventos y conversión del árbol a comandos de Clay.
+- `src/clay_impl.c`: única unidad que compila la implementación de Clay.
+- `src/app.c`: ventana SDL, ciclo de eventos y coordinación de frames.
+- `src/renderer_blend2d.c`: medición de texto y renderizado de Clay con Blend2D.
+- `include/`: encabezados públicos e interfaces entre módulos.
+- `tests/`: pruebas automáticas (`ctest`) y documentos `.trama` de prueba.
+- `libs/clay/`: copia de Clay; no se modifica.
+
+Los archivos `.trama` siguen siendo el formato editable. Antes de renderizar, Trama los compila a un bytecode interno de operaciones de apertura, dibujo y cierre de elementos; el intérprete consume ese programa para construir el layout.
+
+## Sintaxis inicial
+
+```html
+<ui background="#121417" padding="36" gap="20">
+  <context contador="0" nombre="Trama"/>
+  <text size="32" color="#F0F3F7">Hola, Trama</text>
+  <button onclick="inc contador">Sumar</button>
+  <text bind="contador" underline="true" selectable="true"/>
+  <input bind="nombre" placeholder="Escribe tu nombre" width="fill"/>
+  <text bind="nombre" selectable="true"/>
+  <separator color="#344155" thickness="2"/>
+  <row gap="12">
+    <text>Elemento inicial</text>
+    <spacer width="fill" height="0"/>
+    <text>Elemento final</text>
+  </row>
+  <grid columns="3" gap="12" width="fill">
+    <rect width="100" height="64" color="#2E8BFF"/>
+    <rect width="100" height="64" color="#8B5CF6"/>
+    <rect width="100" height="64" color="#22C55E"/>
+  </grid>
+  <image src="images/trama.png" width="160" height="90" fit="cover"/>
+  <column gap="12" padding="16" background="#202833">
+    <rect width="180" height="80" radius="12" color="#2E8BFF"/>
+  </column>
+  <scroll width="fill" height="240" radius="16" padding="12" gap="12" background="#202833">
+    <text size="18" color="#F0F3F7">Contenido desplazable</text>
+  </scroll>
+</ui>
+```
+
+Etiquetas: `ui`, `column`, `row`, `grid`, `scroll`, `spacer`, `separator`, `text`, `button`, `input`, `context`, `rect` e `image`. Los colores aceptan `#RRGGBB` o `#RRGGBBAA`; las dimensiones de contenedores aceptan números, `fill` o `auto`, mientras que `rect` e `image` usan dimensiones numéricas. `<image>` lee PNG y JPEG desde una ruta relativa al documento `.trama`; cambia `images/trama.png` del fragmento por una imagen existente. Si omites el ancho o el alto, conserva la proporción original. `fit="contain|cover|fill"` controla el ajuste dentro de las dimensiones indicadas. `<grid columns="N">` distribuye sus hijos por filas (de 1 a 64 columnas); `gap` controla el espacio entre filas y elementos. `<spacer>` acepta `width` y `height` para reservar o expandir espacio. `<separator>` admite `orientation="horizontal|vertical"`, `thickness` y `color`. Cada contenedor `<scroll>` permite desplazamiento vertical con rueda o arrastre y muestra una barra proporcional cuando su contenido desborda. `<context>` declara variables compartidas; `bind` las conecta con texto o campos de entrada. `underline` y `selectable` habilitan subrayado y selección/copia de texto. Para seleccionar una parte de un `<text selectable="true">`, arrastra sobre el contenido; `Ctrl+A` selecciona todo el texto activo y `Ctrl+C` lo copia. En `<input>` se puede escribir, borrar, seleccionar todo, copiar y pegar; al hacer clic, el borde y el cursor indican que el campo está enfocado.
+
+La barra de cada `<scroll>` también es interactiva: arrastra el thumb o haz clic en la pista para saltar a esa posición.
+
+En contenedores `<scroll>` anidados, si el interior llega a su límite en la dirección de la rueda, el desplazamiento continúa en el contenedor padre.
+
+## Diseño adaptable
+
+Los atributos de estilo no se heredan automáticamente: cada elemento usa sus propios valores y el contenedor padre solo determina el espacio disponible. Para cambiar estilos según el ancho de la ventana, usa prefijos mobile-first como en Tailwind CSS: `sm:` desde 640 px, `md:` desde 768 px, `lg:` desde 1024 px, `xl:` desde 1280 px y `2xl:` desde 1536 px. Si hay varias variantes activas, gana la del breakpoint más alto; el atributo sin prefijo es el valor base.
+
+```html
+<ui padding="12" md:padding="24">
+  <row direction="column" lg:direction="row" gap="12" lg:gap="20">
+    <column width="fill"><text>Primera columna</text></column>
+    <column width="fill"><text>Segunda columna</text></column>
+  </row>
+  <grid columns="1" sm:columns="2" lg:columns="3" gap="12">
+    <rect width="80" height="40" color="primary"/>
+    <rect width="80" height="40" color="accent"/>
+    <rect width="80" height="40" color="success"/>
+  </grid>
+  <text size="16" md:size="22">Texto adaptable</text>
+</ui>
+```
+
+Las variantes se admiten para atributos de estilo y layout como `width`, `height`, `padding`, `gap`, `direction`, `columns`, `size`, `color`, `background` y `radius`, respetando las etiquetas que aceptan cada atributo. Al redimensionar la ventana, Trama aplica automáticamente la variante activa.
+
+Los elementos visuales admiten `id` y eventos: `onclick`, `onhover`, `onwheel`, `onmousedown`, `onmouseup`, `onkeydown`, `onkeyup` y `onresize` (en `<ui>`). Los botones muestran estados de hover y presión definidos por el tema. Si no defines `color` en un botón, Trama elige entre `button_text` y `text` el color con mejor contraste respecto al fondo; un `color` explícito siempre tiene prioridad. Los campos aceptan movimiento del cursor con flechas, `Home`/`End`, selección con `Shift` + flechas, `Ctrl+A`, copiar, pegar, `Backspace` y `Delete`; el cursor también puede colocarse con un clic. Los atributos de evento ejecutan `set variable = expresion`, `toggle variable`, `inc variable`, `dec variable`, `emit texto_o_variable` y `render ruta.trama`. `render` carga otro documento en la misma ventana y resuelve la ruta relativa al archivo actual; por ejemplo, `<button onclick="render pages/about.trama">Acerca de</button>`. También admiten condicionales `if (condicion) { acciones } else { acciones }`, que pueden anidarse; las condiciones comparan expresiones numéricas con `==`, `!=`, `<`, `<=`, `>` o `>=`, y aceptan variables booleanas. Las acciones se encadenan con `;`; las expresiones numéricas aceptan `+`, `-`, `*`, `/` y paréntesis. Usa `--check` para validar también nombres de variables y acciones antes de abrir la ventana.
+
+Para crear subpáginas dentro de una misma pantalla, declara `<outlet id="ajustes" src="settings/general.trama" width="fill" height="fill"/>` dentro de un contenedor. `src` y las rutas de navegación son relativas al documento que contiene el outlet. Usa `navigate ajustes settings/appearance.trama` en un evento para cambiar el contenido sin reemplazar la página principal; cada subpágina visitada conserva su propio contexto mientras siga abierta. `render` continúa reemplazando la página completa. El ejemplo `examples/pages/settings.trama`, enlazado desde `examples/basic.trama`, muestra un menú adaptable con paneles de ajustes embebidos.
+
+Haz clic derecho en la ventana para abrir un menú contextual dentro de la propia ventana: desde ahí puedes activar el inspector y ajustar o restablecer la opacidad. Con el inspector activo, haz clic en un elemento para ver su etiqueta, línea, id y atributos en un panel; ese clic inspecciona el elemento en vez de activar sus acciones.
+
+## Compilar y ejecutar
+
+El proyecto requiere SDL2, Blend2D y CMake. Si Blend2D o SDL2 no están instalados, CMake avisa y compila igualmente `trama_core` con sus pruebas, útil para trabajar en el lenguaje sin la parte gráfica. Las pruebas mantienen sus `assert` activos también en modo Release. El parser C ya está generado desde `parser/markup_parser.y` con Lemon.
+
+Para regenerar el parser, ejecuta Lemon desde la raíz del proyecto y envía los archivos generados a `src`:
+
+```sh
+lemon -dsrc -T/ruta/a/lempar.c parser/markup_parser.y
+```
+
+```sh
+cmake -S . -B build
+cmake --build build
+ctest --test-dir build --output-on-failure
+./build/Trama
+./build/Trama --size 1280x720 examples/basic.trama
+./build/Trama --width 1280 --height 720 examples/basic.trama
+./build/Trama examples/basic.trama
+./build/Trama --check examples/basic.trama
+```
+
+Sin argumentos de tamaño, Trama solicita una ventana maximizada y deja que el compositor determine su geometría; los valores iniciales mínimos que requiere SDL no fijan el tamaño visible. La ventana es redimensionable. `--size` o el par `--width`/`--height` permiten solicitar un tamaño inicial explícito.
+
+Al ejecutar `./build/Trama` sin indicar una página, Trama lee directamente `examples/basic.trama` del árbol de código fuente. Puedes editar y guardar los archivos `.trama` y volver a abrir la aplicación sin recompilar. La ventana abierta no se recarga automáticamente; para rutas relativas explícitas, ejecuta el comando desde la raíz del proyecto.
+
+## Personalización de colores
+
+Toda la interfaz usa un archivo de tema configurable. Trama busca, en este orden:
+
+1. La ruta indicada con `--theme ruta/theme.conf`.
+2. `TRAMA_THEME`.
+3. `$XDG_CONFIG_HOME/trama/theme.conf`, o `$HOME/.config/trama/theme.conf`.
+
+Cada línea usa `clave=#RRGGBB` o `clave=#RRGGBBAA`. Puedes comenzar con el tema incluido:
+
+```sh
+mkdir -p ~/.config/trama
+cp theme.conf ~/.config/trama/theme.conf
+./build/Trama --theme ~/.config/trama/theme.conf
+```
+
+El archivo incluido selecciona Dracula. Para cambiar el estilo, modifica `preset`:
+
+```conf
+preset=nord
+```
+
+Los presets disponibles son `dracula`, `nord`, `tokyo-night`, `catppuccin-mocha` y `solarized-dark`; `default` restaura la paleta original. También se puede reemplazar cualquier categoría en el archivo para crear una variación personalizada. Los atributos `color` y `background` de un documento `.trama` tienen prioridad sobre la paleta del tema.
+
+Hay archivos listos para usar en `themes/`. Por ejemplo, `./build/Trama --theme themes/nord.conf examples/basic.trama` inicia la aplicación con Nord.
+
+Cada preset ajusta por separado los colores del texto principal y secundario, botones, campos, menús e inspector para conservar contraste con los fondos. Personalízalos con `text`, `muted`, `button_text`, `input_text`, `input_placeholder`, `context_header`, `context_text`, `context_text_hover`, `inspector_title` e `inspector_line`.
+
+El tema también puede definir la fuente y los tamaños predeterminados:
+
+```conf
+font=/ruta/a/MiFuente.ttf
+text_size=24
+button_text_size=16
+input_text_size=16
+context_header_size=13
+context_item_size=13
+inspector_title_size=15
+inspector_line_size=12
+```
+
+`font` acepta una ruta a TTF u OTF. `TRAMA_FONT` sigue teniendo prioridad sobre la ruta definida por el tema. Los tamaños admiten valores entre 1 y 256; `<text size="...">` conserva prioridad sobre `text_size`.
+
+## Categorías semánticas de color
+
+Los documentos ya no necesitan códigos de color. Puede usar nombres como `primary`, `secondary`, `accent`, `success`, `warning`, `danger`, `surface`, `canvas`, `text`, `muted`, `border`, `button`, `button_hover`, `button_pressed`, `input`, `selection`, `separator` y `rect`.
+
+```html
+<ui background="canvas">
+  <text color="text">Texto principal</text>
+  <text color="muted">Texto secundario</text>
+  <button background="primary">Acción principal</button>
+  <rect color="success" width="120" height="64"/>
+</ui>
+```
+
+Las categorías se personalizan en el tema:
+
+```conf
+canvas=#121417
+text=#F0F3F7
+muted=#AAB4C0
+surface=#202833
+primary=#2E8BFF
+secondary=#344155
+accent=#8B5CF6
+success=#22C55E
+warning=#F59E0B
+danger=#EF4444
+border=#344155
+```
+
+Los códigos `#RRGGBB` y `#RRGGBBAA` siguen disponibles para casos excepcionales, pero las categorías semánticas permiten cambiar toda la interfaz desde un único archivo.

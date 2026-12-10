@@ -1,0 +1,6 @@
+<ui background="canvas" padding="36" gap="20">
+  <text size="34" color="text">Acerca de Trama</text>
+  <text size="18" color="muted">Esta pagina se cargo en la misma ventana con una accion render.</text>
+  <button onclick="render contact.trama">Ir a contacto</button>
+  <button onclick="render ../basic.trama">Volver al inicio</button>
+</ui>

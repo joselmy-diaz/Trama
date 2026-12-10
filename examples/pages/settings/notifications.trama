@@ -1,0 +1,12 @@
+<ui padding="4" gap="10">
+  <context escritorio="true" sonido="false"/>
+  <text size="26" color="text">Notificaciones</text>
+  <text size="15" color="muted">Configura cómo quieres recibir avisos.</text>
+  <text size="16" color="text">Notificaciones de escritorio</text>
+  <text size="15" color="primary" bind="escritorio"/>
+  <button onclick="toggle escritorio" background="secondary">Cambiar notificaciones</button>
+  <separator color="border" thickness="1"/>
+  <text size="16" color="text">Sonido</text>
+  <text size="15" color="primary" bind="sonido"/>
+  <button onclick="toggle sonido" background="secondary">Cambiar sonido</button>
+</ui>
