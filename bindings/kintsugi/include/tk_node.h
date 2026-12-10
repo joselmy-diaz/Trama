@@ -1,0 +1,41 @@
+#ifndef TK_NODE_H
+#define TK_NODE_H
+
+// Objeto de Trama como valor de Kintsugi. Es un árbol normal del lenguaje:
+//
+//   { trama: "column", attrs: { gap: 8 }, children: [ "texto", <otro nodo> ] }
+//
+// así que se puede guardar en variables, pasar a funciones, devolver desde un
+// componente o usar como etiqueta (<MiNodo/>).
+
+#include <stdbool.h>
+#include <stddef.h>
+#include "DataCore.h"
+
+struct VM;
+
+bool        tk_is_node(KValue value);
+/** Nodo nuevo (referencia nueva). attrs/children pueden ser KV_NULL. */
+KValue      tk_node_new(const char* tag, KValue attrs, KValue children);
+const char* tk_node_tag(KValue node);        // "" si no es un nodo
+KValue      tk_node_attrs(KValue node);      // prestado (objeto)
+KValue      tk_node_children(KValue node);   // prestado (array)
+
+/**
+ * trama.element(etiqueta, atributos, hijos), que es en lo que se compila el
+ * marcado de los scripts. `tag` puede ser:
+ *   - un string: etiqueta de Trama (<column>, <text>...);
+ *   - una función componente: se llama con los atributos como props (y los
+ *     hijos en props.children) y se devuelve lo que devuelva;
+ *   - un objeto de Trama: se usa tal cual, o una copia con los atributos
+ *     sobrescritos y los hijos añadidos si se pasan.
+ * Los hijos se aplanan (un array de nodos cuenta como varios hijos) y los null
+ * se descartan. Devuelve una referencia nueva, o KV_NULL con `error`.
+ */
+KValue tk_element(struct VM* vm, KValue tag, KValue attrs, KValue children,
+                  char* error, size_t error_size);
+
+/** Texto de un valor simple (string, número, bool). false si no lo es. */
+bool tk_value_text(KValue value, char* out, size_t size);
+
+#endif

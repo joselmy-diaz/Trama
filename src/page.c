@@ -348,6 +348,15 @@ static bool load_page_candidate(
         return false;
     }
 
+    return trama_page_prepare(candidate, error, error_size);
+}
+
+bool trama_page_prepare(TramaPage *candidate, char *error, size_t error_size) {
+    const char *path = candidate->path;
+    if (!candidate->document.root) {
+        snprintf(error, error_size, "%s: el documento esta vacio", path);
+        return false;
+    }
     char detail[192] = { 0 };
     if (!load_page_views(
             candidate,
@@ -377,12 +386,12 @@ static bool load_page_candidate(
             detail,
             sizeof(detail)
         ) ||
-        !trama_actions_validate(
+        (!candidate->host_events && !trama_actions_validate(
             candidate->document.root,
             &candidate->context,
             detail,
             sizeof(detail)
-        ) ||
+        )) ||
         !trama_bytecode_compile(
             candidate->document.root,
             &candidate->program,

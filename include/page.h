@@ -22,6 +22,9 @@ struct TramaPage {
     TramaPage *parent_page;
     TramaPage *cache_next;
     unsigned depth;
+    // Los eventos y los bind los resuelve el anfitrión (p. ej. un script), no
+    // el lenguaje de acciones de <context>: no se validan como acciones.
+    bool host_events;
     char path[TRAMA_PAGE_PATH_LENGTH];
 };
 
@@ -38,6 +41,12 @@ bool trama_page_load(
     char *error,
     size_t error_size
 );
+// Prepara un documento ya parseado y validado (page->document) para mostrarse:
+// vistas <outlet>, imágenes, estilos, contexto y bytecode. page->path es la
+// ruta base para las rutas relativas. La usan trama_page_load y los lenguajes
+// que construyen el documento desde código (markup_builder.h).
+bool trama_page_prepare(TramaPage *page, char *error, size_t error_size);
+
 bool trama_page_load_relative(
     TramaPage *page,
     const char *path,

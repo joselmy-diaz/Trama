@@ -1,0 +1,12 @@
+// Abre la ventana unos frames (las pruebas usan SDL_VIDEODRIVER=dummy).
+var clics = 0;
+function sumar() { clics = clics + 1; }
+function cambio(nuevo, anterior) { console.log("cambio", anterior, "->", nuevo); }
+function App() {
+    return <column padding="16" gap="8">
+        <text size="24">Clics: {clics}</text>
+        <button onclick={sumar}>Sumar</button>
+    </column>;
+}
+trama.watch("clics", cambio);
+console.log("ventana:", trama.window(App, {titulo: "Prueba", ancho: 320, alto: 240, frames: 5}));

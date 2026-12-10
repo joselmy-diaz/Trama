@@ -1,0 +1,39 @@
+// Marcado de Trama en un script: componentes, hijos, nodos como etiquetas,
+// atributos con expresiones y funciones como manejadores.
+var contador = 0;
+var nombre = "Ana";
+
+function sumar() {
+    contador = contador + 1;
+}
+
+function Tarjeta(props) {
+    return <column gap="4" padding="8" background="surface">
+        <text size="18">{props.titulo}</text>
+        {props.children}
+    </column>;
+}
+
+var Pie = <text color="muted">Hecho con Kintsugi</text>;
+
+function App() {
+    return <ui padding="24" gap={6 * 2}>
+        <text size="32">Hola, {nombre}!</text>
+        <Tarjeta titulo="Contador">
+            <text>Valor: {contador}</text>
+            <button onclick={sumar}>Sumar</button>
+        </Tarjeta>
+        <input bind="nombre" placeholder="Tu nombre"/>
+        <text selectable>texto
+            en varias
+            lineas</text>
+        <Pie color="accent"/>
+        {/* los comentarios no generan nada */}
+    </ui>;
+}
+
+console.log(trama.markup(App));
+sumar();
+console.log("valido:", trama.check(App), "contador:", contador);
+// Sin <ui>: la vista se envuelve en una.
+console.log(trama.markup(<row><text>sin ui</text></row>));

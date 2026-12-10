@@ -1,0 +1,38 @@
+# Plugin `trama` para la VM de Kintsugi. Lo incluye el CMakeLists.txt raíz de
+# Kintsugi cuando existen trama_app (Blend2D + SDL2) y kintsugi_vm.
+
+# Puente Kintsugi <-> Trama (sin las funciones kfn_): lo usan el plugin y las pruebas.
+add_library(trama_kintsugi STATIC
+    src/tk_node.c
+    src/tk_document.c
+    src/tk_values.c
+    src/tk_events.c
+    src/tk_watch.c
+    src/tk_view.c
+)
+set_target_properties(trama_kintsugi PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(trama_kintsugi PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(trama_kintsugi PUBLIC trama_app kintsugi_vm)
+
+add_library(trama SHARED src/trama_plugin.c)
+target_link_libraries(trama PRIVATE trama_kintsugi)
+set_target_properties(trama PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins")
+
+# Pruebas: la vista reactiva con eventos simulados (C) y scripts .pt con el
+# plugin y una ventana sin pantalla (SDL_VIDEODRIVER=dummy).
+add_executable(TramaScriptViewTest tests/script_view_test.c)
+target_link_libraries(TramaScriptViewTest PRIVATE trama_kintsugi Interpreter)
+target_compile_definitions(TramaScriptViewTest PRIVATE
+    TRAMA_KINTSUGI_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests")
+target_compile_options(TramaScriptViewTest PRIVATE -UNDEBUG)
+add_test(NAME TramaScriptView COMMAND TramaScriptViewTest)
+set_tests_properties(TramaScriptView PROPERTIES ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+
+add_test(NAME TramaScripts
+    COMMAND ${CMAKE_SOURCE_DIR}/tests/lenguaje/run_lenguaje.sh
+            $<TARGET_FILE:kintsugiCli> ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+set_tests_properties(TramaScripts PROPERTIES
+    ENVIRONMENT "SDL_VIDEODRIVER=dummy"
+    LABELS "e2e" TIMEOUT 180)
+add_dependencies(trama kintsugiCli)
