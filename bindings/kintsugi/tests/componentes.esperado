@@ -32,3 +32,22 @@ valido: true contador: 1
     </text>
   </row>
 </ui>
+<ui>
+  <column>
+    <text id="fruta0">
+      0
+      : 
+      pera
+    </text>
+    <text id="fruta1">
+      1
+      : 
+      uva
+    </text>
+    <text id="fruta2">
+      2
+      : 
+      kiwi
+    </text>
+  </column>
+</ui>

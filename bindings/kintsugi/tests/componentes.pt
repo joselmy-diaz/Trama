@@ -37,3 +37,8 @@ sumar();
 console.log("valido:", trama.check(App), "contador:", contador);
 // Sin <ui>: la vista se envuelve en una.
 console.log(trama.markup(<row><text>sin ui</text></row>));
+
+// Listas: trama.each llama al componente por cada elemento.
+var frutas = ["pera", "uva", "kiwi"];
+function Fila(fruta, i) { return <text id={"fruta" + i}>{i}: {fruta}</text>; }
+console.log(trama.markup(<column>{trama.each(frutas, Fila)}</column>));

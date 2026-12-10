@@ -12,6 +12,7 @@
 //   trama.element(etiqueta, atributos, hijos)  en lo que se compila el marcado
 //   trama.window(vista, opciones)              abre una ventana (bloquea hasta cerrarla)
 //   trama.watch("variable", funcion)           avisa cuando cambia una variable
+//   trama.each(lista, componente)              componente(item, indice) por cada item
 //   trama.markup(vista)                        el documento como texto .trama
 //   trama.check(vista)                         true si la vista es un documento válido
 
@@ -130,6 +131,26 @@ KFN_FUN(trama_watch) {
         return KV_FALSE;
     }
     return tk_watch_add(kctx_vm(ctx), dc_string_chars(name), fn) ? KV_TRUE : KV_FALSE;
+}
+
+KFN_DESC(trama_each) { return "Llama a componente(item, indice) por cada item y devuelve el array de resultados"; }
+KFN_FUN(trama_each) {
+    (void)self;
+    KValue list = arg(args, 0), component = arg(args, 1);
+    uint8_t type = kv_type(component);
+    if (!dc_is_array(list) || (type != TYPE_USER_FUNCTION && type != TYPE_FUNCTION)) {
+        fprintf(stderr, "❌ trama.each: uso: trama.each(lista, componente)\n");
+        return KV_NULL;
+    }
+    uint32_t n = dc_array_len(list);
+    KValue result = dc_array_new(n);
+    for (uint32_t i = 0; i < n; i++) {
+        KValue call_args[2] = { dc_array_get(list, i), kv_int(i) };
+        KValue item = vm_call(kctx_vm(ctx), component, call_args, 2);
+        if (!kv_is_null(item)) dc_array_push(result, item);
+        dc_release(item);
+    }
+    return result;
 }
 
 KFN_DESC(trama_markup) { return "Devuelve el documento de la vista como texto .trama"; }

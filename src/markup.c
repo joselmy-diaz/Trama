@@ -513,7 +513,10 @@ static bool markup_validate_node(
     }
     for (size_t i = 0; i < node->attribute_count; i++) {
         if (!markup_attribute_allowed(node->name, node->attributes[i].name)) {
-            markup_set_error(document, node->line, "atributo desconocido para esta etiqueta");
+            char message[160];
+            snprintf(message, sizeof message, "atributo desconocido para <%s>: '%s'",
+                     node->name, node->attributes[i].name);
+            markup_set_error(document, node->line, message);
             return false;
         }
     }
