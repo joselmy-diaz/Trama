@@ -55,7 +55,13 @@ una variable:
   ```
 
 Para listas, `trama.each(lista, componente)` llama a `componente(item, indice)`
-por cada elemento.
+por cada elemento. También se puede armar el arreglo con un bucle:
+
+```js
+var filas = [];
+for (t in tareas) { filas = filas + [<text>{t}</text>]; }
+return <column>{filas}</column>;
+```
 
 ## Estado y reactividad
 
