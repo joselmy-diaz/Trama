@@ -36,3 +36,12 @@ set_tests_properties(TramaScripts PROPERTIES
     ENVIRONMENT "SDL_VIDEODRIVER=dummy"
     LABELS "e2e" TIMEOUT 180)
 add_dependencies(trama kintsugiCli)
+
+# Los ejemplos se abren unos frames sin pantalla: no deben dar errores.
+add_test(NAME TramaEjemplos
+    COMMAND sh -c "for f in \"$0\"/*.pt; do out=$(\"$1\" \"$f\" 2>&1); case \"$out\" in *❌*) echo \"$f: $out\"; exit 1;; esac; done"
+            ${CMAKE_CURRENT_SOURCE_DIR}/examples $<TARGET_FILE:kintsugiCli>)
+set_tests_properties(TramaEjemplos PROPERTIES
+    ENVIRONMENT "SDL_VIDEODRIVER=dummy;TRAMA_FRAMES=3;ASAN_OPTIONS=detect_leaks=0"
+    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+    LABELS "e2e" TIMEOUT 180)

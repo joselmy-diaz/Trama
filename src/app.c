@@ -464,10 +464,18 @@ int trama_app_run(
     }
 
     SDL_StopTextInput();
+    int status = 0;
+    if (window_options->capture_path) {
+        // El formato sale de la extensión del archivo.
+        if (bl_image_write_to_file(&renderer.image, window_options->capture_path, NULL) != BL_SUCCESS) {
+            fprintf(stderr, "No se pudo guardar la captura en %s\n", window_options->capture_path);
+            status = 1;
+        }
+    }
     trama_ui_destroy();
     trama_renderer_destroy(&renderer);
     SDL_DestroyRenderer(sdl_renderer);
     SDL_DestroyWindow(window);
     SDL_Quit();
-    return 0;
+    return status;
 }

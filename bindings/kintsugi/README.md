@@ -4,8 +4,13 @@ El plugin `trama` (`plugins/libtrama.so`) convierte a Trama en la forma de
 diseñar interfaces desde un script `.pt`. El marcado se escribe dentro del
 código, como una expresión más.
 
-Ejemplo completo: [`examples/tareas.pt`](examples/tareas.pt)
-(`kintsugiCli kit/Trama/bindings/kintsugi/examples/tareas.pt`).
+Ejemplos:
+- [`examples/tablero.pt`](examples/tablero.pt): tablero de tareas con barra
+  lateral, tarjetas, filtros y formulario
+  (`kintsugiCli kit/Trama/bindings/kintsugi/examples/tablero.pt`).
+- [`examples/tareas.pt`](examples/tareas.pt): lista de tareas mínima.
+
+![Tablero de tareas](examples/tablero.png)
 
 ## Marcado
 
@@ -102,8 +107,14 @@ variable cambia. Los observadores se comprueban en cada frame, así que solo
 se ejecutan mientras hay una ventana abierta.
 
 Opciones de `trama.window`: `titulo`, `ancho`, `alto`, `tema` (ruta a un
-archivo de tema de Trama) y `frames` (cierra después de N frames; útil en
-pruebas con `SDL_VIDEODRIVER=dummy`).
+archivo de tema de Trama), `frames` (cierra después de N frames; útil en
+pruebas con `SDL_VIDEODRIVER=dummy`) y `captura` (guarda el último frame en
+un PNG). Si el script no las indica, `TRAMA_FRAMES` y `TRAMA_CAPTURE` del
+entorno hacen lo mismo:
+
+```sh
+SDL_VIDEODRIVER=dummy TRAMA_FRAMES=3 TRAMA_CAPTURE=tablero.png kintsugiCli examples/tablero.pt
+```
 
 Las rutas relativas (`<image src="...">`, `<outlet src="...">`) se resuelven
 desde la carpeta del script.

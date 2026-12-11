@@ -61,6 +61,18 @@ Los archivos `.trama` siguen siendo el formato editable. Antes de renderizar, Tr
 
 Etiquetas: `ui`, `column`, `row`, `grid`, `scroll`, `spacer`, `separator`, `text`, `button`, `input`, `context`, `rect` e `image`. Los colores aceptan `#RRGGBB` o `#RRGGBBAA`; las dimensiones de contenedores aceptan números, `fill` o `auto`, mientras que `rect` e `image` usan dimensiones numéricas. `<image>` lee PNG y JPEG desde una ruta relativa al documento `.trama`; cambia `images/trama.png` del fragmento por una imagen existente. Si omites el ancho o el alto, conserva la proporción original. `fit="contain|cover|fill"` controla el ajuste dentro de las dimensiones indicadas. `<grid columns="N">` distribuye sus hijos por filas (de 1 a 64 columnas); `gap` controla el espacio entre filas y elementos. `<spacer>` acepta `width` y `height` para reservar o expandir espacio. `<separator>` admite `orientation="horizontal|vertical"`, `thickness` y `color`. Cada contenedor `<scroll>` permite desplazamiento vertical con rueda o arrastre y muestra una barra proporcional cuando su contenido desborda. `<context>` declara variables compartidas; `bind` las conecta con texto o campos de entrada. `underline` y `selectable` habilitan subrayado y selección/copia de texto. Para seleccionar una parte de un `<text selectable="true">`, arrastra sobre el contenido; `Ctrl+A` selecciona todo el texto activo y `Ctrl+C` lo copia. En `<input>` se puede escribir, borrar, seleccionar todo, copiar y pegar; al hacer clic, el borde y el cursor indican que el campo está enfocado.
 
+Los contenedores (`column`, `row`, `grid`, `scroll`) y los botones admiten `radius` (esquinas redondeadas) y `border="color"` (borde de 1 px que sigue las esquinas). `align="left|center|right"` y `valign="top|center|bottom"` colocan los hijos dentro de `ui`, `column`, `row`, `scroll` y `button` (por ejemplo, el texto centrado de un botón). Un contenedor sin `width`/`height` ocupa todo el espacio disponible (`fill`); usa `height="auto"` para que se ajuste a su contenido, como una tarjeta o una etiqueta.
+
+```html
+<column height="auto" padding="18" gap="10" radius="14" background="surface" border="border">
+  <row height="auto" gap="12" valign="center">
+    <rect width="6" height="36" radius="3" color="danger"/>
+    <text>Tarea urgente</text>
+  </row>
+  <button width="110" radius="17" align="center" background="success">Hecha</button>
+</column>
+```
+
 La barra de cada `<scroll>` también es interactiva: arrastra el thumb o haz clic en la pista para saltar a esa posición.
 
 En contenedores `<scroll>` anidados, si el interior llega a su límite en la dirección de la rueda, el desplazamiento continúa en el contenedor padre.
@@ -84,7 +96,7 @@ Los atributos de estilo no se heredan automáticamente: cada elemento usa sus pr
 </ui>
 ```
 
-Las variantes se admiten para atributos de estilo y layout como `width`, `height`, `padding`, `gap`, `direction`, `columns`, `size`, `color`, `background` y `radius`, respetando las etiquetas que aceptan cada atributo. Al redimensionar la ventana, Trama aplica automáticamente la variante activa.
+Las variantes se admiten para atributos de estilo y layout como `width`, `height`, `padding`, `gap`, `direction`, `columns`, `size`, `color`, `background`, `radius`, `border`, `align` y `valign`, respetando las etiquetas que aceptan cada atributo. Al redimensionar la ventana, Trama aplica automáticamente la variante activa.
 
 Los elementos visuales admiten `id` y eventos: `onclick`, `onhover`, `onwheel`, `onmousedown`, `onmouseup`, `onkeydown`, `onkeyup` y `onresize` (en `<ui>`). Los botones muestran estados de hover y presión definidos por el tema. Si no defines `color` en un botón, Trama elige entre `button_text` y `text` el color con mejor contraste respecto al fondo; un `color` explícito siempre tiene prioridad. Los campos aceptan movimiento del cursor con flechas, `Home`/`End`, selección con `Shift` + flechas, `Ctrl+A`, copiar, pegar, `Backspace` y `Delete`; el cursor también puede colocarse con un clic. Los atributos de evento ejecutan `set variable = expresion`, `toggle variable`, `inc variable`, `dec variable`, `emit texto_o_variable` y `render ruta.trama`. `render` carga otro documento en la misma ventana y resuelve la ruta relativa al archivo actual; por ejemplo, `<button onclick="render pages/about.trama">Acerca de</button>`. También admiten condicionales `if (condicion) { acciones } else { acciones }`, que pueden anidarse; las condiciones comparan expresiones numéricas con `==`, `!=`, `<`, `<=`, `>` o `>=`, y aceptan variables booleanas. Las acciones se encadenan con `;`; las expresiones numéricas aceptan `+`, `-`, `*`, `/` y paréntesis. Usa `--check` para validar también nombres de variables y acciones antes de abrir la ventana.
 
@@ -111,7 +123,10 @@ ctest --test-dir build --output-on-failure
 ./build/Trama --width 1280 --height 720 examples/basic.trama
 ./build/Trama examples/basic.trama
 ./build/Trama --check examples/basic.trama
+./build/Trama --frames 3 --capture captura.png examples/basic.trama
 ```
+
+`--capture archivo.png` guarda el último frame al cerrar la ventana (el formato sale de la extensión: PNG, BMP o QOI); junto con `--frames N` sirve para capturar una pantalla sin intervenir. Desde un script de Kintsugi se usa la opción `captura` de `trama.window` o las variables `TRAMA_FRAMES` y `TRAMA_CAPTURE`.
 
 Sin argumentos de tamaño, Trama solicita una ventana maximizada y deja que el compositor determine su geometría; los valores iniciales mínimos que requiere SDL no fijan el tamaño visible. La ventana es redimensionable. `--size` o el par `--width`/`--height` permiten solicitar un tamaño inicial explícito.
 

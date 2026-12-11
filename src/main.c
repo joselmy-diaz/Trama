@@ -81,6 +81,9 @@ int main(int argc, char **argv) {
                 fprintf(stderr, "--frames requiere un numero positivo.\n");
                 return 2;
             }
+        } else if (strcmp(argv[i], "--capture") == 0 && i + 1 < argc) {
+            // Guarda el último frame al cerrar (con --frames: captura sin intervenir).
+            window_options.capture_path = argv[++i];
         } else if (strcmp(argv[i], "--theme") == 0 && i + 1 < argc) {
             theme_path = argv[++i];
         } else if (argv[i][0] != '-' && !path_provided) {
@@ -89,7 +92,7 @@ int main(int argc, char **argv) {
         } else {
             fprintf(
                 stderr,
-                "Uso: %s [--size ANCHOxALTO | --width ANCHO --height ALTO] [--theme archivo.conf] [--check] [--frames N] [archivo.trama]\n",
+                "Uso: %s [--size ANCHOxALTO | --width ANCHO --height ALTO] [--theme archivo.conf] [--check] [--frames N] [--capture archivo.png] [archivo.trama]\n",
                 argv[0]
             );
             return 2;

@@ -11,6 +11,7 @@ typedef struct {
     int height;
     const char *title;        // NULL = "Trama"
     unsigned long max_frames; // 0 = hasta cerrar la ventana (pruebas: N frames)
+    const char *capture_path; // si no es NULL, al cerrar guarda el último frame (PNG, BMP, QOI)
 } TramaWindowOptions;
 
 // Fuente para el texto: TRAMA_FONT, la del tema o una del sistema. NULL si no hay.

@@ -362,19 +362,22 @@ static bool markup_attribute_allowed(const char *tag, const char *attribute) {
         "onkeydown", "onkeyup", "onresize"
     };
     static const char *const ui_attributes[] = {
-        "background", "padding", "gap", "width", "height", "direction"
+        "background", "padding", "gap", "width", "height", "direction", "align", "valign"
     };
     static const char *const container_attributes[] = {
-        "background", "padding", "gap", "width", "height", "direction"
+        "background", "padding", "gap", "width", "height", "direction",
+        "radius", "border", "align", "valign"
     };
     static const char *const grid_attributes[] = {
-        "background", "padding", "gap", "width", "height", "columns"
+        "background", "padding", "gap", "width", "height", "columns",
+        "radius", "border"
     };
     static const char *const text_attributes[] = {
         "color", "size", "underline", "selectable", "bind"
     };
     static const char *const button_attributes[] = {
-        "background", "color", "width", "height", "radius", "padding", "gap"
+        "background", "color", "width", "height", "radius", "padding", "gap",
+        "border", "align", "valign"
     };
     static const char *const input_attributes[] = {
         "background", "color", "width", "height", "radius", "padding", "bind",
@@ -384,7 +387,8 @@ static bool markup_attribute_allowed(const char *tag, const char *attribute) {
         "color", "width", "height", "radius"
     };
     static const char *const scroll_attributes[] = {
-        "background", "padding", "gap", "width", "height", "radius", "direction"
+        "background", "padding", "gap", "width", "height", "radius", "direction",
+        "border", "align", "valign"
     };
     static const char *const spacer_attributes[] = {
         "width", "height"

@@ -81,7 +81,7 @@ static const char* option_text(KValue options, const char* name) {
 
 KFN_DESC(trama_window) {
     return "Abre una ventana con la vista (función componente u objeto de Trama). "
-           "Opciones: titulo, ancho, alto, tema, frames";
+           "Opciones: titulo, ancho, alto, tema, frames, captura (PNG del último frame)";
 }
 KFN_FUN(trama_window) {
     (void)self;
@@ -107,7 +107,13 @@ KFN_FUN(trama_window) {
     TramaWindowOptions window = {
         .title = option_text(options, "titulo"),
         .max_frames = (unsigned long)option_int(options, "frames", 0),
+        .capture_path = option_text(options, "captura"),
     };
+    // Sin opciones en el script, el entorno puede pedir N frames y una
+    // captura (pruebas y documentación: TRAMA_FRAMES=3 TRAMA_CAPTURE=a.png).
+    const char* env_frames = getenv("TRAMA_FRAMES");
+    if (!window.max_frames && env_frames) window.max_frames = strtoul(env_frames, NULL, 10);
+    if (!window.capture_path) window.capture_path = getenv("TRAMA_CAPTURE");
     int width = option_int(options, "ancho", 0), height = option_int(options, "alto", 0);
     if (width > 0 && height > 0) {
         window.size_provided = true;

@@ -340,6 +340,21 @@ static void render_commands(TramaRenderer *renderer, BLContextCore *context, Cla
                 float right = (float)data.width.right;
                 float top = (float)data.width.top;
                 float bottom = (float)data.width.bottom;
+                float radius = data.cornerRadius.topLeft;
+                if (radius > 0.0f && left > 0.0f && left == right && left == top && left == bottom) {
+                    // Borde uniforme con esquinas redondeadas: un trazo que sigue
+                    // la misma forma que el fondo (centrado dentro de la caja).
+                    double half = left / 2.0;
+                    BLRoundRect outline = {
+                        box.x + half, box.y + half,
+                        fmax(0.0, box.width - left), fmax(0.0, box.height - left),
+                        fmax(0.0, radius - half), fmax(0.0, radius - half)
+                    };
+                    bl_context_set_stroke_width(context, left);
+                    bl_context_stroke_geometry_rgba32(context, BL_GEOMETRY_TYPE_ROUND_RECT, &outline,
+                                                      color_to_rgba32(data.color));
+                    break;
+                }
                 if (top > 0.0f) {
                     BLRect border = { box.x, box.y, box.width, top };
                     bl_context_fill_geometry(context, BL_GEOMETRY_TYPE_RECTD, &border);

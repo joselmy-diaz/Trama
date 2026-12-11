@@ -313,7 +313,21 @@ bool trama_ui_validate_styles(const MarkupNode *root, char *error, size_t error_
             }
             continue;
         }
-        if (strcmp(name, "background") == 0 || strcmp(name, "color") == 0) {
+        if (strcmp(name, "align") == 0 || strcmp(name, "valign") == 0) {
+            bool horizontal = strcmp(name, "align") == 0;
+            bool ok = strcmp(value, "center") == 0 ||
+                (horizontal ? strcmp(value, "left") == 0 || strcmp(value, "right") == 0
+                            : strcmp(value, "top") == 0 || strcmp(value, "bottom") == 0);
+            if (!ok) {
+                snprintf(error, error_size, horizontal
+                    ? "'align' debe ser left, center o right (linea %u)"
+                    : "'valign' debe ser top, center o bottom (linea %u)", root->line);
+                return false;
+            }
+            continue;
+        }
+        if (strcmp(name, "background") == 0 || strcmp(name, "color") == 0 ||
+            strcmp(name, "border") == 0) {
             Clay_Color color;
             if (!parse_color(value, &color)) {
                 snprintf(error, error_size, "color invalido en linea %u", root->line);
@@ -405,6 +419,33 @@ static float text_contrast(Clay_Color text, Clay_Color background) {
     float lighter = fmaxf(text_luminance, background_luminance);
     float darker = fminf(text_luminance, background_luminance);
     return (lighter + 0.05f) / (darker + 0.05f);
+}
+
+// align="left|center|right" y valign="top|center|bottom": dónde quedan los
+// hijos dentro del contenedor (o el texto dentro de un botón).
+static bool apply_alignment(const MarkupNode *node, Clay_ChildAlignment *alignment,
+                            char *error, size_t error_size) {
+    const char *x = style_attribute(node, "align");
+    const char *y = style_attribute(node, "valign");
+    if (x) {
+        if (strcmp(x, "left") == 0) alignment->x = CLAY_ALIGN_X_LEFT;
+        else if (strcmp(x, "center") == 0) alignment->x = CLAY_ALIGN_X_CENTER;
+        else if (strcmp(x, "right") == 0) alignment->x = CLAY_ALIGN_X_RIGHT;
+        else {
+            snprintf(error, error_size, "align debe ser left, center o right (linea %u)", node->line);
+            return false;
+        }
+    }
+    if (y) {
+        if (strcmp(y, "top") == 0) alignment->y = CLAY_ALIGN_Y_TOP;
+        else if (strcmp(y, "center") == 0) alignment->y = CLAY_ALIGN_Y_CENTER;
+        else if (strcmp(y, "bottom") == 0) alignment->y = CLAY_ALIGN_Y_BOTTOM;
+        else {
+            snprintf(error, error_size, "valign debe ser top, center o bottom (linea %u)", node->line);
+            return false;
+        }
+    }
+    return true;
 }
 
 static Clay_SizingAxis sizing_for(const MarkupNode *node, const char *attribute, float fit_size) {
@@ -1167,7 +1208,7 @@ static bool emit_layout_element(
             !parse_number(node, "padding", padding, &padding) ||
             !parse_number(node, "gap", gap, &gap) ||
             (is_button && !get_color(node, "color", theme->button_text, &text_color)) ||
-            ((is_scroll || is_button) && !parse_number(node, "radius", radius, &radius))) {
+            ((is_container || is_button) && !parse_number(node, "radius", radius, &radius))) {
             snprintf(error, error_size, "estilo de contenedor invalido (linea %u)", node->line);
             return false;
         }
@@ -1229,7 +1270,11 @@ emit_container:
             declaration.layout.childGap = (uint16_t)gap;
         }
         declaration.backgroundColor = background;
-        if (is_rect || is_scroll || is_button || is_input) {
+        if (!is_rect && !is_spacer && !is_separator &&
+            !apply_alignment(node, &declaration.layout.childAlignment, error, error_size)) {
+            return false;
+        }
+        if (is_rect || is_container || is_button || is_input) {
             declaration.cornerRadius = (Clay_CornerRadius) {
                 .topLeft = (uint16_t)radius,
                 .topRight = (uint16_t)radius,
@@ -1254,6 +1299,15 @@ emit_container:
                 .vertical = true,
                 .childOffset = { -input_horizontal_offset, 0.0f }
             };
+        }
+
+        if (!is_input && style_attribute(node, "border")) {
+            // border="color": borde de 1 px que sigue las esquinas redondeadas.
+            if (!get_color(node, "border", theme->border, &declaration.border.color)) {
+                snprintf(error, error_size, "color de borde invalido (linea %u)", node->line);
+                return false;
+            }
+            declaration.border.width = (Clay_BorderWidth) { 1, 1, 1, 1, 0 };
         }
 
         const char *element_id = markup_get_attribute(node, "id");

@@ -26,6 +26,8 @@ static const char* SOURCE =
     "var ultimo = 0;\n"
     "function sumar(evento) { contador = contador + 1; }\n"
     "function reiniciar() { contador = 0; }\n"
+    "var marcada = false;\n"
+    "function marcar() { marcada = !marcada && true; }\n"
     "function avisar(nuevo, anterior) { avisos = avisos + 1; ultimo = nuevo; }\n"
     "function Etiqueta(props) { return <text id={props.id}>{props.texto}</text>; }\n"
     "function App() {\n"
@@ -35,6 +37,8 @@ static const char* SOURCE =
     "        <button id=\"sumar\" onclick={sumar}>Sumar</button>\n"
     "        <button id=\"cero\" onclick=\"reiniciar\">Cero</button>\n"
     "        <input id=\"campo\" bind=\"nombre\" width=\"200\"/>\n"
+    "        <row id=\"fila\" width=\"120\" height=\"auto\" padding=\"6\" radius=\"8\" border=\"border\"\n"
+    "             align=\"center\" valign=\"center\" onclick={marcar}><text>fila</text></row>\n"
     "    </ui>;\n"
     "}\n"
     "trama.watch(\"contador\", avisar);\n";
@@ -184,6 +188,12 @@ int main(void) {
     click(&source, "cero");
     assert(global_int(vm, "contador") == 0);
     assert(global_int(vm, "ultimo") == 0);
+
+    // onclick en un contenedor (no solo en botones), con ! y &&.
+    click(&source, "fila");
+    assert(kv_is_true(vm_global_get(vm, "marcada")));
+    click(&source, "fila");
+    assert(kv_is_false(vm_global_get(vm, "marcada")));
 
     // Escribir en un <input bind="nombre">: cambia la variable global y el
     // componente Etiqueta, que depende de ella, se vuelve a construir.
