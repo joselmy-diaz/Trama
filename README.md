@@ -1,18 +1,21 @@
 # Trama
 
-Trama es un prototipo de lenguaje declarativo de interfaces para escritorio. Usa una sintaxis inspirada en HTML, Lemon para analizarla, Clay para calcular layouts y Blend2D para dibujar.
+Trama es el lenguaje de interfaces de Kintsugi. Usa una sintaxis inspirada en HTML, Lemon para analizarla, Clay para calcular layouts y Blend2D para dibujar. Funciona solo dentro de Kintsugi, de dos formas:
+
+- **En los scripts `.pt`**, con el marcado escrito dentro del código y estado del script (ver [bindings/kintsugi/README.md](bindings/kintsugi/README.md)).
+- **Documentos `.trama` sueltos**, que abre `kintsugiCli` sin iniciar la VM (`./trama.sh archivo.trama` desde la raíz de Kintsugi). Las acciones de los eventos (`set`, `inc`, `render`...) las ejecuta Trama.
 
 ## Organización del código
 
-El código se agrupa en tres capas, cada una compilada como un objetivo de CMake:
+El código se agrupa en tres capas, cada una compilada como una biblioteca de CMake, más el puente con Kintsugi:
 
 | Capa | Objetivo | Archivos | Dependencias |
 |------|----------|----------|--------------|
 | Lenguaje | `trama_core` | `markup.c`, `markup_parser.c`, `actions.c`, `layout_bytecode.c`, `theme.c` | ninguna (solo libc) |
 | Interfaz | `trama_ui` | `page.c`, `ui.c`, `clay_impl.c` | `trama_core`, Clay, Blend2D |
-| Aplicación | `Trama` | `main.c`, `app.c`, `renderer_blend2d.c` | `trama_ui`, SDL2 |
+| Aplicación | `trama_app` | `app.c`, `renderer_blend2d.c` | `trama_ui`, SDL2 |
+| Kintsugi | `trama_documento`, `trama_kintsugi`, plugin `trama` | `bindings/kintsugi/` | `trama_app`, VM (solo el plugin) |
 
-- `src/main.c`: argumentos, lectura del archivo y validación inicial.
 - `src/markup.c` y `src/markup_parser.c`: lexer, árbol de nodos y parser Lemon (generado desde `parser/markup_parser.y`).
 - `src/actions.c`: contexto de variables y lenguaje de acciones de los eventos.
 - `src/layout_bytecode.c`: compila el árbol validado a instrucciones compactas para el layout.
@@ -106,31 +109,28 @@ Haz clic derecho en la ventana para abrir un menú contextual dentro de la propi
 
 ## Compilar y ejecutar
 
-El proyecto requiere SDL2, Blend2D y CMake. Si Blend2D o SDL2 no están instalados, CMake avisa y compila igualmente `trama_core` con sus pruebas, útil para trabajar en el lenguaje sin la parte gráfica. Las pruebas mantienen sus `assert` activos también en modo Release. El parser C ya está generado desde `parser/markup_parser.y` con Lemon.
+Trama se compila con Kintsugi (requiere SDL2 y Blend2D; sin ellos Kintsugi se compila sin Trama). Desde la raíz de Kintsugi:
 
-Para regenerar el parser, ejecuta Lemon desde la raíz del proyecto y envía los archivos generados a `src`:
+```sh
+cmake --preset debug-asan && cmake --build --preset debug-asan
+ctest --preset debug-asan
+
+./trama.sh                                         # abre examples/basic.trama
+./trama.sh kit/Trama/examples/basic.trama --size 1280x720
+./trama.sh kit/Trama/examples/basic.trama --theme kit/Trama/themes/nord.conf
+./trama.sh kit/Trama/examples/basic.trama --check  # solo valida
+./trama.sh kit/Trama/examples/basic.trama --frames 3 --capture captura.png
+```
+
+`trama.sh` llama a `kintsugiCli archivo.trama`, que abre el documento sin iniciar la VM. Sin `--size`, la ventana se abre maximizada y es redimensionable. `--capture archivo.png` guarda el último frame al cerrar la ventana (el formato sale de la extensión: PNG, BMP o QOI); junto con `--frames N` sirve para capturar una pantalla sin intervenir. Desde un script `.pt` se usa la opción `captura` de `trama.window` o las variables `TRAMA_FRAMES` y `TRAMA_CAPTURE`.
+
+Los documentos `.trama` se leen al abrirlos: se pueden editar y volver a abrir sin recompilar. La ventana abierta no se recarga automáticamente.
+
+El parser C (`src/markup_parser.c`) está generado desde `parser/markup_parser.y`; para regenerarlo, desde `kit/Trama`:
 
 ```sh
 lemon -dsrc -T/ruta/a/lempar.c parser/markup_parser.y
 ```
-
-```sh
-cmake -S . -B build
-cmake --build build
-ctest --test-dir build --output-on-failure
-./build/Trama
-./build/Trama --size 1280x720 examples/basic.trama
-./build/Trama --width 1280 --height 720 examples/basic.trama
-./build/Trama examples/basic.trama
-./build/Trama --check examples/basic.trama
-./build/Trama --frames 3 --capture captura.png examples/basic.trama
-```
-
-`--capture archivo.png` guarda el último frame al cerrar la ventana (el formato sale de la extensión: PNG, BMP o QOI); junto con `--frames N` sirve para capturar una pantalla sin intervenir. Desde un script de Kintsugi se usa la opción `captura` de `trama.window` o las variables `TRAMA_FRAMES` y `TRAMA_CAPTURE`.
-
-Sin argumentos de tamaño, Trama solicita una ventana maximizada y deja que el compositor determine su geometría; los valores iniciales mínimos que requiere SDL no fijan el tamaño visible. La ventana es redimensionable. `--size` o el par `--width`/`--height` permiten solicitar un tamaño inicial explícito.
-
-Al ejecutar `./build/Trama` sin indicar una página, Trama lee directamente `examples/basic.trama` del árbol de código fuente. Puedes editar y guardar los archivos `.trama` y volver a abrir la aplicación sin recompilar. La ventana abierta no se recarga automáticamente; para rutas relativas explícitas, ejecuta el comando desde la raíz del proyecto.
 
 ## Personalización de colores
 
@@ -145,7 +145,7 @@ Cada línea usa `clave=#RRGGBB` o `clave=#RRGGBBAA`. Puedes comenzar con el tema
 ```sh
 mkdir -p ~/.config/trama
 cp theme.conf ~/.config/trama/theme.conf
-./build/Trama --theme ~/.config/trama/theme.conf
+./trama.sh archivo.trama --theme ~/.config/trama/theme.conf
 ```
 
 El archivo incluido selecciona Dracula. Para cambiar el estilo, modifica `preset`:
@@ -156,7 +156,7 @@ preset=nord
 
 Los presets disponibles son `dracula`, `nord`, `tokyo-night`, `catppuccin-mocha` y `solarized-dark`; `default` restaura la paleta original. También se puede reemplazar cualquier categoría en el archivo para crear una variación personalizada. Los atributos `color` y `background` de un documento `.trama` tienen prioridad sobre la paleta del tema.
 
-Hay archivos listos para usar en `themes/`. Por ejemplo, `./build/Trama --theme themes/nord.conf examples/basic.trama` inicia la aplicación con Nord.
+Hay archivos listos para usar en `themes/`. Por ejemplo, `./trama.sh kit/Trama/examples/basic.trama --theme kit/Trama/themes/nord.conf` abre el ejemplo con Nord.
 
 Cada preset ajusta por separado los colores del texto principal y secundario, botones, campos, menús e inspector para conservar contraste con los fondos. Personalízalos con `text`, `muted`, `button_text`, `input_text`, `input_placeholder`, `context_header`, `context_text`, `context_text_hover`, `inspector_title` e `inspector_line`.
 

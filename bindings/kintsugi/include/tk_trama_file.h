@@ -1,0 +1,21 @@
+#ifndef TK_TRAMA_FILE_H
+#define TK_TRAMA_FILE_H
+
+// Abre un documento .trama tal cual, sin la VM de Kintsugi: Trama ejecuta
+// sus propias acciones (set, inc, render...). Es lo que hace
+// `kintsugiCli archivo.trama`. No depende de la VM ni del lenguaje.
+
+#include <stdbool.h>
+
+typedef struct {
+    const char*   theme_path;    // NULL: tema por defecto (o TRAMA_THEME)
+    bool          check_only;    // solo validar el documento
+    int           width, height; // 0: ventana maximizada
+    unsigned long max_frames;    // 0: hasta cerrar la ventana
+    const char*   capture_path;  // NULL: sin captura
+} TkTramaFileOptions;
+
+/** 0 si todo fue bien; si no, imprime el error en stderr y devuelve 1. */
+int tk_trama_file_run(const char* path, const TkTramaFileOptions* options);
+
+#endif

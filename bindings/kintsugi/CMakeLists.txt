@@ -1,6 +1,16 @@
 # Plugin `trama` para la VM de Kintsugi. Lo incluye el CMakeLists.txt raíz de
 # Kintsugi cuando existen trama_app (Blend2D + SDL2) y kintsugi_vm.
 
+# Permite enlazar trama_documento en kintsugiCli desde aquí.
+cmake_policy(SET CMP0079 NEW)
+
+# Documentos .trama sin la VM: `kintsugiCli archivo.trama` (solo Trama).
+add_library(trama_documento STATIC src/tk_trama_file.c)
+target_include_directories(trama_documento PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(trama_documento PUBLIC trama_app)
+target_link_libraries(kintsugiCli PRIVATE trama_documento)
+target_compile_definitions(kintsugiCli PRIVATE KINTSUGI_TRAMA=1)
+
 # Puente Kintsugi <-> Trama (sin las funciones kfn_): lo usan el plugin y las pruebas.
 add_library(trama_kintsugi STATIC
     src/tk_node.c
@@ -45,3 +55,16 @@ set_tests_properties(TramaEjemplos PROPERTIES
     ENVIRONMENT "SDL_VIDEODRIVER=dummy;TRAMA_FRAMES=3;ASAN_OPTIONS=detect_leaks=0"
     WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
     LABELS "e2e" TIMEOUT 180)
+
+# Un documento .trama se abre con el cliente sin iniciar la VM (-d mostraría
+# sus mensajes de inicio si se iniciara).
+add_test(NAME TramaDocumento
+    COMMAND sh -c "out=$(\"$0\" -d --size 640x480 --frames 5 \"$1\" 2>&1) || { echo \"$out\"; exit 1; }; case \"$out\" in *Scheduler*|*plugins*|*❌*) echo \"$out\"; exit 1;; esac"
+            $<TARGET_FILE:kintsugiCli> ${CMAKE_SOURCE_DIR}/kit/Trama/examples/basic.trama)
+set_tests_properties(TramaDocumento PROPERTIES
+    ENVIRONMENT "SDL_VIDEODRIVER=dummy;ASAN_OPTIONS=detect_leaks=0"
+    LABELS "e2e" TIMEOUT 120)
+add_test(NAME TramaDocumentoCheck
+    COMMAND $<TARGET_FILE:kintsugiCli> --check ${CMAKE_SOURCE_DIR}/kit/Trama/examples/basic.trama)
+set_tests_properties(TramaDocumentoCheck PROPERTIES
+    PASS_REGULAR_EXPRESSION "Documento válido")
