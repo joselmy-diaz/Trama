@@ -49,7 +49,7 @@ static TkDocument* build_once(KContext* ctx, KValue view, char* error, size_t er
     KValue node = view;
     uint8_t type = kv_type(view);
     if (type == TYPE_USER_FUNCTION || type == TYPE_FUNCTION) {
-        KValue props = dc_tree_new();
+        KValue props = tk_props_empty();
         node = vm_call(kctx_vm(ctx), view, &props, 1);
         dc_release(props);
     } else {

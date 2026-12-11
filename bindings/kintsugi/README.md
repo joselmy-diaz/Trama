@@ -33,8 +33,9 @@ guardar en variables, pasar a funciones o devolver.
 Una etiqueta que empieza con mayúscula (o lleva un punto, `<ui.Boton/>`) es
 una variable:
 
-- **Función componente**: se llama con `props` (los atributos) y sus hijos en
-  `props.children`.
+- **Función componente**: como en React, el primer argumento es `props`, un
+  objeto con los atributos de la etiqueta y `props.children`, que siempre es
+  un arreglo (vacío si no hay hijos). Un atributo que no se puso vale `null`.
 
   ```js
   function Tarjeta(props) {
@@ -45,6 +46,21 @@ una variable:
   }
   <Tarjeta titulo="Hoy"><text>Sin pendientes</text></Tarjeta>
   ```
+
+  `props` se puede desestructurar en los parámetros, con valores por defecto
+  literales (texto, número, `true`/`false` o `[]`) que se usan si el atributo
+  falta o vale `null`:
+
+  ```js
+  function Tarjeta({titulo = "Sin título", tam = 18, children}) {
+      return <column>
+          <text size={tam}>{titulo}</text>
+          {children}
+      </column>;
+  }
+  ```
+
+  La vista raíz (`trama.window(App)`) también recibe `props`: `{children: []}`.
 
 - **Objeto de Trama**: se usa como una etiqueta más. Los atributos que se le
   pongan reemplazan a los suyos y los hijos se agregan al final.

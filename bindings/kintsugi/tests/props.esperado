@@ -1,0 +1,23 @@
+props: false 3 []
+props: true []
+hijo text
+hijo button
+<ui>
+  <column>
+    <text size="18">
+      Sin titulo
+    </text>
+  </column>
+</ui>
+<ui>
+  <column>
+    <text size="24">
+      Hoy
+    </text>
+    <text>
+      x
+    </text>
+  </column>
+</ui>
+raiz []
+true

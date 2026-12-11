@@ -111,10 +111,11 @@ KValue tk_element(struct VM* vm, KValue tag, KValue attrs, KValue children,
     if (dc_is_string(tag)) {
         result = tk_node_new(dc_string_chars(tag), attrs, flat);
     } else if (type == TYPE_USER_FUNCTION || type == TYPE_FUNCTION) {
-        // Componente: props = atributos (+ children). Se copia para no tocar
-        // el objeto de quien llama.
+        // Componente, como en React: el primer argumento es props, un objeto
+        // con los atributos y `children` (siempre un arreglo, vacío si no hay
+        // hijos). Se copia para no tocar el objeto de quien llama.
         KValue props = copy_dict(attrs);
-        if (dc_array_len(flat) > 0) dc_dict_put(props, "children", flat);
+        dc_dict_put(props, "children", flat);
         result = vm ? vm_call(vm, tag, &props, 1) : KV_NULL;
         dc_release(props);
     } else if (tk_is_node(tag)) {
@@ -139,4 +140,12 @@ KValue tk_element(struct VM* vm, KValue tag, KValue attrs, KValue children,
     }
     dc_release(flat);
     return result;
+}
+
+KValue tk_props_empty(void) {
+    KValue props = dc_tree_new();
+    KValue children = dc_array_new(0);
+    dc_dict_put(props, "children", children);
+    dc_release(children);
+    return props;
 }

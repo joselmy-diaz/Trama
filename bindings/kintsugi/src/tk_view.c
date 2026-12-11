@@ -31,7 +31,7 @@ static bool is_function(KValue value) {
 static TkDocument* render(TkView* view, char* error, size_t error_size) {
     KValue node;
     if (is_function(view->view)) {
-        KValue props = dc_tree_new();
+        KValue props = tk_props_empty();
         node = vm_call(view->vm, view->view, &props, 1);
         dc_release(props);
     } else {

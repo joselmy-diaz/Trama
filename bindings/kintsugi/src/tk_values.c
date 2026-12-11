@@ -70,7 +70,7 @@ static const char* values_get(void* self, const char* name) {
 static bool values_set(void* self, const char* name, const char* text, char* error, size_t error_size) {
     TkValues* values = self;
     KValue current = vm_global_get(values->vm, name);
-    if (kv_is_null(current)) {
+    if (!vm_global_has(values->vm, name)) {
         snprintf(error, error_size, "variable no declarada en bind: '%s'", name);
         return false;
     }

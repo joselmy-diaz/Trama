@@ -38,4 +38,7 @@ KValue tk_element(struct VM* vm, KValue tag, KValue attrs, KValue children,
 /** Texto de un valor simple (string, número, bool). false si no lo es. */
 bool tk_value_text(KValue value, char* out, size_t size);
 
+/** props vacío para una vista raíz: { children: [] }. Referencia nueva. */
+KValue tk_props_empty(void);
+
 #endif
