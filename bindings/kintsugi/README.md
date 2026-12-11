@@ -84,6 +84,34 @@ for (t in tareas) { filas = filas + [<text>{t}</text>]; }
 return <column>{filas}</column>;
 ```
 
+### Componentes en otros archivos
+
+Los componentes pueden vivir en su propio archivo e importarse como módulo;
+se usan como etiqueta con el nombre del módulo delante:
+
+```js
+// componentes.pt
+function Tarjeta({titulo, children}) {
+    return <column padding="12">
+        <text size="18">{titulo}</text>
+        {children}
+    </column>;
+}
+
+// app.pt
+!# import "./componentes.pt" in ui
+function App() {
+    return <ui.Tarjeta titulo="Hola"><text>dentro</text></ui.Tarjeta>;
+}
+```
+
+Dentro del módulo, sus componentes se usan sin prefijo (`<Tarjeta/>`) y no
+chocan con los del programa. Con `!# include` quedan globales.
+
+`trama.watch("nombre", f)` vigila una variable global por su nombre: dentro
+de un módulo importado sus variables tienen un nombre oculto, así que vigila
+variables del programa principal o usa `include`.
+
 ## Estado y reactividad
 
 `trama.window(vista, opciones)` abre una ventana y espera a que se cierre.
