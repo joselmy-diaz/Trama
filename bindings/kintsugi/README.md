@@ -5,12 +5,12 @@ diseñar interfaces desde un script `.pt`. El marcado se escribe dentro del
 código, como una expresión más.
 
 Ejemplos:
-- [`examples/tablero.pt`](examples/tablero.pt): tablero de tareas con barra
-  lateral, tarjetas, filtros y formulario
-  (`kintsugiCli kit/Trama/bindings/kintsugi/examples/tablero.pt`).
-- [`examples/tareas.pt`](examples/tareas.pt): lista de tareas mínima.
+- [`ejemplos/interfaces/tablero.pt`](../../../../ejemplos/interfaces/tablero.pt):
+  tablero de tareas con barra lateral, tarjetas, filtros y formulario
+  (`kintsugiCli ejemplos/interfaces/tablero.pt`).
+- [`ejemplos/interfaces/tareas.pt`](../../../../ejemplos/interfaces/tareas.pt): lista de tareas mínima.
 
-![Tablero de tareas](examples/tablero.png)
+![Tablero de tareas](../../../../ejemplos/interfaces/tablero.png)
 
 ## Marcado
 
@@ -113,7 +113,7 @@ un PNG). Si el script no las indica, `TRAMA_FRAMES` y `TRAMA_CAPTURE` del
 entorno hacen lo mismo:
 
 ```sh
-SDL_VIDEODRIVER=dummy TRAMA_FRAMES=3 TRAMA_CAPTURE=tablero.png kintsugiCli examples/tablero.pt
+SDL_VIDEODRIVER=dummy TRAMA_FRAMES=3 TRAMA_CAPTURE=tablero.png kintsugiCli ejemplos/interfaces/tablero.pt
 ```
 
 Las rutas relativas (`<image src="...">`, `<outlet src="...">`) se resuelven
@@ -144,5 +144,7 @@ Cada módulo cumple una interfaz pequeña de Trama (`trama_scope.h`,
 La ventana (`trama_app_run`) solo conoce `TramaDocumentSource`, así que el
 ejecutable `Trama` (archivos `.trama`) y los scripts comparten el mismo bucle.
 
-Pruebas: `TramaScriptView` (clics y escritura simulados sobre una vista
-reactiva) y `TramaScripts` (scripts `tests/*.pt` comparados con `*.esperado`).
+Pruebas (en `tests/trama-scripts` de la raíz): `TramaScriptView` (clics y
+escritura simulados sobre una vista reactiva), `TramaScripts` (scripts `.pt`
+comparados con su `.esperado`), `TramaEjemplos` (abre los ejemplos sin
+pantalla) y `TramaDocumento` (un `.trama` sin la VM).

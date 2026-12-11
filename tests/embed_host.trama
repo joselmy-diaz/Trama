@@ -1,9 +1,0 @@
-<ui padding="10" gap="8">
-  <context/>
-  <row gap="10">
-    <button id="appearance-menu" onclick="navigate settings_panel embedded/appearance.trama">Appearance</button>
-    <button id="general-menu" onclick="navigate settings_panel embedded/general.trama">General</button>
-    <button id="back-home" onclick="render ../examples/basic.trama">Back home</button>
-  </row>
-  <outlet id="settings_panel" src="embedded/general.trama" width="fill" height="fill" padding="12" background="surface"/>
-</ui>

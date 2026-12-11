@@ -66,19 +66,4 @@ target_include_directories(trama_app PUBLIC ${SDL2_INCLUDE_DIRS})
 target_link_libraries(trama_app PUBLIC trama_ui ${SDL2_LIBRARIES} ${CMAKE_DL_LIBS} pthread)
 trama_target_warnings(trama_app)
 
-# Pruebas de las bibliotecas. Corren desde el código fuente para leer
-# examples/ y tests/ sin copiarlos. -UNDEBUG mantiene los assert() activos.
-function(trama_add_test name source library)
-    add_executable(${name} ${source})
-    target_link_libraries(${name} PRIVATE ${library})
-    target_compile_definitions(${name} PRIVATE TRAMA_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
-    target_compile_options(${name} PRIVATE -UNDEBUG)
-    trama_target_warnings(${name})
-    add_test(NAME ${name} COMMAND ${name})
-    set_tests_properties(${name} PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
-endfunction()
-
-trama_add_test(TramaThemeTests tests/theme_test.c trama_core)
-trama_add_test(TramaActionsTests tests/actions_test.c trama_core)
-trama_add_test(TramaMarkupTests tests/markup_test.c trama_core)
-trama_add_test(TramaPageTests tests/page_test.c trama_ui)
+# Las pruebas están en tests/trama (CMakeLists.txt de tests/).

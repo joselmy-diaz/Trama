@@ -26,8 +26,8 @@ El código se agrupa en tres capas, cada una compilada como una biblioteca de CM
 - `src/app.c`: ventana SDL, ciclo de eventos y coordinación de frames.
 - `src/renderer_blend2d.c`: medición de texto y renderizado de Clay con Blend2D.
 - `include/`: encabezados públicos e interfaces entre módulos.
-- `tests/`: pruebas automáticas (`ctest`) y documentos `.trama` de prueba.
-- `libs/clay/`: copia de Clay; no se modifica.
+- Las pruebas están en `tests/trama` y los ejemplos en `ejemplos/trama` (en la raíz de Kintsugi).
+- `libs/clay/`: copia de Clay (`clay.h` y su licencia); no se modifica.
 
 Los archivos `.trama` siguen siendo el formato editable. Antes de renderizar, Trama los compila a un bytecode interno de operaciones de apertura, dibujo y cierre de elementos; el intérprete consume ese programa para construir el layout.
 
@@ -103,7 +103,7 @@ Las variantes se admiten para atributos de estilo y layout como `width`, `height
 
 Los elementos visuales admiten `id` y eventos: `onclick`, `onhover`, `onwheel`, `onmousedown`, `onmouseup`, `onkeydown`, `onkeyup` y `onresize` (en `<ui>`). Los botones muestran estados de hover y presión definidos por el tema. Si no defines `color` en un botón, Trama elige entre `button_text` y `text` el color con mejor contraste respecto al fondo; un `color` explícito siempre tiene prioridad. Los campos aceptan movimiento del cursor con flechas, `Home`/`End`, selección con `Shift` + flechas, `Ctrl+A`, copiar, pegar, `Backspace` y `Delete`; el cursor también puede colocarse con un clic. Los atributos de evento ejecutan `set variable = expresion`, `toggle variable`, `inc variable`, `dec variable`, `emit texto_o_variable` y `render ruta.trama`. `render` carga otro documento en la misma ventana y resuelve la ruta relativa al archivo actual; por ejemplo, `<button onclick="render pages/about.trama">Acerca de</button>`. También admiten condicionales `if (condicion) { acciones } else { acciones }`, que pueden anidarse; las condiciones comparan expresiones numéricas con `==`, `!=`, `<`, `<=`, `>` o `>=`, y aceptan variables booleanas. Las acciones se encadenan con `;`; las expresiones numéricas aceptan `+`, `-`, `*`, `/` y paréntesis. Usa `--check` para validar también nombres de variables y acciones antes de abrir la ventana.
 
-Para crear subpáginas dentro de una misma pantalla, declara `<outlet id="ajustes" src="settings/general.trama" width="fill" height="fill"/>` dentro de un contenedor. `src` y las rutas de navegación son relativas al documento que contiene el outlet. Usa `navigate ajustes settings/appearance.trama` en un evento para cambiar el contenido sin reemplazar la página principal; cada subpágina visitada conserva su propio contexto mientras siga abierta. `render` continúa reemplazando la página completa. El ejemplo `examples/pages/settings.trama`, enlazado desde `examples/basic.trama`, muestra un menú adaptable con paneles de ajustes embebidos.
+Para crear subpáginas dentro de una misma pantalla, declara `<outlet id="ajustes" src="settings/general.trama" width="fill" height="fill"/>` dentro de un contenedor. `src` y las rutas de navegación son relativas al documento que contiene el outlet. Usa `navigate ajustes settings/appearance.trama` en un evento para cambiar el contenido sin reemplazar la página principal; cada subpágina visitada conserva su propio contexto mientras siga abierta. `render` continúa reemplazando la página completa. El ejemplo `ejemplos/trama/pages/settings.trama`, enlazado desde `ejemplos/trama/basic.trama`, muestra un menú adaptable con paneles de ajustes embebidos.
 
 Haz clic derecho en la ventana para abrir un menú contextual dentro de la propia ventana: desde ahí puedes activar el inspector y ajustar o restablecer la opacidad. Con el inspector activo, haz clic en un elemento para ver su etiqueta, línea, id y atributos en un panel; ese clic inspecciona el elemento en vez de activar sus acciones.
 
@@ -115,11 +115,11 @@ Trama se compila con Kintsugi (requiere SDL2 y Blend2D; sin ellos Kintsugi se co
 cmake --preset debug-asan && cmake --build --preset debug-asan
 ctest --preset debug-asan
 
-./trama.sh                                         # abre examples/basic.trama
-./trama.sh kit/Trama/examples/basic.trama --size 1280x720
-./trama.sh kit/Trama/examples/basic.trama --theme kit/Trama/themes/nord.conf
-./trama.sh kit/Trama/examples/basic.trama --check  # solo valida
-./trama.sh kit/Trama/examples/basic.trama --frames 3 --capture captura.png
+./trama.sh                                         # abre ejemplos/trama/basic.trama
+./trama.sh ejemplos/trama/basic.trama --size 1280x720
+./trama.sh ejemplos/trama/basic.trama --theme kit/Trama/themes/nord.conf
+./trama.sh ejemplos/trama/basic.trama --check  # solo valida
+./trama.sh ejemplos/trama/basic.trama --frames 3 --capture captura.png
 ```
 
 `trama.sh` llama a `kintsugiCli archivo.trama`, que abre el documento sin iniciar la VM. Sin `--size`, la ventana se abre maximizada y es redimensionable. `--capture archivo.png` guarda el último frame al cerrar la ventana (el formato sale de la extensión: PNG, BMP o QOI); junto con `--frames N` sirve para capturar una pantalla sin intervenir. Desde un script `.pt` se usa la opción `captura` de `trama.window` o las variables `TRAMA_FRAMES` y `TRAMA_CAPTURE`.
@@ -156,7 +156,7 @@ preset=nord
 
 Los presets disponibles son `dracula`, `nord`, `tokyo-night`, `catppuccin-mocha` y `solarized-dark`; `default` restaura la paleta original. También se puede reemplazar cualquier categoría en el archivo para crear una variación personalizada. Los atributos `color` y `background` de un documento `.trama` tienen prioridad sobre la paleta del tema.
 
-Hay archivos listos para usar en `themes/`. Por ejemplo, `./trama.sh kit/Trama/examples/basic.trama --theme kit/Trama/themes/nord.conf` abre el ejemplo con Nord.
+Hay archivos listos para usar en `themes/`. Por ejemplo, `./trama.sh ejemplos/trama/basic.trama --theme kit/Trama/themes/nord.conf` abre el ejemplo con Nord.
 
 Cada preset ajusta por separado los colores del texto principal y secundario, botones, campos, menús e inspector para conservar contraste con los fondos. Personalízalos con `text`, `muted`, `button_text`, `input_text`, `input_placeholder`, `context_header`, `context_text`, `context_text_hover`, `inspector_title` e `inspector_line`.
 
