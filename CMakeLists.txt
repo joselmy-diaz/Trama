@@ -66,4 +66,22 @@ target_include_directories(trama_app PUBLIC ${SDL2_INCLUDE_DIRS})
 target_link_libraries(trama_app PUBLIC trama_ui ${SDL2_LIBRARIES} ${CMAKE_DL_LIBS} pthread)
 trama_target_warnings(trama_app)
 
-# Las pruebas están en tests/trama (CMakeLists.txt de tests/).
+# Pruebas de las bibliotecas (sin la VM). Las de Trama dentro de Kintsugi
+# (scripts, cliente) están en tests/ de la raíz. -UNDEBUG mantiene los
+# assert() activos también en Release.
+function(trama_add_test name source library)
+    add_executable(${name} ${source})
+    target_link_libraries(${name} PRIVATE ${library})
+    target_compile_definitions(${name} PRIVATE
+        TRAMA_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+        TRAMA_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests"
+        TRAMA_EXAMPLES_DIR="${CMAKE_SOURCE_DIR}/ejemplos/trama")
+    target_compile_options(${name} PRIVATE -UNDEBUG)
+    trama_target_warnings(${name})
+    add_test(NAME ${name} COMMAND ${name})
+endfunction()
+
+trama_add_test(TramaThemeTests tests/theme_test.c trama_core)
+trama_add_test(TramaActionsTests tests/actions_test.c trama_core)
+trama_add_test(TramaMarkupTests tests/markup_test.c trama_core)
+trama_add_test(TramaPageTests tests/page_test.c trama_ui)

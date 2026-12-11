@@ -1,0 +1,11 @@
+<ui padding="10">
+  <row id="responsive-layout" direction="column" gap="8" sm:gap="20" md:gap="16" md:direction="row">
+    <rect id="first" width="40" height="20" color="primary"/>
+    <rect id="second" width="40" height="20" color="accent"/>
+  </row>
+  <text size="12" md:size="20">Adaptive text</text>
+  <grid columns="1" md:columns="2" gap="8" width="fill">
+    <rect id="grid-first" width="40" height="20" color="primary"/>
+    <rect id="grid-second" width="40" height="20" color="accent"/>
+  </grid>
+</ui>

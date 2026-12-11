@@ -1,0 +1,17 @@
+<ui>
+  <context count="0"/>
+  <image
+    src="image.png"
+    width="120"
+    fit="cover"
+    onclick="inc count"/>
+  <image
+    src="shark.jpeg"
+    height="96"
+    fit="contain"/>
+  <image
+    src="image.png"
+    width="40"
+    height="24"
+    fit="fill"/>
+</ui>

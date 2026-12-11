@@ -1,0 +1,5 @@
+<ui padding="8" gap="6">
+  <context name="Appearance"/>
+  <text size="20" color="text">Appearance panel</text>
+  <text bind="name" selectable="true"/>
+</ui>

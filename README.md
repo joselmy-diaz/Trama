@@ -26,7 +26,7 @@ El código se agrupa en tres capas, cada una compilada como una biblioteca de CM
 - `src/app.c`: ventana SDL, ciclo de eventos y coordinación de frames.
 - `src/renderer_blend2d.c`: medición de texto y renderizado de Clay con Blend2D.
 - `include/`: encabezados públicos e interfaces entre módulos.
-- Las pruebas están en `tests/trama` y los ejemplos en `ejemplos/trama` (en la raíz de Kintsugi).
+- `tests/`: pruebas de las bibliotecas (`ctest`). Los ejemplos están en `ejemplos/trama` y las pruebas con scripts `.pt` en `tests/trama-scripts` (en la raíz de Kintsugi).
 - `libs/clay/`: copia de Clay (`clay.h` y su licencia); no se modifica.
 
 Los archivos `.trama` siguen siendo el formato editable. Antes de renderizar, Trama los compila a un bytecode interno de operaciones de apertura, dibujo y cierre de elementos; el intérprete consume ese programa para construir el layout.
