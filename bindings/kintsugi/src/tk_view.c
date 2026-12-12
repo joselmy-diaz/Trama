@@ -47,7 +47,7 @@ static TkDocument* render(TkView* view, char* error, size_t error_size) {
 TkView* tk_view_new(struct VM* vm, KValue view_value, const char* base_path, char* error, size_t error_size) {
     TkView* view = calloc(1, sizeof *view);
     if (!view) {
-        snprintf(error, error_size, "sin memoria para la vista");
+        snprintf(error, error_size, "out of memory for the view");
         return NULL;
     }
     view->vm = vm;
@@ -105,7 +105,7 @@ static bool view_update(void* self, TramaDocumentChange* change, char* error, si
     TkDocument* document = render(view, detail, sizeof detail);
     if (!document) {
         // No es fatal: se queda el documento anterior hasta el próximo cambio.
-        fprintf(stderr, "❌ trama: no se pudo actualizar la vista: %s\n", detail);
+        fprintf(stderr, "❌ trama: could not update the view: %s\n", detail);
         (void)error;
         (void)error_size;
         return true;

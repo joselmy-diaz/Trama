@@ -30,7 +30,7 @@ MarkupNode *markup_build_element(
         return NULL;
     }
     if (!name || !name[0]) {
-        markup_set_error(document, line, "elemento sin nombre de etiqueta");
+        markup_set_error(document, line, "element without a tag name");
         return NULL;
     }
     MarkupAttributes attributes = { 0 };

@@ -75,14 +75,14 @@ bool trama_context_set(
     for (size_t i = 0; i < context->count; i++) {
         if (strcmp(context->variables[i].name, name) == 0) {
             if (strlen(value) >= sizeof(context->variables[i].value)) {
-                snprintf(error, error_size, "valor demasiado largo para '%s'", name);
+                snprintf(error, error_size, "value too long for '%s'", name);
                 return false;
             }
             snprintf(context->variables[i].value, sizeof(context->variables[i].value), "%s", value);
             return true;
         }
     }
-    snprintf(error, error_size, "variable no declarada: '%s'", name);
+    snprintf(error, error_size, "variable not declared: '%s'", name);
     return false;
 }
 
@@ -97,7 +97,7 @@ bool trama_context_initialize(
     for (const MarkupNode *node = root->children; node; node = node->next) {
         if (node->type == MARKUP_NODE_ELEMENT && strcmp(node->name, "context") == 0) {
             if (context_node) {
-                snprintf(error, error_size, "solo se permite un <context>");
+                snprintf(error, error_size, "only one <context> is allowed");
                 return false;
             }
             context_node = node;
@@ -114,11 +114,11 @@ bool trama_context_initialize(
         const char *name = context_node->attributes[i].name;
         const char *value = context_node->attributes[i].value;
         if (!is_valid_identifier(name)) {
-            snprintf(error, error_size, "nombre de variable invalido: '%s'", name);
+            snprintf(error, error_size, "invalid variable name: '%s'", name);
             return false;
         }
         if (strlen(value) >= TRAMA_CONTEXT_VALUE_LENGTH) {
-            snprintf(error, error_size, "valor inicial demasiado largo para '%s'", name);
+            snprintf(error, error_size, "initial value too long for '%s'", name);
             return false;
         }
         TramaVariable *variable = &context->variables[context->count++];
@@ -149,7 +149,7 @@ static bool parse_factor(ExpressionParser *parser, double *value) {
         }
         skip_space(&parser->cursor);
         if (*parser->cursor != ')') {
-            snprintf(parser->error, parser->error_size, "falta ')' en la expresion");
+            snprintf(parser->error, parser->error_size, "missing ')' in the expression");
             success = false;
         } else {
             parser->cursor++;
@@ -188,10 +188,10 @@ static bool parse_factor(ExpressionParser *parser, double *value) {
                 success = true;
             }
             if (!success) {
-                snprintf(parser->error, parser->error_size, "se esperaba un numero en '%s'", name);
+                snprintf(parser->error, parser->error_size, "expected a number in '%s'", name);
             }
         } else {
-            snprintf(parser->error, parser->error_size, "se esperaba un numero en la expresion");
+            snprintf(parser->error, parser->error_size, "expected a number in the expression");
         }
     }
     parser->depth--;
@@ -219,7 +219,7 @@ static bool parse_term(ExpressionParser *parser, double *value) {
         }
         *value = op == '*' ? *value * rhs : *value / rhs;
         if (!isfinite(*value)) {
-            snprintf(parser->error, parser->error_size, "resultado numerico fuera de rango");
+            snprintf(parser->error, parser->error_size, "numeric result out of range");
             return false;
         }
     }
@@ -242,7 +242,7 @@ static bool parse_expression(ExpressionParser *parser, double *value) {
         }
         *value = op == '+' ? *value + rhs : *value - rhs;
         if (!isfinite(*value)) {
-            snprintf(parser->error, parser->error_size, "resultado numerico fuera de rango");
+            snprintf(parser->error, parser->error_size, "numeric result out of range");
             return false;
         }
     }
@@ -309,7 +309,7 @@ static bool parse_string_literal(
         value[length++] = c;
     }
     if (**cursor != quote) {
-        snprintf(error, error_size, "literal de texto sin cerrar");
+        snprintf(error, error_size, "unterminated text literal");
         return false;
     }
     (*cursor)++;
@@ -335,7 +335,7 @@ static bool read_page_path(
         while (**cursor && !isspace((unsigned char)**cursor) &&
                **cursor != ';' && **cursor != '}') {
             if (length + 1 >= path_size) {
-                snprintf(error, error_size, "ruta demasiado larga despues de '%s'", action);
+                snprintf(error, error_size, "path too long after '%s'", action);
                 return false;
             }
             path[length++] = *(*cursor)++;
@@ -345,12 +345,12 @@ static bool read_page_path(
 
     size_t length = strlen(path);
     if (length < 6 || strcmp(path + length - 6, ".trama") != 0) {
-        snprintf(error, error_size, "'%s' requiere una ruta terminada en .trama", action);
+        snprintf(error, error_size, "'%s' needs a path ending in .trama", action);
         return false;
     }
     if (path[0] == '/' || path[0] == '\\' ||
         (isalpha((unsigned char)path[0]) && path[1] == ':')) {
-        snprintf(error, error_size, "la ruta de '%s' debe ser relativa", action);
+        snprintf(error, error_size, "the path of '%s' must be relative", action);
         return false;
     }
     return true;
@@ -372,18 +372,18 @@ static bool execute_action_sequence(
         }
         if (!**cursor) {
             if (stop_at_brace) {
-                snprintf(error, error_size, "falta '}' al cerrar el bloque de 'if'");
+                snprintf(error, error_size, "missing '}' closing the 'if' block");
                 return false;
             }
             return true;
         }
         if (**cursor == '}') {
-            snprintf(error, error_size, "cierre inesperado '}' en las acciones");
+            snprintf(error, error_size, "unexpected '}' in the actions");
             return false;
         }
         char command[16];
         if (!read_identifier(cursor, command, sizeof(command))) {
-            snprintf(error, error_size, "se esperaba una accion");
+            snprintf(error, error_size, "expected an action");
             return false;
         }
         if (strcmp(command, "if") == 0) {
@@ -395,7 +395,7 @@ static bool execute_action_sequence(
             };
             skip_space(&parser.cursor);
             if (*parser.cursor++ != '(') {
-                snprintf(error, error_size, "se esperaba '(' despues de 'if'");
+                snprintf(error, error_size, "expected '(' after 'if'");
                 return false;
             }
             bool condition = false;
@@ -404,12 +404,12 @@ static bool execute_action_sequence(
             }
             skip_space(&parser.cursor);
             if (*parser.cursor++ != ')') {
-                snprintf(error, error_size, "se esperaba ')' en la condicion de 'if'");
+                snprintf(error, error_size, "expected ')' in the 'if' condition");
                 return false;
             }
             skip_space(&parser.cursor);
             if (*parser.cursor++ != '{') {
-                snprintf(error, error_size, "se esperaba '{' despues de la condicion de 'if'");
+                snprintf(error, error_size, "expected '{' after the 'if' condition");
                 return false;
             }
             *cursor = parser.cursor;
@@ -433,7 +433,7 @@ static bool execute_action_sequence(
                 *cursor += 4;
                 skip_space(cursor);
                 if (*(*cursor)++ != '{') {
-                    snprintf(error, error_size, "se esperaba '{' despues de 'else'");
+                    snprintf(error, error_size, "expected '{' after 'else'");
                     return false;
                 }
                 if (!execute_action_sequence(
@@ -450,12 +450,12 @@ static bool execute_action_sequence(
         } else if (strcmp(command, "set") == 0) {
             char name[MARKUP_MAX_NAME_LENGTH];
             if (!read_identifier(cursor, name, sizeof(name))) {
-                snprintf(error, error_size, "se esperaba el nombre de variable despues de 'set'");
+                snprintf(error, error_size, "expected a variable name after 'set'");
                 return false;
             }
             skip_space(cursor);
             if (*(*cursor)++ != '=') {
-                snprintf(error, error_size, "se esperaba '=' en la asignacion");
+                snprintf(error, error_size, "expected '=' in the assignment");
                 return false;
             }
             skip_space(cursor);
@@ -494,12 +494,12 @@ static bool execute_action_sequence(
                    strcmp(command, "dec") == 0) {
             char name[MARKUP_MAX_NAME_LENGTH];
             if (!read_identifier(cursor, name, sizeof(name))) {
-                snprintf(error, error_size, "se esperaba una variable despues de '%s'", command);
+                snprintf(error, error_size, "expected a variable after '%s'", command);
                 return false;
             }
             const char *current = trama_context_get(context, name);
             if (!current) {
-                snprintf(error, error_size, "variable no declarada: '%s'", name);
+                snprintf(error, error_size, "variable not declared: '%s'", name);
                 return false;
             }
             char updated[TRAMA_CONTEXT_VALUE_LENGTH];
@@ -509,19 +509,19 @@ static bool execute_action_sequence(
                 } else if (strcmp(current, "false") == 0) {
                     snprintf(updated, sizeof(updated), "true");
                 } else {
-                    snprintf(error, error_size, "'toggle' requiere una variable booleana");
+                    snprintf(error, error_size, "'toggle' needs a boolean variable");
                     return false;
                 }
             } else {
                 char *end = NULL;
                 double number = strtod(current, &end);
                 if (end == current || *end != '\0' || !isfinite(number)) {
-                    snprintf(error, error_size, "'%s' requiere una variable numerica", command);
+                    snprintf(error, error_size, "'%s' needs a numeric variable", command);
                     return false;
                 }
                 number += strcmp(command, "inc") == 0 ? 1.0 : -1.0;
                 if (!isfinite(number)) {
-                    snprintf(error, error_size, "resultado numerico fuera de rango");
+                    snprintf(error, error_size, "numeric result out of range");
                     return false;
                 }
                 snprintf(updated, sizeof(updated), "%.15g", number);
@@ -539,12 +539,12 @@ static bool execute_action_sequence(
             } else {
                 char name[MARKUP_MAX_NAME_LENGTH];
                 if (!read_identifier(cursor, name, sizeof(name))) {
-                    snprintf(error, error_size, "se esperaba texto o variable despues de 'emit'");
+                    snprintf(error, error_size, "expected text or a variable after 'emit'");
                     return false;
                 }
                 const char *stored = trama_context_get(context, name);
                 if (!stored) {
-                    snprintf(error, error_size, "variable no declarada: '%s'", name);
+                    snprintf(error, error_size, "variable not declared: '%s'", name);
                     return false;
                 }
                 snprintf(value, sizeof(value), "%s", stored);
@@ -566,7 +566,7 @@ static bool execute_action_sequence(
             char view_id[MARKUP_MAX_NAME_LENGTH];
             char path[MARKUP_MAX_VALUE_LENGTH];
             if (!read_identifier(cursor, view_id, sizeof(view_id))) {
-                snprintf(error, error_size, "se esperaba el id de un <outlet> despues de 'navigate'");
+                snprintf(error, error_size, "expected an <outlet> id after 'navigate'");
                 return false;
             }
             if (!read_page_path(cursor, path, sizeof(path), command, error, error_size)) {
@@ -590,7 +590,7 @@ static bool execute_action_sequence(
         } else if (!**cursor && !stop_at_brace) {
             return true;
         } else {
-            snprintf(error, error_size, "se esperaba ';' entre acciones");
+            snprintf(error, error_size, "expected ';' between actions");
             return false;
         }
     }
@@ -642,11 +642,11 @@ static bool validate_node_actions(
 ) {
     const char *binding = markup_get_attribute(node, "bind");
     if (strcmp(node->name, "input") == 0 && !binding) {
-        snprintf(error, error_size, "input:%u: se requiere el atributo 'bind'", node->line);
+        snprintf(error, error_size, "input:%u: the 'bind' attribute is required", node->line);
         return false;
     }
     if (binding && !trama_context_get(context, binding)) {
-        snprintf(error, error_size, "%s:%u: variable no declarada en bind: '%s'", node->name, node->line, binding);
+        snprintf(error, error_size, "%s:%u: variable not declared in bind: '%s'", node->name, node->line, binding);
         return false;
     }
     static const char *const event_attributes[] = {

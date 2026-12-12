@@ -992,7 +992,7 @@ static void yy_parse_failed(
 #line 11 "markup_parser.y"
 
     if (!document->failed) {
-        markup_set_error(document, 0, "no se pudo analizar el documento");
+        markup_set_error(document, 0, "could not parse the document");
     }
 #line 998 "markup_parser.c"
 /************ End %parse_failure code *****************************************/
@@ -1015,7 +1015,7 @@ static void yy_syntax_error(
 /************ Begin %syntax_error code ****************************************/
 #line 8 "markup_parser.y"
 
-    markup_set_error(document, TOKEN.line, "sintaxis de marcado invalida");
+    markup_set_error(document, TOKEN.line, "invalid markup syntax");
 #line 1020 "markup_parser.c"
 /************ End %syntax_error code ******************************************/
   MarkupParserARG_STORE /* Suppress warning about unused %extra_argument variable */

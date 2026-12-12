@@ -63,7 +63,7 @@ static void test_invalid_inactive_branch_is_reported(void) {
         error,
         sizeof(error)
     ));
-    assert(strstr(error, "no declarada") != NULL);
+    assert(strstr(error, "not declared") != NULL);
 }
 
 static void test_render_action_requests_relative_page(void) {

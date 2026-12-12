@@ -83,15 +83,15 @@ bool trama_renderer_initialize(
     bl_font_init(&renderer->font);
 
     if (bl_font_face_create_from_file(&renderer->font_face, font_path, 0) != BL_SUCCESS) {
-        fprintf(stderr, "No se pudo cargar la fuente configurada: %s\n", font_path);
+        fprintf(stderr, "Could not load the configured font: %s\n", font_path);
         return false;
     }
     if (bl_font_create_from_face(&renderer->font, &renderer->font_face, 24.0f) != BL_SUCCESS) {
-        fprintf(stderr, "No se pudo crear la fuente de renderizado: %s\n", font_path);
+        fprintf(stderr, "Could not create the rendering font: %s\n", font_path);
         return false;
     }
     if (!trama_renderer_resize(renderer, width, height)) {
-        fprintf(stderr, "No se pudo crear el lienzo grafico de %dx%d: %s\n", width, height, SDL_GetError());
+        fprintf(stderr, "Could not create the %dx%d canvas: %s\n", width, height, SDL_GetError());
         return false;
     }
     return true;
@@ -460,10 +460,10 @@ static void render_context_menu(
     bl_context_fill_geometry(context, BL_GEOMETRY_TYPE_ROUND_RECT, &panel);
 
     const char *items[] = {
-        menu->inspector_enabled ? "Inspector: activado" : "Inspector: desactivado",
-        "Reducir opacidad (-10%)",
-        "Aumentar opacidad (+10%)",
-        "Restablecer opacidad"
+        menu->inspector_enabled ? "Inspector: on" : "Inspector: off",
+        "Lower opacity (-10%)",
+        "Raise opacity (+10%)",
+        "Reset opacity"
     };
     const int items_y = menu->y + TRAMA_CONTEXT_MENU_PADDING +
         TRAMA_CONTEXT_MENU_HEADER_HEIGHT;
@@ -482,7 +482,7 @@ static void render_context_menu(
     snprintf(
         opacity_label,
         sizeof(opacity_label),
-        "Opacidad de ventana: %d%%",
+        "Window opacity: %d%%",
         (int)(menu->opacity * 100.0f + 0.5f)
     );
     BLPoint header_position = {

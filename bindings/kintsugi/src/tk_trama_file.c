@@ -23,14 +23,14 @@ int tk_trama_file_run(const char* path, const TkTramaFileOptions* options) {
         return 1;
     }
     if (options->check_only) {
-        printf("Documento válido: %s\n", path);
+        printf("Valid document: %s\n", path);
         trama_page_destroy(&page);
         return 0;
     }
 
     const char* font = trama_app_find_font();
     if (!font) {
-        fprintf(stderr, "❌ No se encontró una fuente. Define TRAMA_FONT con la ruta a un archivo TTF/OTF.\n");
+        fprintf(stderr, "❌ No font found. Set TRAMA_FONT to the path of a TTF/OTF file.\n");
         trama_page_destroy(&page);
         return 1;
     }

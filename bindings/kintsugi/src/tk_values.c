@@ -71,7 +71,7 @@ static bool values_set(void* self, const char* name, const char* text, char* err
     TkValues* values = self;
     KValue current = vm_global_get(values->vm, name);
     if (!vm_global_has(values->vm, name)) {
-        snprintf(error, error_size, "variable no declarada en bind: '%s'", name);
+        snprintf(error, error_size, "variable not declared in bind: '%s'", name);
         return false;
     }
     // Si la variable era un número y el texto también lo es, sigue siendo número.

@@ -298,7 +298,7 @@ bool trama_theme_load(const char *explicit_path, char *error, size_t error_size)
     if (!file) {
         if (explicit_path || (getenv("TRAMA_THEME") && getenv("TRAMA_THEME")[0])) {
             if (error && error_size) {
-                snprintf(error, error_size, "No se pudo abrir el tema: %s", path);
+                snprintf(error, error_size, "Could not open the theme: %s", path);
             }
             return false;
         }
@@ -312,7 +312,7 @@ bool trama_theme_load(const char *explicit_path, char *error, size_t error_size)
         if (split_setting(line, &key, &value) && strcmp(key, "preset") == 0) {
             if (!value[0] || strlen(value) >= sizeof(preset_name)) {
                 fclose(file);
-                if (error && error_size) snprintf(error, error_size, "Nombre de preset invalido");
+                if (error && error_size) snprintf(error, error_size, "Invalid preset name");
                 return false;
             }
             snprintf(preset_name, sizeof(preset_name), "%s", value);
@@ -321,7 +321,7 @@ bool trama_theme_load(const char *explicit_path, char *error, size_t error_size)
     if (ferror(file) || !apply_preset(preset_name) || fseek(file, 0, SEEK_SET) != 0) {
         fclose(file);
         if (error && error_size) {
-            snprintf(error, error_size, "No se pudo leer el preset '%s'", preset_name);
+            snprintf(error, error_size, "Could not read the preset '%s'", preset_name);
         }
         return false;
     }
@@ -335,14 +335,14 @@ bool trama_theme_load(const char *explicit_path, char *error, size_t error_size)
             char *content = trim(line);
             if (!content[0] || content[0] == '#' || content[0] == ';') continue;
             fclose(file);
-            if (error && error_size) snprintf(error, error_size, "Tema invalido en linea %u", line_number);
+            if (error && error_size) snprintf(error, error_size, "Invalid theme on line %u", line_number);
             return false;
         }
         if (strcmp(key, "preset") == 0) continue;
         if (!set_key(key, value)) {
             fclose(file);
             if (error && error_size) {
-                snprintf(error, error_size, "Clave, tamano o color invalido en tema linea %u", line_number);
+                snprintf(error, error_size, "Invalid key, size or color on theme line %u", line_number);
             }
             return false;
         }

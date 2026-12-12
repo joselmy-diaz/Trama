@@ -256,7 +256,7 @@ bool trama_ui_validate_styles(const MarkupNode *root, char *error, size_t error_
                 normalized_name,
                 sizeof(normalized_name),
                 NULL)) {
-            snprintf(error, error_size, "prefijo responsivo desconocido en linea %u", root->line);
+            snprintf(error, error_size, "unknown responsive prefix on line %u", root->line);
             return false;
         }
         const char *name = normalized_name;
@@ -265,7 +265,7 @@ bool trama_ui_validate_styles(const MarkupNode *root, char *error, size_t error_
         }
         if (strcmp(name, "src") == 0) {
             if (!value[0]) {
-                snprintf(error, error_size, "'src' no puede estar vacio (linea %u)", root->line);
+                snprintf(error, error_size, "'src' cannot be empty (line %u)", root->line);
                 return false;
             }
             continue;
@@ -275,7 +275,7 @@ bool trama_ui_validate_styles(const MarkupNode *root, char *error, size_t error_
                 (strcmp(value, "contain") != 0 &&
                  strcmp(value, "cover") != 0 &&
                  strcmp(value, "fill") != 0)) {
-                snprintf(error, error_size, "'fit' debe ser contain, cover o fill (linea %u)", root->line);
+                snprintf(error, error_size, "'fit' must be contain, cover or fill (line %u)", root->line);
                 return false;
             }
             continue;
@@ -285,7 +285,7 @@ bool trama_ui_validate_styles(const MarkupNode *root, char *error, size_t error_
         }
         if (strcmp(name, "underline") == 0 || strcmp(name, "selectable") == 0) {
             if (strcmp(value, "true") != 0 && strcmp(value, "false") != 0) {
-                snprintf(error, error_size, "'%s' debe ser true o false (linea %u)", name, root->line);
+                snprintf(error, error_size, "'%s' must be true or false (line %u)", name, root->line);
                 return false;
             }
             continue;
@@ -299,7 +299,7 @@ bool trama_ui_validate_styles(const MarkupNode *root, char *error, size_t error_
         }
         if (strcmp(name, "direction") == 0) {
             if (strcmp(value, "row") != 0 && strcmp(value, "column") != 0) {
-                snprintf(error, error_size, "'direction' debe ser row o column (linea %u)", root->line);
+                snprintf(error, error_size, "'direction' must be row or column (line %u)", root->line);
                 return false;
             }
             continue;
@@ -308,7 +308,7 @@ bool trama_ui_validate_styles(const MarkupNode *root, char *error, size_t error_
             char *end = NULL;
             unsigned long columns = strtoul(value, &end, 10);
             if (end == value || *end != '\0' || columns == 0 || columns > 64) {
-                snprintf(error, error_size, "'columns' debe estar entre 1 y 64 (linea %u)", root->line);
+                snprintf(error, error_size, "'columns' must be between 1 and 64 (line %u)", root->line);
                 return false;
             }
             continue;
@@ -320,8 +320,8 @@ bool trama_ui_validate_styles(const MarkupNode *root, char *error, size_t error_
                             : strcmp(value, "top") == 0 || strcmp(value, "bottom") == 0);
             if (!ok) {
                 snprintf(error, error_size, horizontal
-                    ? "'align' debe ser left, center o right (linea %u)"
-                    : "'valign' debe ser top, center o bottom (linea %u)", root->line);
+                    ? "'align' must be left, center or right (line %u)"
+                    : "'valign' must be top, center or bottom (line %u)", root->line);
                 return false;
             }
             continue;
@@ -330,7 +330,7 @@ bool trama_ui_validate_styles(const MarkupNode *root, char *error, size_t error_
             strcmp(name, "border") == 0) {
             Clay_Color color;
             if (!parse_color(value, &color)) {
-                snprintf(error, error_size, "color invalido en linea %u", root->line);
+                snprintf(error, error_size, "invalid color on line %u", root->line);
                 return false;
             }
             continue;
@@ -343,7 +343,7 @@ bool trama_ui_validate_styles(const MarkupNode *root, char *error, size_t error_
                     snprintf(
                         error,
                         error_size,
-                        "esta etiqueta requiere una dimension numerica (linea %u)",
+                        "this tag needs a numeric size (line %u)",
                         root->line
                     );
                     return false;
@@ -361,7 +361,7 @@ bool trama_ui_validate_styles(const MarkupNode *root, char *error, size_t error_
         float number = strtof(value, &end);
         if (end == value || *end != '\0' || !isfinite(number) ||
             number < minimum || number > maximum) {
-            snprintf(error, error_size, "valor numerico invalido para '%s' (linea %u)", name, root->line);
+            snprintf(error, error_size, "invalid numeric value for '%s' (line %u)", name, root->line);
             return false;
         }
     }
@@ -432,7 +432,7 @@ static bool apply_alignment(const MarkupNode *node, Clay_ChildAlignment *alignme
         else if (strcmp(x, "center") == 0) alignment->x = CLAY_ALIGN_X_CENTER;
         else if (strcmp(x, "right") == 0) alignment->x = CLAY_ALIGN_X_RIGHT;
         else {
-            snprintf(error, error_size, "align debe ser left, center o right (linea %u)", node->line);
+            snprintf(error, error_size, "align must be left, center or right (line %u)", node->line);
             return false;
         }
     }
@@ -441,7 +441,7 @@ static bool apply_alignment(const MarkupNode *node, Clay_ChildAlignment *alignme
         else if (strcmp(y, "center") == 0) alignment->y = CLAY_ALIGN_Y_CENTER;
         else if (strcmp(y, "bottom") == 0) alignment->y = CLAY_ALIGN_Y_BOTTOM;
         else {
-            snprintf(error, error_size, "valign debe ser top, center o bottom (linea %u)", node->line);
+            snprintf(error, error_size, "valign must be top, center or bottom (line %u)", node->line);
             return false;
         }
     }
@@ -549,7 +549,7 @@ static bool replace_input_selection(
 ) {
     const char *current = trama_scope_get(scope, focused_input);
     if (!current) {
-        snprintf(error, error_size, "variable de entrada no declarada: '%s'", focused_input);
+        snprintf(error, error_size, "input variable not declared: '%s'", focused_input);
         return false;
     }
     size_t current_length = strlen(current);
@@ -562,7 +562,7 @@ static bool replace_input_selection(
     size_t text_length = strlen(text);
     if (start > current_length || end > current_length ||
         start + text_length + current_length - end >= TRAMA_CONTEXT_VALUE_LENGTH) {
-        snprintf(error, error_size, "el texto excede el limite del campo");
+        snprintf(error, error_size, "the text exceeds the field limit");
         return false;
     }
     char updated[TRAMA_CONTEXT_VALUE_LENGTH];
@@ -585,7 +585,7 @@ static bool delete_input_selection(
 ) {
     const char *current = trama_scope_get(scope, focused_input);
     if (!current) {
-        snprintf(error, error_size, "variable de entrada no declarada: '%s'", focused_input);
+        snprintf(error, error_size, "input variable not declared: '%s'", focused_input);
         return false;
     }
     size_t length = strlen(current);
@@ -658,7 +658,7 @@ static bool process_input_events(
     }
     const char *stored = trama_scope_get(scope, focused_input);
     if (!stored) {
-        snprintf(error, error_size, "variable de entrada no declarada: '%s'", focused_input);
+        snprintf(error, error_size, "input variable not declared: '%s'", focused_input);
         return false;
     }
     size_t stored_length = strlen(stored);
@@ -698,7 +698,7 @@ static bool emit_text_run(
         return true;
     }
     if (text_render_state_count >= MARKUP_MAX_NODES) {
-        snprintf(error, error_size, "demasiados fragmentos de texto para renderizar");
+        snprintf(error, error_size, "too many text fragments to render");
         return false;
     }
     TramaTextRenderState *state = &text_render_states[text_render_state_count++];
@@ -746,7 +746,7 @@ static bool emit_plain_text(
     size_t length = strlen(text);
     if (node || selection_end > selection_start || caret) {
         if (text_render_state_count >= MARKUP_MAX_NODES) {
-            snprintf(error, error_size, "demasiados fragmentos de texto para renderizar");
+            snprintf(error, error_size, "too many text fragments to render");
             return false;
         }
         state = &text_render_states[text_render_state_count++];
@@ -977,7 +977,7 @@ static bool emit_layout_element(
     size_t error_size
 ) {
     if (node->type != MARKUP_NODE_ELEMENT) {
-        snprintf(error, error_size, "texto fuera de una etiqueta que lo admita (linea %u)", node->line);
+        snprintf(error, error_size, "text outside of a tag that accepts it (line %u)", node->line);
         return false;
     }
     if (strcmp(node->name, "context") == 0) {
@@ -999,7 +999,7 @@ static bool emit_layout_element(
         strcmp(node->name, "column") == 0 ||
         is_row || is_scroll || is_grid || is_outlet;
     if (is_container != keep_open) {
-        snprintf(error, error_size, "instruccion de bytecode incompatible con <%s>", node->name);
+        snprintf(error, error_size, "bytecode instruction not valid for <%s>", node->name);
         return false;
     }
     Clay_Color background = { 0, 0, 0, 0 };
@@ -1020,13 +1020,13 @@ static bool emit_layout_element(
         if (!parse_number(node, "size", theme->default_text_size, &font_size) ||
             font_size < 1.0f || font_size > 256.0f ||
             !get_color(node, "color", text_color, &text_color)) {
-            snprintf(error, error_size, "estilo de texto invalido (linea %u)", node->line);
+            snprintf(error, error_size, "invalid text style (line %u)", node->line);
             return false;
         }
         const char *binding = markup_get_attribute(node, "bind");
         const char *bound_value = binding ? trama_scope_get(scope, binding) : NULL;
         if (binding && !bound_value) {
-            snprintf(error, error_size, "variable no declarada en bind: '%s'", binding);
+            snprintf(error, error_size, "variable not declared in bind: '%s'", binding);
             return false;
         }
         Clay_ElementDeclaration text_declaration = { 0 };
@@ -1109,7 +1109,7 @@ static bool emit_layout_element(
         const char *binding = markup_get_attribute(node, "bind");
         const char *value = binding ? trama_scope_get(scope, binding) : NULL;
         if (!binding || !value) {
-            snprintf(error, error_size, "<input> requiere un bind a una variable declarada (linea %u)", node->line);
+            snprintf(error, error_size, "<input> needs a bind to a declared variable (line %u)", node->line);
             return false;
         }
         if (!get_color(node, "background", theme->input_background, &background) ||
@@ -1117,7 +1117,7 @@ static bool emit_layout_element(
             !parse_number(node, "height", 40.0f, &height) ||
             !parse_number(node, "padding", 8.0f, &padding) ||
             !parse_number(node, "radius", 8.0f, &radius)) {
-            snprintf(error, error_size, "estilo de <input> invalido (linea %u)", node->line);
+            snprintf(error, error_size, "invalid <input> style (line %u)", node->line);
             return false;
         }
         input_text_width = measure_text_prefix(
@@ -1152,7 +1152,7 @@ static bool emit_layout_element(
     if (is_image) {
         const TramaImageResource *image = node->render_data;
         if (!image) {
-            snprintf(error, error_size, "recurso de imagen no cargado (linea %u)", node->line);
+            snprintf(error, error_size, "image resource not loaded (line %u)", node->line);
             return false;
         }
         float original_width = (float)image->width;
@@ -1160,11 +1160,11 @@ static bool emit_layout_element(
         const char *width_attribute = style_attribute(node, "width");
         const char *height_attribute = style_attribute(node, "height");
         if (width_attribute && !parse_number(node, "width", original_width, &width)) {
-            snprintf(error, error_size, "ancho de <image> invalido (linea %u)", node->line);
+            snprintf(error, error_size, "invalid <image> width (line %u)", node->line);
             return false;
         }
         if (height_attribute && !parse_number(node, "height", original_height, &height)) {
-            snprintf(error, error_size, "alto de <image> invalido (linea %u)", node->line);
+            snprintf(error, error_size, "invalid <image> height (line %u)", node->line);
             return false;
         }
         if (!width_attribute && !height_attribute) {
@@ -1176,7 +1176,7 @@ static bool emit_layout_element(
             width = height * original_width / original_height;
         }
         if (width <= 0.0f || height <= 0.0f || width > 65535.0f || height > 65535.0f) {
-            snprintf(error, error_size, "dimensiones resultantes de <image> invalidas (linea %u)", node->line);
+            snprintf(error, error_size, "invalid resulting <image> size (line %u)", node->line);
             return false;
         }
         goto emit_container;
@@ -1186,7 +1186,7 @@ static bool emit_layout_element(
         separator_vertical = orientation && strcmp(orientation, "vertical") == 0;
         if (!get_color(node, "color", theme->separator, &background) ||
             !parse_number(node, "thickness", 1.0f, &thickness)) {
-            snprintf(error, error_size, "estilo de <separator> invalido (linea %u)", node->line);
+            snprintf(error, error_size, "invalid <separator> style (line %u)", node->line);
             return false;
         }
         goto emit_container;
@@ -1197,7 +1197,7 @@ static bool emit_layout_element(
             !parse_number(node, "width", 120.0f, &width) ||
             !parse_number(node, "height", 48.0f, &height) ||
             !parse_number(node, "radius", 0.0f, &radius)) {
-            snprintf(error, error_size, "estilo de <rect> invalido (linea %u)", node->line);
+            snprintf(error, error_size, "invalid <rect> style (line %u)", node->line);
             return false;
         }
     } else {
@@ -1209,7 +1209,7 @@ static bool emit_layout_element(
             !parse_number(node, "gap", gap, &gap) ||
             (is_button && !get_color(node, "color", theme->button_text, &text_color)) ||
             ((is_container || is_button) && !parse_number(node, "radius", radius, &radius))) {
-            snprintf(error, error_size, "estilo de contenedor invalido (linea %u)", node->line);
+            snprintf(error, error_size, "invalid container style (line %u)", node->line);
             return false;
         }
         if (is_button && !style_attribute(node, "color") &&
@@ -1304,7 +1304,7 @@ emit_container:
         if (!is_input && style_attribute(node, "border")) {
             // border="color": borde de 1 px que sigue las esquinas redondeadas.
             if (!get_color(node, "border", theme->border, &declaration.border.color)) {
-                snprintf(error, error_size, "color de borde invalido (linea %u)", node->line);
+                snprintf(error, error_size, "invalid border color (line %u)", node->line);
                 return false;
             }
             declaration.border.width = (Clay_BorderWidth) { 1, 1, 1, 1, 0 };
@@ -1452,7 +1452,7 @@ emit_container:
         } else if (is_outlet) {
             TramaPageView *view = node->render_data;
             if (!view || !view->active_page) {
-                snprintf(error, error_size, "<outlet> no tiene una pagina activa (linea %u)", node->line);
+                snprintf(error, error_size, "<outlet> has no active page (line %u)", node->line);
                 Clay__CloseElement();
                 return false;
             }
@@ -1489,7 +1489,7 @@ static bool open_grid_row(
 ) {
     float gap = 0.0f;
     if (!parse_number(grid, "gap", 0.0f, &gap)) {
-        snprintf(error, error_size, "gap invalido en <grid> (linea %u)", grid->line);
+        snprintf(error, error_size, "invalid gap in <grid> (line %u)", grid->line);
         return false;
     }
     Clay_ElementDeclaration declaration = { 0 };
@@ -1510,14 +1510,14 @@ static bool read_bytecode_node(
     size_t error_size
 ) {
     if (program->length - *offset < 2) {
-        snprintf(error, error_size, "operando truncado en el bytecode de layout");
+        snprintf(error, error_size, "truncated operand in the layout bytecode");
         return false;
     }
     uint16_t index = (uint16_t)program->bytes[*offset] |
         (uint16_t)((uint16_t)program->bytes[*offset + 1] << 8);
     *offset += 2;
     if (index >= program->node_count || !program->nodes[index]) {
-        snprintf(error, error_size, "referencia de nodo invalida en el bytecode de layout");
+        snprintf(error, error_size, "invalid node reference in the layout bytecode");
         return false;
     }
     *node = program->nodes[index];
@@ -1536,7 +1536,7 @@ static bool execute_layout_bytecode(
         TramaBytecodeOpcode opcode = (TramaBytecodeOpcode)program->bytes[offset++];
         if (opcode == TRAMA_BYTECODE_CLOSE_ELEMENT) {
             if (open_elements == 0) {
-                snprintf(error, error_size, "cierre inesperado en el bytecode de layout");
+                snprintf(error, error_size, "unexpected close in the layout bytecode");
                 return false;
             }
             Clay__CloseElement();
@@ -1552,7 +1552,7 @@ static bool execute_layout_bytecode(
             if (strcmp(node->name, "grid") != 0 ||
                 !open_grid_row(node, error, error_size)) {
                 if (!error[0]) {
-                    snprintf(error, error_size, "instruccion de fila grid invalida");
+                    snprintf(error, error_size, "invalid grid row instruction");
                 }
                 return false;
             }
@@ -1567,12 +1567,12 @@ static bool execute_layout_bytecode(
                 return false;
             }
         } else {
-            snprintf(error, error_size, "opcode desconocido en el bytecode de layout");
+            snprintf(error, error_size, "unknown opcode in the layout bytecode");
             return false;
         }
     }
     if (open_elements != 0) {
-        snprintf(error, error_size, "quedaron elementos abiertos en el bytecode de layout");
+        snprintf(error, error_size, "elements left open in the layout bytecode");
         return false;
     }
     return true;
@@ -1621,7 +1621,7 @@ bool trama_ui_build(
                 content,
                 sizeof(content),
                 &content_length)) {
-            snprintf(error, error_size, "no se pudo seleccionar el texto completo");
+            snprintf(error, error_size, "could not select the whole text");
             return false;
         }
         selection_anchor = 0;
@@ -1629,7 +1629,7 @@ bool trama_ui_build(
         selection_dragging = false;
     }
     if (program->node_count == 0 || !program->nodes[0]) {
-        snprintf(error, error_size, "el programa de layout no contiene una raiz");
+        snprintf(error, error_size, "the layout program has no root");
         return false;
     }
 
@@ -1728,10 +1728,10 @@ bool trama_ui_get_inspection_info(char *text, size_t text_size) {
     int written = snprintf(
         text,
         text_size,
-        "<%s> linea=%u id=%s\n",
+        "<%s> line=%u id=%s\n",
         inspected_node->name,
         inspected_node->line,
-        id ? id : "(sin id)"
+        id ? id : "(no id)"
     );
     if (written < 0 || (size_t)written >= text_size) {
         return false;

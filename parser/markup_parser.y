@@ -6,11 +6,11 @@
 #include "markup.h"
 }
 %syntax_error {
-    markup_set_error(document, TOKEN.line, "sintaxis de marcado invalida");
+    markup_set_error(document, TOKEN.line, "invalid markup syntax");
 }
 %parse_failure {
     if (!document->failed) {
-        markup_set_error(document, 0, "no se pudo analizar el documento");
+        markup_set_error(document, 0, "could not parse the document");
     }
 }
 %stack_overflow {

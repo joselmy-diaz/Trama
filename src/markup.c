@@ -22,13 +22,13 @@ void markup_set_error(MarkupDocument *document, unsigned line, const char *messa
 
 static MarkupNode *markup_allocate_node(MarkupDocument *document, MarkupNodeType type, unsigned line) {
     if (document->node_count >= MARKUP_MAX_NODES) {
-        markup_set_error(document, line, "se excedio el limite de elementos");
+        markup_set_error(document, line, "too many elements");
         return NULL;
     }
 
     MarkupNode *node = calloc(1, sizeof(*node));
     if (!node) {
-        markup_set_error(document, line, "sin memoria para crear un elemento");
+        markup_set_error(document, line, "out of memory creating an element");
         return NULL;
     }
     node->type = type;
@@ -62,7 +62,7 @@ void markup_attributes_add(
     MarkupToken value
 ) {
     if (attributes->count >= MARKUP_MAX_ATTRIBUTES) {
-        markup_set_error(document, name.line, "demasiados atributos en un elemento");
+        markup_set_error(document, name.line, "too many attributes in an element");
         return;
     }
     attributes->items[attributes->count++] = (MarkupAttributeToken) { name, value };
@@ -107,12 +107,12 @@ MarkupNode *markup_make_element(
                 closing,
                 sizeof(closing),
                 *closing_name,
-                "nombre de etiqueta demasiado largo")) {
+                "tag name too long")) {
             return NULL;
         }
         if (name.length != closing_name->length ||
             memcmp(name.chars, closing_name->chars, name.length) != 0) {
-            markup_set_error(document, closing_name->line, "las etiquetas de apertura y cierre no coinciden");
+            markup_set_error(document, closing_name->line, "opening and closing tags do not match");
             return NULL;
         }
     }
@@ -126,7 +126,7 @@ MarkupNode *markup_make_element(
             node->name,
             sizeof(node->name),
             name,
-            "nombre de etiqueta demasiado largo")) {
+            "tag name too long")) {
         return NULL;
     }
 
@@ -137,13 +137,13 @@ MarkupNode *markup_make_element(
                 node->attributes[i].name,
                 sizeof(node->attributes[i].name),
                 attributes.items[i].name,
-                "nombre de atributo demasiado largo") ||
+                "attribute name too long") ||
             !markup_copy_token(
                 document,
                 node->attributes[i].value,
                 sizeof(node->attributes[i].value),
                 attributes.items[i].value,
-                "valor de atributo demasiado largo")) {
+                "attribute value too long")) {
             return NULL;
         }
         for (size_t j = 0; j < i; j++) {
@@ -281,7 +281,7 @@ int markup_lexer_next(MarkupLexer *lexer, MarkupToken *token, MarkupDocument *do
         }
     }
     if (lexer->position >= lexer->length) {
-        markup_set_error(document, lexer->line, "etiqueta sin cerrar");
+        markup_set_error(document, lexer->line, "unclosed tag");
         return 0;
     }
 
@@ -307,7 +307,7 @@ int markup_lexer_next(MarkupLexer *lexer, MarkupToken *token, MarkupDocument *do
             }
         }
         if (lexer->position >= lexer->length) {
-            markup_set_error(document, token->line, "valor de atributo sin cerrar");
+            markup_set_error(document, token->line, "unclosed attribute value");
             return 0;
         }
         token->chars = lexer->source + start;
@@ -337,7 +337,7 @@ bool markup_parse(MarkupDocument *document, const char *source, size_t length) {
     MarkupLexer lexer = { .source = source, .length = length, .line = 1 };
     void *parser = MarkupParserAlloc(malloc);
     if (!parser) {
-        markup_set_error(document, 0, "sin memoria para iniciar el parser");
+        markup_set_error(document, 0, "out of memory starting the parser");
         return false;
     }
 
@@ -484,7 +484,7 @@ static bool markup_validate_node(
 ) {
     if (node->type == MARKUP_NODE_TEXT) {
         if (!text_parent) {
-            markup_set_error(document, node->line, "el texto debe estar dentro de una etiqueta <text>");
+            markup_set_error(document, node->line, "text must be inside a <text> tag");
             return false;
         }
         return true;
@@ -508,17 +508,17 @@ static bool markup_validate_node(
         return false;
     }
     if (strcmp(node->name, "ui") == 0 && node != document->root) {
-        markup_set_error(document, node->line, "<ui> solo puede ser la raiz del documento");
+        markup_set_error(document, node->line, "<ui> can only be the root of the document");
         return false;
     }
     if (strcmp(node->name, "context") == 0 && !root_child) {
-        markup_set_error(document, node->line, "<context> debe ser hijo directo de <ui>");
+        markup_set_error(document, node->line, "<context> must be a direct child of <ui>");
         return false;
     }
     for (size_t i = 0; i < node->attribute_count; i++) {
         if (!markup_attribute_allowed(node->name, node->attributes[i].name)) {
             char message[160];
-            snprintf(message, sizeof message, "atributo desconocido para <%s>: '%s'",
+            snprintf(message, sizeof message, "unknown attribute for <%s>: '%s'",
                      node->name, node->attributes[i].name);
             markup_set_error(document, node->line, message);
             return false;
@@ -537,7 +537,7 @@ static bool markup_validate_node(
     if (is_text || is_button) {
         for (const MarkupNode *child = node->children; child; child = child->next) {
             if (child->type != MARKUP_NODE_TEXT) {
-                markup_set_error(document, child->line, "etiqueta de texto solo acepta texto");
+                markup_set_error(document, child->line, "a text tag only accepts text");
                 return false;
             }
         }
@@ -547,8 +547,8 @@ static bool markup_validate_node(
                 document,
                 node->line,
                 is_outlet
-                    ? "<outlet> recibe el contenido desde el archivo indicado en src"
-                    : "esta etiqueta no puede tener contenido"
+                    ? "<outlet> gets its content from the file given in src"
+                    : "this tag cannot have content"
             );
             return false;
         }
@@ -576,16 +576,16 @@ bool markup_validate(MarkupDocument *document) {
         return false;
     }
     if (!document->root) {
-        markup_set_error(document, 1, "el documento esta vacio");
+        markup_set_error(document, 1, "the document is empty");
         return false;
     }
     if (document->root->next) {
-        markup_set_error(document, document->root->next->line, "el documento debe tener una sola raiz");
+        markup_set_error(document, document->root->next->line, "the document must have a single root");
         return false;
     }
     if (document->root->type != MARKUP_NODE_ELEMENT ||
         strcmp(document->root->name, "ui") != 0) {
-        markup_set_error(document, document->root->line, "la raiz del documento debe ser <ui>");
+        markup_set_error(document, document->root->line, "the root of the document must be <ui>");
         return false;
     }
     size_t context_count = 0;
@@ -595,7 +595,7 @@ bool markup_validate(MarkupDocument *document) {
         }
     }
     if (context_count > 1) {
-        markup_set_error(document, document->root->line, "solo se permite un <context>");
+        markup_set_error(document, document->root->line, "only one <context> is allowed");
         return false;
     }
     return markup_validate_node(document, document->root, false, false);

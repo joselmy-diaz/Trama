@@ -134,7 +134,7 @@ static void activate_context_menu_item(
             requested_opacity = 1.0f;
         }
         if (SDL_SetWindowOpacity(window, requested_opacity) != 0) {
-            fprintf(stderr, "No se pudo cambiar la opacidad de la ventana: %s\n", SDL_GetError());
+            fprintf(stderr, "Could not change the window opacity: %s\n", SDL_GetError());
         } else {
             menu->opacity = requested_opacity;
         }
@@ -148,7 +148,7 @@ int trama_app_run(
     const char *font_path
 ) {
     if (SDL_Init(SDL_INIT_VIDEO) != 0) {
-        fprintf(stderr, "No se pudo iniciar SDL: %s\n", SDL_GetError());
+        fprintf(stderr, "Could not start SDL: %s\n", SDL_GetError());
         return 1;
     }
 
@@ -189,15 +189,15 @@ int trama_app_run(
         if (!window) {
             fprintf(
                 stderr,
-                "No se pudo crear la ventana. Verifica que exista un entorno grafico (DISPLAY o WAYLAND_DISPLAY): %s\n",
+                "Could not create the window. Check that there is a graphical session (DISPLAY or WAYLAND_DISPLAY): %s\n",
                 SDL_GetError()
             );
         } else if (!sdl_renderer) {
-            fprintf(stderr, "No se pudo crear el renderer SDL: %s\n", SDL_GetError());
+            fprintf(stderr, "Could not create the SDL renderer: %s\n", SDL_GetError());
         } else if (!renderer_initialized) {
-            fprintf(stderr, "No se pudieron cargar los recursos graficos o la fuente: %s\n", font_path);
+            fprintf(stderr, "Could not load the graphics resources or the font: %s\n", font_path);
         } else {
-            fprintf(stderr, "No se pudo inicializar el sistema de interfaz: %s\n", SDL_GetError());
+            fprintf(stderr, "Could not start the interface system: %s\n", SDL_GetError());
         }
         trama_ui_destroy();
         trama_renderer_destroy(&renderer);
@@ -320,9 +320,9 @@ int trama_app_run(
                            event.key.keysym.sym == SDLK_v) {
                     char *clipboard_text = SDL_GetClipboardText();
                     if (!clipboard_text) {
-                        snprintf(events.input_error, sizeof(events.input_error), "no se pudo leer el portapapeles: %s", SDL_GetError());
+                        snprintf(events.input_error, sizeof(events.input_error), "could not read the clipboard: %s", SDL_GetError());
                     } else if (strlen(clipboard_text) >= sizeof(events.paste_text)) {
-                        snprintf(events.input_error, sizeof(events.input_error), "el texto pegado excede el limite del campo");
+                        snprintf(events.input_error, sizeof(events.input_error), "the pasted text exceeds the field limit");
                     } else {
                         snprintf(events.paste_text, sizeof(events.paste_text), "%s", clipboard_text);
                         events.paste = true;
@@ -343,7 +343,7 @@ int trama_app_run(
                 size_t current_length = strlen(events.text_input);
                 size_t input_length = strlen(event.text.text);
                 if (current_length + input_length >= sizeof(events.text_input)) {
-                    snprintf(events.input_error, sizeof(events.input_error), "demasiado texto recibido en un solo frame");
+                    snprintf(events.input_error, sizeof(events.input_error), "too much text received in one frame");
                 } else {
                     memcpy(events.text_input + current_length, event.text.text, input_length + 1);
                 }
@@ -353,7 +353,7 @@ int trama_app_run(
         SDL_GetWindowSize(window, &window_width, &window_height);
         if ((window_width != renderer.width || window_height != renderer.height) &&
             !trama_renderer_resize(&renderer, window_width, window_height)) {
-            fprintf(stderr, "No se pudo adaptar el renderizado al tamano de ventana.\n");
+            fprintf(stderr, "Could not adapt rendering to the window size.\n");
             running = false;
             break;
         }
@@ -425,12 +425,12 @@ int trama_app_run(
                     sizeof(selected_text)
                 ) &&
                 SDL_SetClipboardText(selected_text) != 0) {
-                fprintf(stderr, "No se pudo copiar al portapapeles: %s\n", SDL_GetError());
+                fprintf(stderr, "Could not copy to the clipboard: %s\n", SDL_GetError());
             }
         }
         Clay_RenderCommandArray commands = trama_ui_end_frame(1.0f / 60.0f);
         if (renderer.text_measure_failed) {
-            fprintf(stderr, "Blend2D no pudo medir texto.\n");
+            fprintf(stderr, "Blend2D could not measure text.\n");
             running = false;
             break;
         }
@@ -457,7 +457,7 @@ int trama_app_run(
                 &context_menu,
                 &inspector_panel
             )) {
-            fprintf(stderr, "No se pudo renderizar el frame: %s\n", SDL_GetError());
+            fprintf(stderr, "Could not render the frame: %s\n", SDL_GetError());
             running = false;
             break;
         }
@@ -468,7 +468,7 @@ int trama_app_run(
     if (window_options->capture_path) {
         // El formato sale de la extensión del archivo.
         if (bl_image_write_to_file(&renderer.image, window_options->capture_path, NULL) != BL_SUCCESS) {
-            fprintf(stderr, "No se pudo guardar la captura en %s\n", window_options->capture_path);
+            fprintf(stderr, "Could not save the capture to %s\n", window_options->capture_path);
             status = 1;
         }
     }

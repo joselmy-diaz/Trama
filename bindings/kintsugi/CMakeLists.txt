@@ -28,6 +28,8 @@ add_library(trama SHARED src/trama_plugin.c)
 target_link_libraries(trama PRIVATE trama_kintsugi)
 set_target_properties(trama PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins")
+# Con los demás plugins: sin esto, el kintsugiCli instalado no encuentra trama.
+install(TARGETS trama LIBRARY DESTINATION lib/kintsugi/plugins)
 
 # Las pruebas están en tests/trama-scripts (CMakeLists.txt de tests/).
 add_dependencies(trama kintsugiCli)

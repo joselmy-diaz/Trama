@@ -33,7 +33,7 @@
 
 KFN_PLUGIN_NAME("trama");
 KFN_PLUGIN_VERSION("0.1.0");
-KFN_PLUGIN_DESC("Interfaces declarativas con Trama: marcado en los scripts, ventanas y estado");
+KFN_PLUGIN_DESC("Declarative interfaces with Trama: markup in scripts, windows and state");
 
 static KValue arg(KValue args, uint32_t index) {
     return dc_is_array(args) && index < dc_array_len(args) ? dc_array_get(args, index) : KV_NULL;
@@ -60,7 +60,7 @@ static TkDocument* build_once(KContext* ctx, KValue view, char* error, size_t er
     return document;
 }
 
-KFN_DESC(trama_element) { return "Crea un objeto de Trama: element(etiqueta, atributos, hijos)"; }
+KFN_DESC(trama_element) { return "Creates a Trama object: element(tag, attributes, children)"; }
 KFN_FUN(trama_element) {
     (void)self;
     char error[256] = { 0 };
@@ -69,19 +69,28 @@ KFN_FUN(trama_element) {
     return node;
 }
 
-static int option_int(KValue options, const char* name, int fallback) {
-    KValue v = dc_is_dict(options) ? dc_dict_get(options, name) : KV_NULL;
+// Opción por su nombre en inglés o, si no está, por su alias en español
+// (titulo, ancho, alto, tema, captura).
+static KValue option(KValue options, const char* name, const char* alias) {
+    if (!dc_is_dict(options)) return KV_NULL;
+    KValue v = dc_dict_get(options, name);
+    if (kv_is_null(v) && alias) v = dc_dict_get(options, alias);
+    return v;
+}
+
+static int option_int(KValue options, const char* name, const char* alias, int fallback) {
+    KValue v = option(options, name, alias);
     return kv_is_number(v) ? (int)kv_to_number(v) : fallback;
 }
 
-static const char* option_text(KValue options, const char* name) {
-    KValue v = dc_is_dict(options) ? dc_dict_get(options, name) : KV_NULL;
+static const char* option_text(KValue options, const char* name, const char* alias) {
+    KValue v = option(options, name, alias);
     return dc_is_string(v) ? dc_string_chars(v) : NULL;
 }
 
 KFN_DESC(trama_window) {
-    return "Abre una ventana con la vista (función componente u objeto de Trama). "
-           "Opciones: titulo, ancho, alto, tema, frames, captura (PNG del último frame)";
+    return "Opens a window with the view (component function or Trama object). "
+           "Options: title, width, height, theme, frames, capture (PNG of the last frame)";
 }
 KFN_FUN(trama_window) {
     (void)self;
@@ -89,13 +98,13 @@ KFN_FUN(trama_window) {
     KValue options = arg(args, 1);
 
     char error[512] = { 0 };
-    if (!trama_theme_load(option_text(options, "tema"), error, sizeof error)) {
+    if (!trama_theme_load(option_text(options, "theme", "tema"), error, sizeof error)) {
         fprintf(stderr, "❌ trama.window: %s\n", error);
         return KV_FALSE;
     }
     const char* font = trama_app_find_font();
     if (!font) {
-        fprintf(stderr, "❌ trama.window: no se encontró una fuente; define TRAMA_FONT con la ruta a un TTF/OTF\n");
+        fprintf(stderr, "❌ trama.window: no font found; set TRAMA_FONT to the path of a TTF/OTF\n");
         return KV_FALSE;
     }
     TkView* tk_view = tk_view_new(kctx_vm(ctx), view, script_path(ctx), error, sizeof error);
@@ -105,16 +114,16 @@ KFN_FUN(trama_window) {
     }
 
     TramaWindowOptions window = {
-        .title = option_text(options, "titulo"),
-        .max_frames = (unsigned long)option_int(options, "frames", 0),
-        .capture_path = option_text(options, "captura"),
+        .title = option_text(options, "title", "titulo"),
+        .max_frames = (unsigned long)option_int(options, "frames", NULL, 0),
+        .capture_path = option_text(options, "capture", "captura"),
     };
     // Sin opciones en el script, el entorno puede pedir N frames y una
     // captura (pruebas y documentación: TRAMA_FRAMES=3 TRAMA_CAPTURE=a.png).
     const char* env_frames = getenv("TRAMA_FRAMES");
     if (!window.max_frames && env_frames) window.max_frames = strtoul(env_frames, NULL, 10);
     if (!window.capture_path) window.capture_path = getenv("TRAMA_CAPTURE");
-    int width = option_int(options, "ancho", 0), height = option_int(options, "alto", 0);
+    int width = option_int(options, "width", "ancho", 0), height = option_int(options, "height", "alto", 0);
     if (width > 0 && height > 0) {
         window.size_provided = true;
         window.width = width;
@@ -127,7 +136,7 @@ KFN_FUN(trama_window) {
     return result == 0 ? KV_TRUE : KV_FALSE;
 }
 
-KFN_DESC(trama_watch) { return "Llama a funcion(nuevo, anterior) cuando cambia la variable global"; }
+KFN_DESC(trama_watch) { return "Calls function(new, old) when the global variable changes"; }
 KFN_FUN(trama_watch) {
     (void)self;
     KValue name = arg(args, 0), fn = arg(args, 1);
@@ -139,7 +148,7 @@ KFN_FUN(trama_watch) {
     return tk_watch_add(kctx_vm(ctx), dc_string_chars(name), fn) ? KV_TRUE : KV_FALSE;
 }
 
-KFN_DESC(trama_each) { return "Llama a componente(item, indice) por cada item y devuelve el array de resultados"; }
+KFN_DESC(trama_each) { return "Calls component(item, index) for each item and returns the array of results"; }
 KFN_FUN(trama_each) {
     (void)self;
     KValue list = arg(args, 0), component = arg(args, 1);
@@ -159,7 +168,7 @@ KFN_FUN(trama_each) {
     return result;
 }
 
-KFN_DESC(trama_markup) { return "Devuelve el documento de la vista como texto .trama"; }
+KFN_DESC(trama_markup) { return "Returns the view document as .trama text"; }
 KFN_FUN(trama_markup) {
     (void)self;
     char error[512] = { 0 };
@@ -175,7 +184,7 @@ KFN_FUN(trama_markup) {
     return result;
 }
 
-KFN_DESC(trama_check) { return "true si la vista es un documento de Trama válido (si no, explica el error)"; }
+KFN_DESC(trama_check) { return "true if the view is a valid Trama document (otherwise explains the error)"; }
 KFN_FUN(trama_check) {
     (void)self;
     char error[512] = { 0 };

@@ -72,8 +72,7 @@ int main(void) {
     fputs("text_size=300\n", file);
     fclose(file);
     assert(!trama_theme_load(path, error, sizeof(error)));
-    assert(strstr(error, "Tema") != NULL || strstr(error, "tamano") != NULL ||
-           strstr(error, "Tama") != NULL);
+    assert(strstr(error, "theme") != NULL || strstr(error, "Theme") != NULL);
 
     remove(path);
     return 0;

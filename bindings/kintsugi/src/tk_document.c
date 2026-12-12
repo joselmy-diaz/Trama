@@ -40,25 +40,25 @@ static bool collect_attribute(const char* key, KValue value, void* ud) {
     Builder* b = list->builder;
     if (kv_is_null(value)) return true;   // atributo={null}: como si no estuviera
     if (list->count >= MARKUP_MAX_ATTRIBUTES) {
-        list->failed = set_error(b, "demasiados atributos en un elemento", key);
+        list->failed = set_error(b, "too many attributes in an element", key);
         return false;
     }
     if (strlen(key) >= MARKUP_MAX_NAME_LENGTH) {
-        list->failed = set_error(b, "nombre de atributo demasiado largo", key);
+        list->failed = set_error(b, "attribute name too long", key);
         return false;
     }
     char* out = list->values[list->count];
     uint8_t type = kv_type(value);
     if (type == TYPE_USER_FUNCTION || type == TYPE_FUNCTION) {
         if (!is_event_attribute(key)) {
-            list->failed = set_error(b, "solo los eventos (on...) aceptan una función", key);
+            list->failed = set_error(b, "only events (on...) accept a function", key);
             return false;
         }
         uint32_t index = dc_array_len(b->doc->handlers);
         dc_array_push(b->doc->handlers, value);
         snprintf(out, MARKUP_MAX_VALUE_LENGTH, "%c%u", TK_HANDLER_MARK, index);
     } else if (!tk_value_text(value, out, MARKUP_MAX_VALUE_LENGTH)) {
-        list->failed = set_error(b, "valor de atributo no admitido (usa texto, número, bool o función)", key);
+        list->failed = set_error(b, "attribute value not supported (use text, number, bool or function)", key);
         return false;
     }
     snprintf(list->names[list->count], MARKUP_MAX_NAME_LENGTH, "%s", key);
@@ -71,7 +71,7 @@ static MarkupNode* build_children(Builder* b, KValue children, bool* ok);
 static MarkupNode* build_element(Builder* b, KValue node, bool* ok) {
     unsigned line = ++b->next_line;
     AttributeList* attrs = calloc(1, sizeof *attrs);
-    if (!attrs) { *ok = set_error(b, "sin memoria", NULL); return NULL; }
+    if (!attrs) { *ok = set_error(b, "out of memory", NULL); return NULL; }
     attrs->builder = b;
     KValue attr_dict = tk_node_attrs(node);
     if (dc_is_dict(attr_dict)) dc_dict_foreach(attr_dict, collect_attribute, attrs);
@@ -127,7 +127,7 @@ TkDocument* tk_document_build(KValue view, const char* base_path, char* error, s
     error[0] = '\0';
     TkDocument* doc = calloc(1, sizeof *doc);
     if (!doc) {
-        snprintf(error, error_size, "sin memoria para el documento");
+        snprintf(error, error_size, "out of memory for the document");
         return NULL;
     }
     doc->handlers = dc_array_new(4);
@@ -150,13 +150,13 @@ TkDocument* tk_document_build(KValue view, const char* base_path, char* error, s
             if (!root) ok = set_error(&b, doc->page.document.error, NULL);
         }
     } else {
-        ok = set_error(&b, "la vista debe ser un objeto de Trama", dc_kind_name(view));
+        ok = set_error(&b, "the view must be a Trama object", dc_kind_name(view));
     }
 
     if (ok && !markup_build_finish(&doc->page.document, root)) {
         char detail[192];
         snprintf(detail, sizeof detail, "%s", doc->page.document.error);
-        ok = set_error(&b, "documento de Trama inválido", detail);
+        ok = set_error(&b, "invalid Trama document", detail);
     }
     if (ok && !trama_page_prepare(&doc->page, error, error_size)) ok = false;
     if (!ok) {

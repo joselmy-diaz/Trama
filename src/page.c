@@ -151,7 +151,7 @@ static bool load_page_views(
         const char *source = markup_get_attribute(node, "src");
         char view_path[TRAMA_PAGE_PATH_LENGTH];
         if (find_page_view(page, id)) {
-            snprintf(error, error_size, "id de <outlet> duplicado: '%s'", id);
+            snprintf(error, error_size, "duplicate <outlet> id: '%s'", id);
             return false;
         }
         if (!has_trama_extension(source) ||
@@ -165,7 +165,7 @@ static bool load_page_views(
         if (!view || !embedded_page) {
             free(view);
             free(embedded_page);
-            snprintf(error, error_size, "sin memoria para cargar <outlet> '%s'", id);
+            snprintf(error, error_size, "out of memory loading <outlet> '%s'", id);
             return false;
         }
         snprintf(view->id, sizeof(view->id), "%s", id);
@@ -241,27 +241,27 @@ static bool load_page_images(
         const char *source = markup_get_attribute(node, "src");
         char image_path[TRAMA_PAGE_PATH_LENGTH];
         if (!source || !source[0]) {
-            snprintf(error, error_size, "<image> requiere un atributo src (linea %u)", node->line);
+            snprintf(error, error_size, "<image> needs a src attribute (line %u)", node->line);
             return false;
         }
         if (!resolve_relative_path(page->path, source, image_path, sizeof(image_path))) {
-            snprintf(error, error_size, "ruta de imagen invalida en linea %u: %s", node->line, source);
+            snprintf(error, error_size, "invalid image path on line %u: %s", node->line, source);
             return false;
         }
         if (!is_supported_image_format(image_path)) {
-            snprintf(error, error_size, "formato de imagen no admitido (usa PNG o JPEG): %s", source);
+            snprintf(error, error_size, "image format not supported (use PNG or JPEG): %s", source);
             return false;
         }
 
         TramaPageImage *page_image = calloc(1, sizeof(*page_image));
         if (!page_image) {
-            snprintf(error, error_size, "sin memoria para cargar la imagen: %s", source);
+            snprintf(error, error_size, "out of memory loading the image: %s", source);
             return false;
         }
         BLResult result = bl_image_init(&page_image->resource.bitmap);
         if (result != BL_SUCCESS) {
             free(page_image);
-            snprintf(error, error_size, "no se pudo inicializar la imagen: %s", source);
+            snprintf(error, error_size, "could not initialize the image: %s", source);
             return false;
         }
         page_image->next = page->images;
@@ -273,14 +273,14 @@ static bool load_page_images(
             NULL
         );
         if (result != BL_SUCCESS) {
-            snprintf(error, error_size, "no se pudo decodificar la imagen: %s", image_path);
+            snprintf(error, error_size, "could not decode the image: %s", image_path);
             return false;
         }
         BLImageData image_data = { 0 };
         result = bl_image_get_data(&page_image->resource.bitmap, &image_data);
         if (result != BL_SUCCESS || image_data.size.w <= 0 || image_data.size.h <= 0 ||
             image_data.size.w > 65535 || image_data.size.h > 65535) {
-            snprintf(error, error_size, "la imagen tiene dimensiones invalidas: %s", image_path);
+            snprintf(error, error_size, "the image has an invalid size: %s", image_path);
             return false;
         }
         page_image->resource.fit = image_fit_from_node(node);
@@ -306,12 +306,12 @@ static bool load_page_candidate(
 ) {
     if (parent_page) {
         if (parent_page->depth + 1 >= TRAMA_PAGE_MAX_VIEW_DEPTH) {
-            snprintf(error, error_size, "las paginas embebidas exceden el limite de profundidad");
+            snprintf(error, error_size, "embedded pages exceed the depth limit");
             return false;
         }
         for (const TramaPage *ancestor = parent_page; ancestor; ancestor = ancestor->parent_page) {
             if (strcmp(ancestor->path, path) == 0) {
-                snprintf(error, error_size, "ciclo detectado al cargar la pagina embebida: %s", path);
+                snprintf(error, error_size, "cycle found while loading the embedded page: %s", path);
                 return false;
             }
         }
@@ -320,7 +320,7 @@ static bool load_page_candidate(
     }
     size_t path_length = strlen(path);
     if (path_length >= sizeof(candidate->path)) {
-        snprintf(error, error_size, "la ruta de la pagina es demasiado larga");
+        snprintf(error, error_size, "the page path is too long");
         return false;
     }
     memcpy(candidate->path, path, path_length + 1);
@@ -328,7 +328,7 @@ static bool load_page_candidate(
     size_t source_length = 0;
     candidate->source = read_file(path, &source_length);
     if (!candidate->source) {
-        snprintf(error, error_size, "no se pudo leer el archivo: %s", path);
+        snprintf(error, error_size, "could not read the file: %s", path);
         return false;
     }
     if (!markup_parse(&candidate->document, candidate->source, source_length) ||
@@ -354,7 +354,7 @@ static bool load_page_candidate(
 bool trama_page_prepare(TramaPage *candidate, char *error, size_t error_size) {
     const char *path = candidate->path;
     if (!candidate->document.root) {
-        snprintf(error, error_size, "%s: el documento esta vacio", path);
+        snprintf(error, error_size, "%s: the document is empty", path);
         return false;
     }
     char detail[192] = { 0 };
@@ -433,13 +433,13 @@ bool trama_page_load_relative(
         return false;
     }
     if (!page->path[0] || path[0] == '/' || path[0] == '\\') {
-        snprintf(error, error_size, "ruta relativa de pagina invalida");
+        snprintf(error, error_size, "invalid relative page path");
         return false;
     }
 
     char resolved_path[TRAMA_PAGE_PATH_LENGTH];
     if (!resolve_relative_path(page->path, path, resolved_path, sizeof(resolved_path))) {
-        snprintf(error, error_size, "la ruta de la pagina es demasiado larga");
+        snprintf(error, error_size, "the page path is too long");
         return false;
     }
     return trama_page_load(page, resolved_path, error, error_size);
@@ -455,14 +455,14 @@ static bool navigate_page_view(
 ) {
     TramaPageView *view = find_page_view(page, view_id);
     if (!view) {
-        snprintf(error, error_size, "no existe un <outlet> con id '%s'", view_id);
+        snprintf(error, error_size, "there is no <outlet> with id '%s'", view_id);
         return false;
     }
 
     char resolved_path[TRAMA_PAGE_PATH_LENGTH];
     if (!has_trama_extension(relative_path) ||
         !resolve_relative_path(page->path, relative_path, resolved_path, sizeof(resolved_path))) {
-        snprintf(error, error_size, "ruta relativa invalida para el <outlet> '%s'", view_id);
+        snprintf(error, error_size, "invalid relative path for the <outlet> '%s'", view_id);
         return false;
     }
     if (view->active_page && strcmp(view->active_page->path, resolved_path) == 0) {
@@ -478,7 +478,7 @@ static bool navigate_page_view(
 
     TramaPage *embedded_page = calloc(1, sizeof(*embedded_page));
     if (!embedded_page) {
-        snprintf(error, error_size, "sin memoria para navegar al <outlet> '%s'", view_id);
+        snprintf(error, error_size, "out of memory navigating to the <outlet> '%s'", view_id);
         return false;
     }
     if (!load_page_candidate(
@@ -555,7 +555,7 @@ static bool take_page_render_request(
                 path,
                 path_size
             )) {
-            snprintf(error, error_size, "ruta relativa invalida en la accion render");
+            snprintf(error, error_size, "invalid relative path in the render action");
             return false;
         }
         page->context.render_requested = false;
@@ -646,7 +646,7 @@ static bool page_source_update(
             *change = TRAMA_DOCUMENT_REPLACED;
         } else {
             // No es fatal: se queda la página actual.
-            fprintf(stderr, "No se pudo renderizar '%s': %s\n", requested_path, page_error);
+            fprintf(stderr, "Could not render '%s': %s\n", requested_path, page_error);
         }
     }
     return true;

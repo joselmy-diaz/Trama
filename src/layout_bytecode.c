@@ -45,7 +45,7 @@ static bool node_index(
         }
     }
     if (program->node_count >= MARKUP_MAX_NODES) {
-        snprintf(error, error_size, "demasiados nodos para compilar a bytecode");
+        snprintf(error, error_size, "too many nodes to compile to bytecode");
         return false;
     }
     *index = (uint16_t)program->node_count;
@@ -67,7 +67,7 @@ static bool emit_instruction(
     }
     size_t instruction_size = has_operand ? 3 : 1;
     if (program->length + instruction_size > sizeof(program->bytes)) {
-        snprintf(error, error_size, "el programa de bytecode excede su capacidad");
+        snprintf(error, error_size, "the bytecode program exceeds its capacity");
         return false;
     }
     program->bytes[program->length++] = (uint8_t)opcode;
@@ -86,7 +86,7 @@ static bool compile_node(
     size_t error_size
 ) {
     if (node->type != MARKUP_NODE_ELEMENT) {
-        snprintf(error, error_size, "nodo de texto fuera de un elemento compilable");
+        snprintf(error, error_size, "text node outside of a compilable element");
         return false;
     }
     if (strcmp(node->name, "context") == 0) {
@@ -172,7 +172,7 @@ bool trama_bytecode_compile_at_width(
     size_t error_size
 ) {
     if (!root || !program) {
-        snprintf(error, error_size, "no se puede compilar un documento vacio");
+        snprintf(error, error_size, "cannot compile an empty document");
         return false;
     }
     memset(program, 0, sizeof(*program));

@@ -90,14 +90,14 @@ static bool push_child(KValue out, KValue value, char* error, size_t error_size,
         dc_array_push(out, value);
         return true;
     }
-    snprintf(error, error_size, "un hijo de un elemento no puede ser de tipo %s", dc_kind_name(value));
+    snprintf(error, error_size, "a child of an element cannot be of type %s", dc_kind_name(value));
     return false;
 }
 
 KValue tk_element(struct VM* vm, KValue tag, KValue attrs, KValue children,
                   char* error, size_t error_size) {
     if (!kv_is_null(attrs) && !dc_is_dict(attrs)) {
-        snprintf(error, error_size, "los atributos deben ser un objeto");
+        snprintf(error, error_size, "the attributes must be an object");
         return KV_NULL;
     }
     KValue flat = dc_array_new(dc_is_array(children) ? dc_array_len(children) : 0);
@@ -135,8 +135,8 @@ KValue tk_element(struct VM* vm, KValue tag, KValue attrs, KValue children,
             dc_release(all);
         }
     } else {
-        snprintf(error, error_size, "una etiqueta debe ser un nombre, una función componente "
-                 "o un objeto de Trama (recibido: %s)", dc_kind_name(tag));
+        snprintf(error, error_size, "a tag must be a name, a component function "
+                 "or a Trama object (got: %s)", dc_kind_name(tag));
     }
     dc_release(flat);
     return result;

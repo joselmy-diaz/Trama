@@ -126,9 +126,12 @@ variables del programa principal o usa `include`.
 Eventos: `onclick={funcion}` o `onclick="nombreDeFuncion"`. La función recibe
 `{evento: "onclick", id: "..."}`, que puede ignorar.
 
-`bind="variable"` enlaza con una **variable global**: `<text bind="x"/>` la
-muestra y `<input bind="x"/>` la cambia (si era un número y se escribe un
-número, sigue siendo un número).
+`bind={variable}` enlaza con una **variable global**: `<text bind={x}/>` la
+muestra y `<input bind={x}/>` la cambia (si era un número y se escribe un
+número, sigue siendo un número). Aquí las llaves pasan la variable, no su
+valor, así que solo admiten un nombre (`bind={a + 1}` es un error al
+compilar). La forma antigua `bind="x"` se sigue aceptando; en los documentos
+`.trama` es la única.
 
 `trama.watch("variable", funcion)` llama a `funcion(nuevo, anterior)` cuando la
 variable cambia. Los observadores se comprueban en cada frame, así que solo

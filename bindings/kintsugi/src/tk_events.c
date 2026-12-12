@@ -35,7 +35,7 @@ static bool events_dispatch(void* self, const MarkupNode* node, const char* even
     KValue fn = tk_document_handler(events->document, handler);
     if (kv_is_null(fn)) fn = function_named(events->vm, handler);
     if (kv_is_null(fn)) {
-        snprintf(error, error_size, "<%s> %s: no hay una función llamada '%s'", node->name, event_name, handler);
+        snprintf(error, error_size, "<%s> %s: there is no function called '%s'", node->name, event_name, handler);
         return false;
     }
     KValue event = dc_tree_new();
