@@ -1,12 +1,16 @@
 #include "app.h"
 
-#include "renderer_blend2d.h"
+#include "png_writer.h"
+#include "renderer.h"
 #include "theme.h"
 #include "ui.h"
+#include "video.h"
 
 #include <SDL2/SDL.h>
+#include <math.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -21,8 +25,12 @@ const char *trama_app_find_font(void) {
     }
     static const char *const candidates[] = {
         "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/TTF/DejaVuSans.ttf",
+        "/usr/share/fonts/dejavu/DejaVuSans.ttf",
         "/usr/share/fonts/liberation/LiberationSans-Regular.ttf",
-        "/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf"
+        "/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf",
+        "/usr/share/fonts/noto/NotoSans-Regular.ttf",
+        "/usr/share/fonts/gnu-free/FreeSans.otf"
     };
     for (size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]); i++) {
         if (access(candidates[i], R_OK) == 0) {
@@ -142,6 +150,80 @@ static void activate_context_menu_item(
     menu->visible = false;
 }
 
+// Densidad de la pantalla: píxeles reales por unidad del layout. TRAMA_SCALE
+// la fija a mano (p. ej. en X11, donde SDL no la informa).
+static float display_scale(SDL_Window *window, SDL_Renderer *renderer) {
+    const char *configured = getenv("TRAMA_SCALE");
+    if (configured && configured[0]) {
+        char *end = NULL;
+        float value = strtof(configured, &end);
+        if (end && *end == '\0' && value >= 0.5f && value <= 4.0f) {
+            return value;
+        }
+    }
+    int window_width = 0;
+    int window_height = 0;
+    int pixel_width = 0;
+    int pixel_height = 0;
+    SDL_GetWindowSize(window, &window_width, &window_height);
+    if (window_width <= 0 ||
+        SDL_GetRendererOutputSize(renderer, &pixel_width, &pixel_height) != 0 ||
+        pixel_width <= 0) {
+        return 1.0f;
+    }
+    float scale = (float)pixel_width / (float)window_width;
+    return scale >= 0.5f && scale <= 4.0f ? scale : 1.0f;
+}
+
+// Sonido de los <video>: un dispositivo de SDL que mezcla todos los videos.
+// Se abre al aparecer el primer video con audio; si falla, siguen sin sonido.
+typedef struct {
+    SDL_AudioDeviceID device;
+    bool failed;
+} TramaAudio;
+
+static void audio_callback(void *user_data, Uint8 *stream, int length) {
+    (void)user_data;
+    trama_videos_mix_audio(
+        (int16_t *)stream,
+        (size_t)length / (TRAMA_AUDIO_CHANNELS * sizeof(int16_t))
+    );
+}
+
+static void ensure_audio(TramaAudio *audio) {
+    if (audio->device || audio->failed || !trama_videos_need_audio()) {
+        return;
+    }
+    if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) {
+        fprintf(stderr, "Video sound disabled: %s\n", SDL_GetError());
+        audio->failed = true;
+        return;
+    }
+    SDL_AudioSpec wanted = {
+        .freq = TRAMA_AUDIO_RATE,
+        .format = AUDIO_S16SYS,
+        .channels = TRAMA_AUDIO_CHANNELS,
+        .samples = 1024,
+        .callback = audio_callback
+    };
+    audio->device = SDL_OpenAudioDevice(NULL, 0, &wanted, NULL, 0);
+    if (!audio->device) {
+        fprintf(stderr, "Video sound disabled: %s\n", SDL_GetError());
+        SDL_QuitSubSystem(SDL_INIT_AUDIO);
+        audio->failed = true;
+        return;
+    }
+    SDL_PauseAudioDevice(audio->device, 0);
+}
+
+static void close_audio(TramaAudio *audio) {
+    if (audio->device) {
+        SDL_CloseAudioDevice(audio->device);
+        SDL_QuitSubSystem(SDL_INIT_AUDIO);
+        audio->device = 0;
+    }
+}
+
 int trama_app_run(
     const TramaDocumentSource *source,
     const TramaWindowOptions *window_options,
@@ -154,7 +236,7 @@ int trama_app_run(
 
     int requested_width = window_options->size_provided ? window_options->width : 1;
     int requested_height = window_options->size_provided ? window_options->height : 1;
-    Uint32 window_flags = SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE;
+    Uint32 window_flags = SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
     if (!window_options->size_provided) {
         window_flags |= SDL_WINDOW_MAXIMIZED;
     }
@@ -181,7 +263,14 @@ int trama_app_run(
         SDL_GetWindowSize(window, &width, &height);
     }
     bool renderer_initialized = window && sdl_renderer &&
-        trama_renderer_initialize(&renderer, sdl_renderer, font_path, width, height);
+        trama_renderer_initialize(
+            &renderer,
+            sdl_renderer,
+            font_path,
+            width,
+            height,
+            display_scale(window, sdl_renderer)
+        );
     bool ui_initialized = renderer_initialized &&
         trama_ui_initialize(width, height, trama_renderer_measure_text, &renderer);
     bool initialized = window && sdl_renderer && renderer_initialized && ui_initialized;
@@ -208,6 +297,7 @@ int trama_app_run(
     }
 
     SDL_StartTextInput();
+    TramaAudio audio = { 0 };
     bool running = true;
     TramaContextMenu context_menu = { .opacity = 1.0f };
     char inspection_info[4096] = { 0 };
@@ -351,8 +441,10 @@ int trama_app_run(
         }
 
         SDL_GetWindowSize(window, &window_width, &window_height);
-        if ((window_width != renderer.width || window_height != renderer.height) &&
-            !trama_renderer_resize(&renderer, window_width, window_height)) {
+        float scale = display_scale(window, sdl_renderer);
+        if ((window_width != renderer.width || window_height != renderer.height ||
+             fabsf(scale - renderer.scale) > 0.001f) &&
+            !trama_renderer_resize(&renderer, window_width, window_height, scale)) {
             fprintf(stderr, "Could not adapt rendering to the window size.\n");
             running = false;
             break;
@@ -430,7 +522,7 @@ int trama_app_run(
         }
         Clay_RenderCommandArray commands = trama_ui_end_frame(1.0f / 60.0f);
         if (renderer.text_measure_failed) {
-            fprintf(stderr, "Blend2D could not measure text.\n");
+            fprintf(stderr, "ThorVG could not measure text.\n");
             running = false;
             break;
         }
@@ -451,6 +543,8 @@ int trama_app_run(
         }
         context_menu.mouse_x = mouse_x;
         context_menu.mouse_y = mouse_y;
+        trama_videos_update();
+        ensure_audio(&audio);
         if (!trama_renderer_draw(
                 &renderer,
                 commands,
@@ -464,10 +558,17 @@ int trama_app_run(
     }
 
     SDL_StopTextInput();
+    close_audio(&audio);
     int status = 0;
     if (window_options->capture_path) {
-        // El formato sale de la extensión del archivo.
-        if (bl_image_write_to_file(&renderer.image, window_options->capture_path, NULL) != BL_SUCCESS) {
+        // PNG, o BMP si la extensión es .bmp. Con los píxeles reales (HiDPI).
+        if (!trama_write_image(
+                window_options->capture_path,
+                renderer.pixels,
+                renderer.pixel_width,
+                renderer.pixel_height,
+                (size_t)renderer.pixel_width
+            )) {
             fprintf(stderr, "Could not save the capture to %s\n", window_options->capture_path);
             status = 1;
         }

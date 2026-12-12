@@ -399,6 +399,9 @@ static bool markup_attribute_allowed(const char *tag, const char *attribute) {
     static const char *const image_attributes[] = {
         "src", "width", "height", "fit"
     };
+    static const char *const video_attributes[] = {
+        "src", "width", "height", "fit", "autoplay", "loop", "muted", "controls"
+    };
     static const char *const outlet_attributes[] = {
         "src", "background", "padding", "gap", "width", "height", "direction"
     };
@@ -417,7 +420,11 @@ static bool markup_attribute_allowed(const char *tag, const char *attribute) {
         (strcmp(base_name, "bind") == 0 ||
          strcmp(base_name, "fit") == 0 ||
          strcmp(base_name, "placeholder") == 0 ||
-         strcmp(base_name, "src") == 0)) {
+         strcmp(base_name, "src") == 0 ||
+         strcmp(base_name, "autoplay") == 0 ||
+         strcmp(base_name, "loop") == 0 ||
+         strcmp(base_name, "muted") == 0 ||
+         strcmp(base_name, "controls") == 0)) {
         return false;
     }
 
@@ -464,6 +471,9 @@ static bool markup_attribute_allowed(const char *tag, const char *attribute) {
     } else if (strcmp(tag, "image") == 0) {
         allowed = image_attributes;
         count = sizeof(image_attributes) / sizeof(image_attributes[0]);
+    } else if (strcmp(tag, "video") == 0) {
+        allowed = video_attributes;
+        count = sizeof(video_attributes) / sizeof(video_attributes[0]);
     } else if (strcmp(tag, "outlet") == 0) {
         allowed = outlet_attributes;
         count = sizeof(outlet_attributes) / sizeof(outlet_attributes[0]);
@@ -503,6 +513,7 @@ static bool markup_validate_node(
         strcmp(node->name, "separator") != 0 &&
         strcmp(node->name, "rect") != 0 &&
         strcmp(node->name, "image") != 0 &&
+        strcmp(node->name, "video") != 0 &&
         strcmp(node->name, "outlet") != 0) {
         markup_set_error(document, node->line, "etiqueta desconocida");
         return false;
@@ -532,7 +543,7 @@ static bool markup_validate_node(
     bool is_context = strcmp(node->name, "context") == 0;
     bool is_spacer = strcmp(node->name, "spacer") == 0;
     bool is_separator = strcmp(node->name, "separator") == 0;
-    bool is_image = strcmp(node->name, "image") == 0;
+    bool is_image = strcmp(node->name, "image") == 0 || strcmp(node->name, "video") == 0;
     bool is_outlet = strcmp(node->name, "outlet") == 0;
     if (is_text || is_button) {
         for (const MarkupNode *child = node->children; child; child = child->next) {

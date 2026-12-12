@@ -1,0 +1,6 @@
+<ui background="#101010" padding="0" gap="0">
+  <rect width="40" height="20" color="#FF0000"/>
+  <text size="24" color="#FFFFFF">Trama ThorVG</text>
+  <column width="60" height="30" radius="12" background="#00FF00"/>
+  <image src="vector.svg" width="48"/>
+</ui>

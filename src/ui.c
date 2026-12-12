@@ -3,6 +3,7 @@
 #include "image.h"
 #include "page.h"
 #include "theme.h"
+#include "video.h"
 
 #include <math.h>
 #include <stdint.h>
@@ -271,7 +272,7 @@ bool trama_ui_validate_styles(const MarkupNode *root, char *error, size_t error_
             continue;
         }
         if (strcmp(name, "fit") == 0) {
-            if (strcmp(root->name, "image") != 0 ||
+            if ((strcmp(root->name, "image") != 0 && strcmp(root->name, "video") != 0) ||
                 (strcmp(value, "contain") != 0 &&
                  strcmp(value, "cover") != 0 &&
                  strcmp(value, "fill") != 0)) {
@@ -283,7 +284,9 @@ bool trama_ui_validate_styles(const MarkupNode *root, char *error, size_t error_
         if (strcmp(name, "bind") == 0 || strcmp(name, "placeholder") == 0) {
             continue;
         }
-        if (strcmp(name, "underline") == 0 || strcmp(name, "selectable") == 0) {
+        if (strcmp(name, "underline") == 0 || strcmp(name, "selectable") == 0 ||
+            strcmp(name, "autoplay") == 0 || strcmp(name, "loop") == 0 ||
+            strcmp(name, "muted") == 0 || strcmp(name, "controls") == 0) {
             if (strcmp(value, "true") != 0 && strcmp(value, "false") != 0) {
                 snprintf(error, error_size, "'%s' must be true or false (line %u)", name, root->line);
                 return false;
@@ -339,6 +342,7 @@ bool trama_ui_validate_styles(const MarkupNode *root, char *error, size_t error_
             if (strcmp(value, "fill") == 0 || strcmp(value, "auto") == 0) {
                 if (strcmp(root->name, "rect") == 0 ||
                     strcmp(root->name, "image") == 0 ||
+                    strcmp(root->name, "video") == 0 ||
                     (strcmp(root->name, "input") == 0 && strcmp(name, "height") == 0)) {
                     snprintf(
                         error,
@@ -352,7 +356,7 @@ bool trama_ui_validate_styles(const MarkupNode *root, char *error, size_t error_
             }
         }
         float minimum = strcmp(name, "size") == 0 || strcmp(name, "thickness") == 0 ||
-            (strcmp(root->name, "image") == 0 &&
+            ((strcmp(root->name, "image") == 0 || strcmp(root->name, "video") == 0) &&
              (strcmp(name, "width") == 0 || strcmp(name, "height") == 0))
             ? 1.0f
             : 0.0f;
@@ -992,7 +996,8 @@ static bool emit_layout_element(
     bool is_separator = strcmp(node->name, "separator") == 0;
     bool is_row = strcmp(node->name, "row") == 0;
     bool is_rect = strcmp(node->name, "rect") == 0;
-    bool is_image = strcmp(node->name, "image") == 0;
+    bool is_video = strcmp(node->name, "video") == 0;
+    bool is_image = strcmp(node->name, "image") == 0 || is_video;
     bool is_scroll = strcmp(node->name, "scroll") == 0;
     bool is_outlet = strcmp(node->name, "outlet") == 0;
     bool is_container = strcmp(node->name, "ui") == 0 ||
@@ -1152,7 +1157,7 @@ static bool emit_layout_element(
     if (is_image) {
         const TramaImageResource *image = node->render_data;
         if (!image) {
-            snprintf(error, error_size, "image resource not loaded (line %u)", node->line);
+            snprintf(error, error_size, "<%s> resource not loaded (line %u)", node->name, node->line);
             return false;
         }
         float original_width = (float)image->width;
@@ -1160,11 +1165,11 @@ static bool emit_layout_element(
         const char *width_attribute = style_attribute(node, "width");
         const char *height_attribute = style_attribute(node, "height");
         if (width_attribute && !parse_number(node, "width", original_width, &width)) {
-            snprintf(error, error_size, "invalid <image> width (line %u)", node->line);
+            snprintf(error, error_size, "invalid <%s> width (line %u)", node->name, node->line);
             return false;
         }
         if (height_attribute && !parse_number(node, "height", original_height, &height)) {
-            snprintf(error, error_size, "invalid <image> height (line %u)", node->line);
+            snprintf(error, error_size, "invalid <%s> height (line %u)", node->name, node->line);
             return false;
         }
         if (!width_attribute && !height_attribute) {
@@ -1176,7 +1181,7 @@ static bool emit_layout_element(
             width = height * original_width / original_height;
         }
         if (width <= 0.0f || height <= 0.0f || width > 65535.0f || height > 65535.0f) {
-            snprintf(error, error_size, "invalid resulting <image> size (line %u)", node->line);
+            snprintf(error, error_size, "invalid resulting <%s> size (line %u)", node->name, node->line);
             return false;
         }
         goto emit_container;
@@ -1382,6 +1387,14 @@ emit_container:
         if (!dispatch_element_events(node, hovered, false, scope, error, error_size)) {
             Clay__CloseElement();
             return false;
+        }
+        if (is_video && hovered && frame_events->mouse_clicked &&
+            !frame_events->inspector_enabled) {
+            // Con controls (por defecto) un clic pausa o reanuda el video.
+            const TramaImageResource *video = node->render_data;
+            if (video && trama_video_has_controls(video->video)) {
+                trama_video_toggle(video->video);
+            }
         }
 
         if (is_input) {

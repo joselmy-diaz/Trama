@@ -1,5 +1,5 @@
 # Plugin `trama` para la VM de Kintsugi. Lo incluye el CMakeLists.txt raíz de
-# Kintsugi cuando existen trama_app (Blend2D + SDL2) y kintsugi_vm.
+# Kintsugi cuando existen trama_app (ThorVG + SDL2) y kintsugi_vm.
 
 # Permite enlazar trama_documento en kintsugiCli desde aquí.
 cmake_policy(SET CMP0079 NEW)

@@ -35,6 +35,11 @@ struct TramaPageView {
     TramaPageView *next;
 };
 
+struct TramaMediaLoader;
+// Cómo se cargan los <image> y <video> de las páginas que se carguen desde
+// ahora. NULL = el de serie (ThorVG y FFmpeg, media.h).
+void trama_page_set_media_loader(const struct TramaMediaLoader *loader);
+
 bool trama_page_load(
     TramaPage *page,
     const char *path,

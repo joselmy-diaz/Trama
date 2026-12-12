@@ -1,0 +1,4 @@
+<ui padding="16">
+  <text>Second page</text>
+  <button id="back" onclick="render web_app.trama">Back</button>
+</ui>

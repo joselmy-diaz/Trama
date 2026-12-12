@@ -1,19 +1,21 @@
 # Trama
 
-Trama es el lenguaje de interfaces de Kintsugi. Usa una sintaxis inspirada en HTML, Lemon para analizarla, Clay para calcular layouts y Blend2D para dibujar. Funciona solo dentro de Kintsugi, de dos formas:
+Trama es el lenguaje de interfaces de Kintsugi. Usa una sintaxis inspirada en HTML, Lemon para analizarla, Clay para calcular layouts y [ThorVG](https://www.thorvg.org) para dibujar (formas, texto, SVG). Funciona dentro de Kintsugi de tres formas:
 
 - **En los scripts `.pt`**, con el marcado escrito dentro del código y estado del script (ver [bindings/kintsugi/README.md](bindings/kintsugi/README.md)).
 - **Documentos `.trama` sueltos**, que abre `kintsugiCli` sin iniciar la VM (`./trama.sh archivo.trama` desde la raíz de Kintsugi). Las acciones de los eventos (`set`, `inc`, `render`...) las ejecuta Trama.
+- **En el navegador**, con TramaWeb (`trama-web archivo.trama`): un servidor HTTP que sirve el documento como página web (ver [web/README.md](web/README.md)).
 
 ## Organización del código
 
-El código se agrupa en tres capas, cada una compilada como una biblioteca de CMake, más el puente con Kintsugi:
+El código se agrupa en tres capas, cada una compilada como una biblioteca de CMake, más TramaWeb y el puente con Kintsugi:
 
 | Capa | Objetivo | Archivos | Dependencias |
 |------|----------|----------|--------------|
 | Lenguaje | `trama_core` | `markup.c`, `markup_parser.c`, `actions.c`, `layout_bytecode.c`, `theme.c` | ninguna (solo libc) |
-| Interfaz | `trama_ui` | `page.c`, `ui.c`, `clay_impl.c` | `trama_core`, Clay, Blend2D |
-| Aplicación | `trama_app` | `app.c`, `renderer_blend2d.c` | `trama_ui`, SDL2 |
+| Interfaz | `trama_ui` | `page.c`, `ui.c`, `clay_impl.c`, `media.c`, `video.c` | `trama_core`, Clay, ThorVG, FFmpeg (opcional) |
+| Aplicación | `trama_app` | `app.c`, `renderer_thorvg.c`, `png_writer.c` | `trama_ui`, SDL2 |
+| Web | `trama_web`, `trama-web` | `web/` | `trama_ui` (sin SDL) |
 | Kintsugi | `trama_documento`, `trama_kintsugi`, plugin `trama` | `bindings/kintsugi/` | `trama_app`, VM (solo el plugin) |
 
 - `src/markup.c` y `src/markup_parser.c`: lexer, árbol de nodos y parser Lemon (generado desde `parser/markup_parser.y`).
@@ -24,7 +26,12 @@ El código se agrupa en tres capas, cada una compilada como una biblioteca de CM
 - `src/ui.c`: estilos, eventos y conversión del árbol a comandos de Clay.
 - `src/clay_impl.c`: única unidad que compila la implementación de Clay.
 - `src/app.c`: ventana SDL, ciclo de eventos y coordinación de frames.
-- `src/renderer_blend2d.c`: medición de texto y renderizado de Clay con Blend2D.
+- `src/media.c`: carga de imágenes (PNG, JPEG, WebP, SVG) y videos; la web usa su propio cargador.
+- `src/video.c`: reproductor con FFmpeg (un hilo de decodificación por video, audio mezclado a 48 kHz).
+- `src/renderer_thorvg.c`: medición de texto y renderizado de Clay con ThorVG, escalado para pantallas HiDPI.
+- `src/png_writer.c`: capturas en PNG, BMP o QOI.
+- `cmake/ThorVG.cmake`: usa ThorVG del sistema (`thorvg-1`) o descarga la versión 1.1.4 y la compila.
+- `web/`: TramaWeb, servidor web de documentos `.trama`.
 - `include/`: encabezados públicos e interfaces entre módulos.
 - `tests/`: pruebas de las bibliotecas (`ctest`). Los ejemplos están en `ejemplos/trama` y las pruebas con scripts `.pt` en `tests/trama-scripts` (en la raíz de Kintsugi).
 - `libs/clay/`: copia de Clay (`clay.h` y su licencia); no se modifica.
@@ -62,7 +69,7 @@ Los archivos `.trama` siguen siendo el formato editable. Antes de renderizar, Tr
 </ui>
 ```
 
-Etiquetas: `ui`, `column`, `row`, `grid`, `scroll`, `spacer`, `separator`, `text`, `button`, `input`, `context`, `rect` e `image`. Los colores aceptan `#RRGGBB` o `#RRGGBBAA`; las dimensiones de contenedores aceptan números, `fill` o `auto`, mientras que `rect` e `image` usan dimensiones numéricas. `<image>` lee PNG y JPEG desde una ruta relativa al documento `.trama`; cambia `images/trama.png` del fragmento por una imagen existente. Si omites el ancho o el alto, conserva la proporción original. `fit="contain|cover|fill"` controla el ajuste dentro de las dimensiones indicadas. `<grid columns="N">` distribuye sus hijos por filas (de 1 a 64 columnas); `gap` controla el espacio entre filas y elementos. `<spacer>` acepta `width` y `height` para reservar o expandir espacio. `<separator>` admite `orientation="horizontal|vertical"`, `thickness` y `color`. Cada contenedor `<scroll>` permite desplazamiento vertical con rueda o arrastre y muestra una barra proporcional cuando su contenido desborda. `<context>` declara variables compartidas; `bind` las conecta con texto o campos de entrada. `underline` y `selectable` habilitan subrayado y selección/copia de texto. Para seleccionar una parte de un `<text selectable="true">`, arrastra sobre el contenido; `Ctrl+A` selecciona todo el texto activo y `Ctrl+C` lo copia. En `<input>` se puede escribir, borrar, seleccionar todo, copiar y pegar; al hacer clic, el borde y el cursor indican que el campo está enfocado.
+Etiquetas: `ui`, `column`, `row`, `grid`, `scroll`, `spacer`, `separator`, `text`, `button`, `input`, `context`, `rect`, `image` y `video`. Los colores aceptan `#RRGGBB` o `#RRGGBBAA`; las dimensiones de contenedores aceptan números, `fill` o `auto`, mientras que `rect` e `image` usan dimensiones numéricas. `<image>` lee PNG, JPEG, WebP y SVG (el SVG se dibuja como vectores, nítido a cualquier escala) desde una ruta relativa al documento `.trama`; cambia `images/trama.png` del fragmento por una imagen existente. Si omites el ancho o el alto, conserva la proporción original. `fit="contain|cover|fill"` controla el ajuste dentro de las dimensiones indicadas. `<grid columns="N">` distribuye sus hijos por filas (de 1 a 64 columnas); `gap` controla el espacio entre filas y elementos. `<spacer>` acepta `width` y `height` para reservar o expandir espacio. `<separator>` admite `orientation="horizontal|vertical"`, `thickness` y `color`. Cada contenedor `<scroll>` permite desplazamiento vertical con rueda o arrastre y muestra una barra proporcional cuando su contenido desborda. `<context>` declara variables compartidas; `bind` las conecta con texto o campos de entrada. `underline` y `selectable` habilitan subrayado y selección/copia de texto. Para seleccionar una parte de un `<text selectable="true">`, arrastra sobre el contenido; `Ctrl+A` selecciona todo el texto activo y `Ctrl+C` lo copia. En `<input>` se puede escribir, borrar, seleccionar todo, copiar y pegar; al hacer clic, el borde y el cursor indican que el campo está enfocado.
 
 Los contenedores (`column`, `row`, `grid`, `scroll`) y los botones admiten `radius` (esquinas redondeadas) y `border="color"` (borde de 1 px que sigue las esquinas). `align="left|center|right"` y `valign="top|center|bottom"` colocan los hijos dentro de `ui`, `column`, `row`, `scroll` y `button` (por ejemplo, el texto centrado de un botón). Un contenedor sin `width`/`height` ocupa todo el espacio disponible (`fill`); usa `height="auto"` para que se ajuste a su contenido, como una tarjeta o una etiqueta.
 
@@ -79,6 +86,26 @@ Los contenedores (`column`, `row`, `grid`, `scroll`) y los botones admiten `radi
 La barra de cada `<scroll>` también es interactiva: arrastra el thumb o haz clic en la pista para saltar a esa posición.
 
 En contenedores `<scroll>` anidados, si el interior llega a su límite en la dirección de la rueda, el desplazamiento continúa en el contenedor padre.
+
+## Video
+
+`<video src="intro.mp4" width="640" height="360"/>` reproduce MP4, WebM, MKV, MOV y OGV (los códecs que tenga FFmpeg: H.264, VP8, VP9, AV1...), con sonido. `width` y `height` son obligatorios y numéricos (admiten variantes como `md:width`). Atributos:
+
+- `autoplay="true|false"` (por defecto `true`): empieza solo. Con `false` se ve el primer cuadro.
+- `loop="true"`: vuelve a empezar al terminar.
+- `muted="true"`: sin sonido.
+- `controls="true|false"` (por defecto `true`): un clic pausa o reanuda, y en pausa se ve un botón de reproducir. Al terminar, otro clic lo reinicia.
+- `fit="contain|cover|fill"`, como en `<image>`, y los eventos de siempre (`onclick`...).
+
+Ejemplo completo: `./trama.sh ejemplos/trama/media.trama` (o `trama-web ejemplos/trama/media.trama` para verlo en el navegador).
+
+```html
+<video src="media/intro.webm" width="640" md:width="960" height="360" fit="cover" loop="true" muted="true"/>
+```
+
+## Pantallas HiDPI y rendimiento
+
+En pantallas de alta densidad la ventana dibuja con los píxeles reales (texto y SVG nítidos) y el layout sigue en puntos lógicos. `TRAMA_SCALE=2` fuerza una escala (de 0.5 a 4). ThorVG dibuja con varios hilos; `TRAMA_THREADS=N` cambia cuántos (por defecto, los núcleos menos uno, hasta 4; `0` dibuja en el hilo principal).
 
 ## Diseño adaptable
 
@@ -109,7 +136,7 @@ Haz clic derecho en la ventana para abrir un menú contextual dentro de la propi
 
 ## Compilar y ejecutar
 
-Trama se compila con Kintsugi (requiere SDL2 y Blend2D; sin ellos Kintsugi se compila sin Trama). Desde la raíz de Kintsugi:
+Trama se compila con Kintsugi. ThorVG se usa del sistema si está instalado y, si no, CMake lo descarga y lo compila. La ventana necesita SDL2 (sin SDL2 solo se compila TramaWeb) y el video, FFmpeg (`libavformat`, `libavcodec`, `libswscale`, `libswresample`); sin FFmpeg Trama funciona igual, pero `<video>` da un error al abrir el documento (`-DTRAMA_WITH_VIDEO=OFF` lo desactiva a propósito). Desde la raíz de Kintsugi:
 
 ```sh
 cmake --preset debug-asan && cmake --build --preset debug-asan
@@ -122,7 +149,7 @@ ctest --preset debug-asan
 ./trama.sh ejemplos/trama/basic.trama --frames 3 --capture captura.png
 ```
 
-`trama.sh` llama a `kintsugiCli archivo.trama`, que abre el documento sin iniciar la VM. Sin `--size`, la ventana se abre maximizada y es redimensionable. `--capture archivo.png` guarda el último frame al cerrar la ventana (el formato sale de la extensión: PNG, BMP o QOI); junto con `--frames N` sirve para capturar una pantalla sin intervenir. Desde un script `.pt` se usa la opción `captura` de `trama.window` o las variables `TRAMA_FRAMES` y `TRAMA_CAPTURE`.
+`trama.sh` llama a `kintsugiCli archivo.trama`, que abre el documento sin iniciar la VM. Sin `--size`, la ventana se abre maximizada y es redimensionable. `--capture archivo.png` guarda el último frame al cerrar la ventana (el formato sale de la extensión: PNG, BMP o QOI; la captura tiene los píxeles reales de la pantalla, el doble en una pantalla HiDPI con escala 2); junto con `--frames N` sirve para capturar una pantalla sin intervenir. Desde un script `.pt` se usa la opción `captura` de `trama.window` o las variables `TRAMA_FRAMES` y `TRAMA_CAPTURE`.
 
 Los documentos `.trama` se leen al abrirlos: se pueden editar y volver a abrir sin recompilar. La ventana abierta no se recarga automáticamente.
 

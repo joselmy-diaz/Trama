@@ -1,17 +1,30 @@
 #include "page.h"
 
 #include "image.h"
+#include "media.h"
 #include "ui.h"
 
-#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+// Imagen o video cargado por un TramaMediaLoader (el que estaba puesto al
+// cargar la página: con él se libera).
 struct TramaPageImage {
-    TramaImageResource resource;
+    TramaImageResource *resource;
+    const TramaMediaLoader *loader;
     struct TramaPageImage *next;
 };
+
+static const TramaMediaLoader *media_loader = NULL;
+
+void trama_page_set_media_loader(const TramaMediaLoader *loader) {
+    media_loader = loader;
+}
+
+static const TramaMediaLoader *current_media_loader(void) {
+    return media_loader ? media_loader : trama_media_default_loader();
+}
 
 enum {
     TRAMA_PAGE_MAX_VIEW_DEPTH = 16
@@ -73,7 +86,9 @@ void trama_page_destroy(TramaPage *page) {
     TramaPageImage *image = page->images;
     while (image) {
         TramaPageImage *next = image->next;
-        bl_image_destroy(&image->resource.bitmap);
+        if (image->resource && image->loader->release) {
+            image->loader->release(image->resource);
+        }
         free(image);
         image = next;
     }
@@ -199,35 +214,6 @@ static bool load_page_views(
     return true;
 }
 
-static bool is_supported_image_format(const char *path) {
-    const char *extension = strrchr(path, '.');
-    if (!extension) {
-        return false;
-    }
-    char normalized[6] = { 0 };
-    size_t length = strlen(extension);
-    if (length >= sizeof(normalized)) {
-        return false;
-    }
-    for (size_t i = 0; i < length; i++) {
-        normalized[i] = (char)tolower((unsigned char)extension[i]);
-    }
-    return strcmp(normalized, ".png") == 0 ||
-        strcmp(normalized, ".jpg") == 0 ||
-        strcmp(normalized, ".jpeg") == 0;
-}
-
-static TramaImageFit image_fit_from_node(const MarkupNode *node) {
-    const char *fit = markup_get_attribute(node, "fit");
-    if (fit && strcmp(fit, "cover") == 0) {
-        return TRAMA_IMAGE_FIT_COVER;
-    }
-    if (fit && strcmp(fit, "fill") == 0) {
-        return TRAMA_IMAGE_FIT_FILL;
-    }
-    return TRAMA_IMAGE_FIT_CONTAIN;
-}
-
 static bool load_page_images(
     TramaPage *page,
     MarkupNode *node,
@@ -237,56 +223,34 @@ static bool load_page_images(
     if (node->type != MARKUP_NODE_ELEMENT) {
         return true;
     }
-    if (strcmp(node->name, "image") == 0) {
+    bool is_image = strcmp(node->name, "image") == 0;
+    bool is_video = strcmp(node->name, "video") == 0;
+    if (is_image || is_video) {
         const char *source = markup_get_attribute(node, "src");
-        char image_path[TRAMA_PAGE_PATH_LENGTH];
+        char media_path[TRAMA_PAGE_PATH_LENGTH];
         if (!source || !source[0]) {
-            snprintf(error, error_size, "<image> needs a src attribute (line %u)", node->line);
+            snprintf(error, error_size, "<%s> needs a src attribute (line %u)", node->name, node->line);
             return false;
         }
-        if (!resolve_relative_path(page->path, source, image_path, sizeof(image_path))) {
-            snprintf(error, error_size, "invalid image path on line %u: %s", node->line, source);
-            return false;
-        }
-        if (!is_supported_image_format(image_path)) {
-            snprintf(error, error_size, "image format not supported (use PNG or JPEG): %s", source);
+        if (!resolve_relative_path(page->path, source, media_path, sizeof(media_path))) {
+            snprintf(error, error_size, "invalid %s path on line %u: %s",
+                     node->name, node->line, source);
             return false;
         }
 
         TramaPageImage *page_image = calloc(1, sizeof(*page_image));
         if (!page_image) {
-            snprintf(error, error_size, "out of memory loading the image: %s", source);
+            snprintf(error, error_size, "out of memory loading: %s", source);
             return false;
         }
-        BLResult result = bl_image_init(&page_image->resource.bitmap);
-        if (result != BL_SUCCESS) {
+        page_image->loader = current_media_loader();
+        if (!page_image->loader->load(node, media_path, &page_image->resource, error, error_size)) {
             free(page_image);
-            snprintf(error, error_size, "could not initialize the image: %s", source);
             return false;
         }
         page_image->next = page->images;
         page->images = page_image;
-
-        result = bl_image_read_from_file(
-            &page_image->resource.bitmap,
-            image_path,
-            NULL
-        );
-        if (result != BL_SUCCESS) {
-            snprintf(error, error_size, "could not decode the image: %s", image_path);
-            return false;
-        }
-        BLImageData image_data = { 0 };
-        result = bl_image_get_data(&page_image->resource.bitmap, &image_data);
-        if (result != BL_SUCCESS || image_data.size.w <= 0 || image_data.size.h <= 0 ||
-            image_data.size.w > 65535 || image_data.size.h > 65535) {
-            snprintf(error, error_size, "the image has an invalid size: %s", image_path);
-            return false;
-        }
-        page_image->resource.fit = image_fit_from_node(node);
-        page_image->resource.width = image_data.size.w;
-        page_image->resource.height = image_data.size.h;
-        node->render_data = &page_image->resource;
+        node->render_data = page_image->resource;
     }
 
     for (MarkupNode *child = node->children; child; child = child->next) {
