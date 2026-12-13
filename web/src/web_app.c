@@ -301,30 +301,9 @@ static const char *attr(const Render *render, const MarkupNode *node, const char
     return markup_get_attribute_at_width(node, name, render->width);
 }
 
-static bool parse_color(const char *text, Clay_Color *color) {
-    if (!text) {
-        return false;
-    }
-    if (text[0] != '#') {
-        return trama_theme_resolve_color(text, color);
-    }
-    size_t length = strlen(text);
-    char *end = NULL;
-    unsigned long value = strtoul(text + 1, &end, 16);
-    if ((length != 7 && length != 9) || !end || *end != '\0') {
-        return false;
-    }
-    if (length == 7) {
-        *color = (Clay_Color){ (value >> 16) & 0xFF, (value >> 8) & 0xFF, value & 0xFF, 255 };
-    } else {
-        *color = (Clay_Color){ (value >> 24) & 0xFF, (value >> 16) & 0xFF, (value >> 8) & 0xFF, value & 0xFF };
-    }
-    return true;
-}
-
 static Clay_Color color_attr(const Render *render, const MarkupNode *node, const char *name, Clay_Color fallback) {
     Clay_Color color;
-    return parse_color(attr(render, node, name), &color) ? color : fallback;
+    return trama_parse_color(attr(render, node, name), &color) ? color : fallback;
 }
 
 static float number_attr(const Render *render, const MarkupNode *node, const char *name, float fallback) {
@@ -411,7 +390,7 @@ static void css_box(const Render *render, WebBuffer *out, const MarkupNode *node
     if (background.a > 0.0f) css_color(out, "background", background);
     const char *border = attr(render, node, "border");
     Clay_Color border_color;
-    if (border && parse_color(border, &border_color)) {
+    if (border && trama_parse_color(border, &border_color)) {
         // Como en la ventana: 1 px por dentro, sin ocupar sitio en el layout.
         web_buffer_printf(out, "box-shadow:inset 0 0 0 1px rgba(%d,%d,%d,%.3g);",
                           (int)border_color.r, (int)border_color.g, (int)border_color.b,

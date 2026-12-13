@@ -69,6 +69,7 @@ trama_target_warnings(trama_core)
 add_library(trama_ui STATIC
     src/page.c
     src/ui.c
+    src/ui_style.c
     src/clay_impl.c
     src/media.c
     src/video.c

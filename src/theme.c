@@ -6,6 +6,7 @@
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <ctype.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -184,31 +185,30 @@ void trama_theme_reset(void) {
     theme.inspector_line_size = 12.0f;
 }
 
-static bool parse_color(const char *text, Clay_Color *color) {
-    if (!text || text[0] != '#' || (strlen(text) != 7 && strlen(text) != 9)) {
-        return false;
+bool trama_parse_hex_color(const char *text, Clay_Color *color) {
+    if (!text || !color || text[0] != '#') return false;
+    size_t length = strlen(text);
+    if (length != 7 && length != 9) return false;
+    // Solo dígitos hexadecimales (strtoul aceptaría "#-12345" o "#0x1234").
+    unsigned long value = 0;
+    for (size_t i = 1; i < length; i++) {
+        unsigned char c = (unsigned char)text[i];
+        if (!isxdigit(c)) return false;
+        value = value * 16 + (unsigned long)(isdigit(c) ? c - '0' : tolower(c) - 'a' + 10);
     }
-    char *end = NULL;
-    unsigned long value = strtoul(text + 1, &end, 16);
-    if (!end || *end != '\0') {
-        return false;
-    }
-    if (strlen(text) == 7) {
-        *color = (Clay_Color){
-            (float)((value >> 16) & 0xff),
-            (float)((value >> 8) & 0xff),
-            (float)(value & 0xff),
-            255.0f
-        };
-    } else {
-        *color = (Clay_Color){
-            (float)((value >> 24) & 0xff),
-            (float)((value >> 16) & 0xff),
-            (float)((value >> 8) & 0xff),
-            (float)(value & 0xff)
-        };
-    }
+    if (length == 7) value = (value << 8) | 0xFF;   // sin alfa: opaco
+    *color = (Clay_Color){
+        (float)((value >> 24) & 0xFF),
+        (float)((value >> 16) & 0xFF),
+        (float)((value >> 8) & 0xFF),
+        (float)(value & 0xFF)
+    };
     return true;
+}
+
+bool trama_parse_color(const char *text, Clay_Color *color) {
+    if (!text) return false;
+    return text[0] == '#' ? trama_parse_hex_color(text, color) : trama_theme_resolve_color(text, color);
 }
 
 static bool set_key(const char *key, const char *value) {
@@ -234,7 +234,7 @@ static bool set_key(const char *key, const char *value) {
         return true;
     }
     Clay_Color color;
-    if (!parse_color(value, &color)) {
+    if (!trama_parse_hex_color(value, &color)) {
         return false;
     }
     const ThemeField *color_field = find_field(

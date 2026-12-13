@@ -3,7 +3,7 @@
 Trama es el lenguaje de interfaces de Kintsugi. Usa una sintaxis inspirada en HTML, Lemon para analizarla, Clay para calcular layouts y [ThorVG](https://www.thorvg.org) para dibujar (formas, texto, SVG). Funciona dentro de Kintsugi de tres formas:
 
 - **En los scripts `.pt`**, con el marcado escrito dentro del código y estado del script (ver [bindings/kintsugi/README.md](bindings/kintsugi/README.md)).
-- **Documentos `.trama` sueltos**, que abre `kintsugiCli` sin iniciar la VM (`./trama.sh archivo.trama` desde la raíz de Kintsugi). Las acciones de los eventos (`set`, `inc`, `render`...) las ejecuta Trama.
+- **Documentos `.trama` sueltos**, que abre `kintsugiCli` sin iniciar la VM (`kintsugiCli archivo.trama`). Las acciones de los eventos (`set`, `inc`, `render`...) las ejecuta Trama.
 - **En el navegador**, con TramaWeb (`trama-web archivo.trama`): un servidor HTTP que sirve el documento como página web (ver [web/README.md](web/README.md)).
 
 ## Organización del código
@@ -97,7 +97,7 @@ En contenedores `<scroll>` anidados, si el interior llega a su límite en la dir
 - `controls="true|false"` (por defecto `true`): un clic pausa o reanuda, y en pausa se ve un botón de reproducir. Al terminar, otro clic lo reinicia.
 - `fit="contain|cover|fill"`, como en `<image>`, y los eventos de siempre (`onclick`...).
 
-Ejemplo completo: `./trama.sh ejemplos/trama/media.trama` (o `trama-web ejemplos/trama/media.trama` para verlo en el navegador).
+Ejemplo completo: `kintsugiCli ejemplos/trama/media.trama` (o `trama-web ejemplos/trama/media.trama` para verlo en el navegador).
 
 ```html
 <video src="media/intro.webm" width="640" md:width="960" height="360" fit="cover" loop="true" muted="true"/>
@@ -142,14 +142,13 @@ Trama se compila con Kintsugi. ThorVG se usa del sistema si está instalado y, s
 cmake --preset debug-asan && cmake --build --preset debug-asan
 ctest --preset debug-asan
 
-./trama.sh                                         # abre ejemplos/trama/basic.trama
-./trama.sh ejemplos/trama/basic.trama --size 1280x720
-./trama.sh ejemplos/trama/basic.trama --theme kit/Trama/themes/nord.conf
-./trama.sh ejemplos/trama/basic.trama --check  # solo valida
-./trama.sh ejemplos/trama/basic.trama --frames 3 --capture captura.png
+kintsugiCli ejemplos/trama/basic.trama --size 1280x720
+kintsugiCli ejemplos/trama/basic.trama --theme kit/Trama/themes/nord.conf
+kintsugiCli ejemplos/trama/basic.trama --check  # solo valida
+kintsugiCli ejemplos/trama/basic.trama --frames 3 --capture captura.png
 ```
 
-`trama.sh` llama a `kintsugiCli archivo.trama`, que abre el documento sin iniciar la VM. Sin `--size`, la ventana se abre maximizada y es redimensionable. `--capture archivo.png` guarda el último frame al cerrar la ventana (el formato sale de la extensión: PNG, BMP o QOI; la captura tiene los píxeles reales de la pantalla, el doble en una pantalla HiDPI con escala 2); junto con `--frames N` sirve para capturar una pantalla sin intervenir. Desde un script `.pt` se usa la opción `captura` de `trama.window` o las variables `TRAMA_FRAMES` y `TRAMA_CAPTURE`.
+`kintsugiCli archivo.trama` abre el documento sin iniciar la VM. Sin `--size`, la ventana se abre maximizada y es redimensionable. `--capture archivo.png` guarda el último frame al cerrar la ventana (el formato sale de la extensión: PNG, BMP o QOI; la captura tiene los píxeles reales de la pantalla, el doble en una pantalla HiDPI con escala 2); junto con `--frames N` sirve para capturar una pantalla sin intervenir. Desde un script `.pt` se usa la opción `captura` de `trama.window` o las variables `TRAMA_FRAMES` y `TRAMA_CAPTURE`.
 
 Los documentos `.trama` se leen al abrirlos: se pueden editar y volver a abrir sin recompilar. La ventana abierta no se recarga automáticamente.
 
@@ -172,7 +171,7 @@ Cada línea usa `clave=#RRGGBB` o `clave=#RRGGBBAA`. Puedes comenzar con el tema
 ```sh
 mkdir -p ~/.config/trama
 cp theme.conf ~/.config/trama/theme.conf
-./trama.sh archivo.trama --theme ~/.config/trama/theme.conf
+kintsugiCli archivo.trama --theme ~/.config/trama/theme.conf
 ```
 
 El archivo incluido selecciona Dracula. Para cambiar el estilo, modifica `preset`:
@@ -183,7 +182,7 @@ preset=nord
 
 Los presets disponibles son `dracula`, `nord`, `tokyo-night`, `catppuccin-mocha` y `solarized-dark`; `default` restaura la paleta original. También se puede reemplazar cualquier categoría en el archivo para crear una variación personalizada. Los atributos `color` y `background` de un documento `.trama` tienen prioridad sobre la paleta del tema.
 
-Hay archivos listos para usar en `themes/`. Por ejemplo, `./trama.sh ejemplos/trama/basic.trama --theme kit/Trama/themes/nord.conf` abre el ejemplo con Nord.
+Hay archivos listos para usar en `themes/`. Por ejemplo, `kintsugiCli ejemplos/trama/basic.trama --theme kit/Trama/themes/nord.conf` abre el ejemplo con Nord.
 
 Cada preset ajusta por separado los colores del texto principal y secundario, botones, campos, menús e inspector para conservar contraste con los fondos. Personalízalos con `text`, `muted`, `button_text`, `input_text`, `input_placeholder`, `context_header`, `context_text`, `context_text_hover`, `inspector_title` e `inspector_line`.
 

@@ -4,6 +4,7 @@
 #include "page.h"
 #include "theme.h"
 #include "video.h"
+#include "ui_style.h"
 
 #include <math.h>
 #include <stdint.h>
@@ -54,10 +55,6 @@ static bool execute_layout_bytecode(
     char *error,
     size_t error_size
 );
-
-static const char *style_attribute(const MarkupNode *node, const char *name) {
-    return markup_get_attribute_at_width(node, name, responsive_viewport_width);
-}
 
 static size_t utf8_clamp_offset(const char *text, size_t length, size_t offset) {
     if (offset > length) {
@@ -194,283 +191,6 @@ void trama_ui_filter_pointer_after_navigation(TramaEventState *events) {
     // Se solto el clic que venia de la pagina anterior.
     events->mouse_released = false;
     pointer_held_from_previous_page = false;
-}
-
-static bool parse_color(const char *text, Clay_Color *color) {
-    if (!text) return false;
-    if (text[0] != '#') {
-        return trama_theme_resolve_color(text, color);
-    }
-    size_t length = strlen(text);
-    if (length != 7 && length != 9) {
-        return false;
-    }
-    char *end = NULL;
-    unsigned long value = strtoul(text + 1, &end, 16);
-    if (!end || *end != '\0') {
-        return false;
-    }
-    if (length == 7) {
-        *color = (Clay_Color) {
-            .r = (uint8_t)((value >> 16) & 0xFF),
-            .g = (uint8_t)((value >> 8) & 0xFF),
-            .b = (uint8_t)(value & 0xFF),
-            .a = 255
-        };
-    } else {
-        *color = (Clay_Color) {
-            .r = (uint8_t)((value >> 24) & 0xFF),
-            .g = (uint8_t)((value >> 16) & 0xFF),
-            .b = (uint8_t)((value >> 8) & 0xFF),
-            .a = (uint8_t)(value & 0xFF)
-        };
-    }
-    return true;
-}
-
-static bool parse_number(const MarkupNode *node, const char *name, float fallback, float *value) {
-    const char *text = style_attribute(node, name);
-    if (!text) {
-        *value = fallback;
-        return true;
-    }
-    char *end = NULL;
-    float parsed = strtof(text, &end);
-    if (end == text || *end != '\0' || !isfinite(parsed) || parsed < 0.0f || parsed > 65535.0f) {
-        return false;
-    }
-    *value = parsed;
-    return true;
-}
-
-bool trama_ui_validate_styles(const MarkupNode *root, char *error, size_t error_size) {
-    if (strcmp(root->name, "context") == 0) {
-        return true;
-    }
-
-    for (size_t i = 0; i < root->attribute_count; i++) {
-        char normalized_name[MARKUP_MAX_NAME_LENGTH];
-        const char *attribute = root->attributes[i].name;
-        const char *value = root->attributes[i].value;
-        if (!markup_parse_attribute_variant(
-                attribute,
-                normalized_name,
-                sizeof(normalized_name),
-                NULL)) {
-            snprintf(error, error_size, "unknown responsive prefix on line %u", root->line);
-            return false;
-        }
-        const char *name = normalized_name;
-        if (strcmp(name, "id") == 0 || strncmp(name, "on", 2) == 0) {
-            continue;
-        }
-        if (strcmp(name, "src") == 0) {
-            if (!value[0]) {
-                snprintf(error, error_size, "'src' cannot be empty (line %u)", root->line);
-                return false;
-            }
-            continue;
-        }
-        if (strcmp(name, "fit") == 0) {
-            if ((strcmp(root->name, "image") != 0 && strcmp(root->name, "video") != 0) ||
-                (strcmp(value, "contain") != 0 &&
-                 strcmp(value, "cover") != 0 &&
-                 strcmp(value, "fill") != 0)) {
-                snprintf(error, error_size, "'fit' must be contain, cover or fill (line %u)", root->line);
-                return false;
-            }
-            continue;
-        }
-        if (strcmp(name, "bind") == 0 || strcmp(name, "placeholder") == 0) {
-            continue;
-        }
-        if (strcmp(name, "underline") == 0 || strcmp(name, "selectable") == 0 ||
-            strcmp(name, "autoplay") == 0 || strcmp(name, "loop") == 0 ||
-            strcmp(name, "muted") == 0 || strcmp(name, "controls") == 0) {
-            if (strcmp(value, "true") != 0 && strcmp(value, "false") != 0) {
-                snprintf(error, error_size, "'%s' must be true or false (line %u)", name, root->line);
-                return false;
-            }
-            continue;
-        }
-        if (strcmp(name, "orientation") == 0) {
-            if (strcmp(value, "horizontal") != 0 && strcmp(value, "vertical") != 0) {
-                snprintf(error, error_size, "orientacion invalida en <separator> (linea %u)", root->line);
-                return false;
-            }
-            continue;
-        }
-        if (strcmp(name, "direction") == 0) {
-            if (strcmp(value, "row") != 0 && strcmp(value, "column") != 0) {
-                snprintf(error, error_size, "'direction' must be row or column (line %u)", root->line);
-                return false;
-            }
-            continue;
-        }
-        if (strcmp(name, "columns") == 0) {
-            char *end = NULL;
-            unsigned long columns = strtoul(value, &end, 10);
-            if (end == value || *end != '\0' || columns == 0 || columns > 64) {
-                snprintf(error, error_size, "'columns' must be between 1 and 64 (line %u)", root->line);
-                return false;
-            }
-            continue;
-        }
-        if (strcmp(name, "align") == 0 || strcmp(name, "valign") == 0) {
-            bool horizontal = strcmp(name, "align") == 0;
-            bool ok = strcmp(value, "center") == 0 ||
-                (horizontal ? strcmp(value, "left") == 0 || strcmp(value, "right") == 0
-                            : strcmp(value, "top") == 0 || strcmp(value, "bottom") == 0);
-            if (!ok) {
-                snprintf(error, error_size, horizontal
-                    ? "'align' must be left, center or right (line %u)"
-                    : "'valign' must be top, center or bottom (line %u)", root->line);
-                return false;
-            }
-            continue;
-        }
-        if (strcmp(name, "background") == 0 || strcmp(name, "color") == 0 ||
-            strcmp(name, "border") == 0) {
-            Clay_Color color;
-            if (!parse_color(value, &color)) {
-                snprintf(error, error_size, "invalid color on line %u", root->line);
-                return false;
-            }
-            continue;
-        }
-        if (strcmp(name, "width") == 0 || strcmp(name, "height") == 0) {
-            if (strcmp(value, "fill") == 0 || strcmp(value, "auto") == 0) {
-                if (strcmp(root->name, "rect") == 0 ||
-                    strcmp(root->name, "image") == 0 ||
-                    strcmp(root->name, "video") == 0 ||
-                    (strcmp(root->name, "input") == 0 && strcmp(name, "height") == 0)) {
-                    snprintf(
-                        error,
-                        error_size,
-                        "this tag needs a numeric size (line %u)",
-                        root->line
-                    );
-                    return false;
-                }
-                continue;
-            }
-        }
-        float minimum = strcmp(name, "size") == 0 || strcmp(name, "thickness") == 0 ||
-            ((strcmp(root->name, "image") == 0 || strcmp(root->name, "video") == 0) &&
-             (strcmp(name, "width") == 0 || strcmp(name, "height") == 0))
-            ? 1.0f
-            : 0.0f;
-        float maximum = strcmp(name, "size") == 0 ? 256.0f : 65535.0f;
-        char *end = NULL;
-        float number = strtof(value, &end);
-        if (end == value || *end != '\0' || !isfinite(number) ||
-            number < minimum || number > maximum) {
-            snprintf(error, error_size, "invalid numeric value for '%s' (line %u)", name, root->line);
-            return false;
-        }
-    }
-
-    for (const MarkupNode *child = root->children; child; child = child->next) {
-        if (child->type == MARKUP_NODE_ELEMENT &&
-            !trama_ui_validate_styles(child, error, error_size)) {
-            return false;
-        }
-    }
-    return true;
-}
-
-static bool get_color(
-    const MarkupNode *node,
-    const char *attribute,
-    Clay_Color fallback,
-    Clay_Color *color
-) {
-    const char *value = style_attribute(node, attribute);
-    if (!value) {
-        *color = fallback;
-        return true;
-    }
-    return parse_color(value, color);
-}
-
-static Clay_Color adjust_color(Clay_Color color, float amount) {
-    float target = amount > 0.0f ? 255.0f : 0.0f;
-    float strength = fabsf(amount);
-    return (Clay_Color) {
-        color.r + (target - color.r) * strength,
-        color.g + (target - color.g) * strength,
-        color.b + (target - color.b) * strength,
-        color.a
-    };
-}
-
-static float linearize_channel(float channel) {
-    float normalized = channel / 255.0f;
-    return normalized <= 0.04045f
-        ? normalized / 12.92f
-        : powf((normalized + 0.055f) / 1.055f, 2.4f);
-}
-
-static float color_luminance(Clay_Color color) {
-    return 0.2126f * linearize_channel(color.r) +
-        0.7152f * linearize_channel(color.g) +
-        0.0722f * linearize_channel(color.b);
-}
-
-static float text_contrast(Clay_Color text, Clay_Color background) {
-    float text_luminance = color_luminance(text);
-    float background_luminance = color_luminance(background);
-    float lighter = fmaxf(text_luminance, background_luminance);
-    float darker = fminf(text_luminance, background_luminance);
-    return (lighter + 0.05f) / (darker + 0.05f);
-}
-
-// align="left|center|right" y valign="top|center|bottom": dónde quedan los
-// hijos dentro del contenedor (o el texto dentro de un botón).
-static bool apply_alignment(const MarkupNode *node, Clay_ChildAlignment *alignment,
-                            char *error, size_t error_size) {
-    const char *x = style_attribute(node, "align");
-    const char *y = style_attribute(node, "valign");
-    if (x) {
-        if (strcmp(x, "left") == 0) alignment->x = CLAY_ALIGN_X_LEFT;
-        else if (strcmp(x, "center") == 0) alignment->x = CLAY_ALIGN_X_CENTER;
-        else if (strcmp(x, "right") == 0) alignment->x = CLAY_ALIGN_X_RIGHT;
-        else {
-            snprintf(error, error_size, "align must be left, center or right (line %u)", node->line);
-            return false;
-        }
-    }
-    if (y) {
-        if (strcmp(y, "top") == 0) alignment->y = CLAY_ALIGN_Y_TOP;
-        else if (strcmp(y, "center") == 0) alignment->y = CLAY_ALIGN_Y_CENTER;
-        else if (strcmp(y, "bottom") == 0) alignment->y = CLAY_ALIGN_Y_BOTTOM;
-        else {
-            snprintf(error, error_size, "valign must be top, center or bottom (line %u)", node->line);
-            return false;
-        }
-    }
-    return true;
-}
-
-static Clay_SizingAxis sizing_for(const MarkupNode *node, const char *attribute, float fit_size) {
-    const char *value = style_attribute(node, attribute);
-    if (!value || strcmp(value, "fill") == 0) {
-        return CLAY_SIZING_GROW(0);
-    }
-    if (strcmp(value, "auto") == 0) {
-        return CLAY_SIZING_FIT(0);
-    }
-    char *end = NULL;
-    float size = strtof(value, &end);
-    if (end == value || *end != '\0' || !isfinite(size) || size < 0.0f || size > 65535.0f) {
-        return CLAY_SIZING_FIXED(fit_size);
-    }
-    return CLAY_SIZING_FIXED(size);
-}
-
-static bool attribute_enabled(const MarkupNode *node, const char *name) {
-    const char *value = style_attribute(node, name);
-    return value && strcmp(value, "true") == 0;
 }
 
 static bool dispatch_markup_event(
@@ -973,6 +693,449 @@ static const Clay_RenderCommand *find_selectable_text_command(
     return NULL;
 }
 
+// ============================================================================
+// Un elemento del documento: tipo, estilo, declaración de Clay y contenido
+// ============================================================================
+
+typedef struct {
+    bool text, button, input, grid, spacer, separator, row, rect;
+    bool video, image, scroll, outlet, container;
+} ElementKind;
+
+typedef struct {
+    Clay_Color background;
+    Clay_Color text_color;
+    float padding, gap, width, height, radius, thickness;
+    bool separator_vertical;
+    float input_text_width;    // ancho del texto del <input> (para desplazarlo)
+    float input_caret_width;   // ancho hasta el cursor del <input>
+} ElementStyle;
+
+static ElementKind element_kind(const char *name) {
+    ElementKind k = { 0 };
+    k.text = strcmp(name, "text") == 0;
+    k.button = strcmp(name, "button") == 0;
+    k.input = strcmp(name, "input") == 0;
+    k.grid = strcmp(name, "grid") == 0;
+    k.spacer = strcmp(name, "spacer") == 0;
+    k.separator = strcmp(name, "separator") == 0;
+    k.row = strcmp(name, "row") == 0;
+    k.rect = strcmp(name, "rect") == 0;
+    k.video = strcmp(name, "video") == 0;
+    k.image = strcmp(name, "image") == 0 || k.video;
+    k.scroll = strcmp(name, "scroll") == 0;
+    k.outlet = strcmp(name, "outlet") == 0;
+    k.container = strcmp(name, "ui") == 0 || strcmp(name, "column") == 0 ||
+        k.row || k.scroll || k.grid || k.outlet;
+    return k;
+}
+
+static ElementStyle default_style(const ElementKind *k) {
+    const TramaTheme *theme = trama_theme_get();
+    return (ElementStyle) {
+        .background = { 0, 0, 0, 0 },
+        .text_color = theme->text,
+        .padding = k->input ? 8.0f : (k->button ? 10.0f : 0.0f),
+        .height = k->input ? 40.0f : 0.0f,
+        .radius = (k->input || k->button) ? 8.0f : 0.0f,
+        .thickness = 1.0f,
+    };
+}
+
+// ¿Es este <input> el que tiene el foco?
+static bool input_has_focus(const MarkupNode *node, const TramaScope *scope) {
+    const char *binding = markup_get_attribute(node, "bind");
+    return focused_input_scope == scope && binding && strcmp(focused_input, binding) == 0;
+}
+
+// Un clic fuera de un <input> o texto seleccionable quita el foco y la selección.
+static void clear_focus_and_selection(void) {
+    clear_input_focus();
+    selected_text_node = NULL;
+    selected_text_scope = NULL;
+    selection_dragging = false;
+}
+
+static bool open_element_with_attribute_id(const MarkupNode *node) {
+    const char *id = markup_get_attribute(node, "id");
+    if (!id) return false;
+    Clay_String id_string = { .isStaticallyAllocated = false, .length = (int32_t)strlen(id), .chars = id };
+    Clay_ElementId element_id = Clay_GetElementId(id_string);
+    Clay__OpenElementWithId(element_id);
+    return true;
+}
+
+// <text>: un elemento que se ajusta a su texto (o al valor de bind).
+static bool emit_text_element(const MarkupNode *node, TramaScope *scope, char *error, size_t error_size) {
+    const TramaTheme *theme = trama_theme_get();
+    float font_size = theme->default_text_size;
+    Clay_Color text_color = theme->text;
+    if (!ui_style_number(node, "size", theme->default_text_size, &font_size) ||
+        font_size < 1.0f || font_size > 256.0f ||
+        !ui_style_color(node, "color", text_color, &text_color)) {
+        snprintf(error, error_size, "invalid text style (line %u)", node->line);
+        return false;
+    }
+    const char *binding = markup_get_attribute(node, "bind");
+    const char *bound_value = binding ? trama_scope_get(scope, binding) : NULL;
+    if (binding && !bound_value) {
+        snprintf(error, error_size, "variable not declared in bind: '%s'", binding);
+        return false;
+    }
+    Clay_ElementDeclaration declaration = { 0 };
+    declaration.layout.sizing.width = CLAY_SIZING_FIT(0);
+    declaration.layout.sizing.height = CLAY_SIZING_FIT(0);
+    if (!open_element_with_attribute_id(node)) Clay__OpenElement();
+    Clay__ConfigureOpenElement(declaration);
+
+    bool hovered = Clay_Hovered();
+    bool selectable = ui_style_enabled(node, "selectable");
+    bool clicked = hovered && frame_events->mouse_clicked;
+    if (clicked && frame_events->inspector_enabled) {
+        inspected_node = node;
+    } else if (clicked && selectable) {
+        selected_text_node = node;
+        selected_text_scope = scope;
+        clear_input_focus();
+        selection_dragging = true;
+    } else if (clicked) {
+        clear_focus_and_selection();
+    }
+    if (!dispatch_element_events(node, hovered, true, scope, error, error_size)) {
+        Clay__CloseElement();
+        return false;
+    }
+    bool underline = ui_style_enabled(node, "underline");
+    bool ok = true;
+    if (bound_value) {
+        ok = emit_text_run(bound_value, node, 0, text_color, (uint16_t)font_size,
+                           underline, selectable, error, error_size);
+    } else {
+        size_t source_offset = 0;
+        for (const MarkupNode *child = node->children; child && ok; child = child->next) {
+            ok = emit_text_run(child->text, node, source_offset, text_color, (uint16_t)font_size,
+                               underline, selectable, error, error_size);
+            source_offset += strlen(child->text);
+        }
+    }
+    Clay__CloseElement();
+    return ok;
+}
+
+// ---------------------------------------------------------------- estilos
+
+static bool read_input_style(const MarkupNode *node, TramaScope *scope, ElementStyle *st,
+                             char *error, size_t error_size) {
+    const TramaTheme *theme = trama_theme_get();
+    const char *binding = markup_get_attribute(node, "bind");
+    const char *value = binding ? trama_scope_get(scope, binding) : NULL;
+    if (!binding || !value) {
+        snprintf(error, error_size, "<input> needs a bind to a declared variable (line %u)", node->line);
+        return false;
+    }
+    if (!ui_style_color(node, "background", theme->input_background, &st->background) ||
+        !ui_style_color(node, "color", theme->input_text, &st->text_color) ||
+        !ui_style_number(node, "height", 40.0f, &st->height) ||
+        !ui_style_number(node, "padding", 8.0f, &st->padding) ||
+        !ui_style_number(node, "radius", 8.0f, &st->radius)) {
+        snprintf(error, error_size, "invalid <input> style (line %u)", node->line);
+        return false;
+    }
+    size_t length = strlen(value);
+    uint16_t size = (uint16_t)theme->input_text_size;
+    st->input_text_width = measure_text_prefix(value, length, size);
+    st->input_caret_width = measure_text_prefix(value, input_selection_caret < length ? input_selection_caret : length, size);
+    bool is_placeholder = value[0] == '\0' && markup_get_attribute(node, "placeholder") != NULL;
+    if (input_has_focus(node, scope)) focused_input_placeholder = is_placeholder;
+    if (is_placeholder) {
+        st->input_text_width = 0.0f;
+        st->input_caret_width = 0.0f;
+    }
+    return true;
+}
+
+// <image> y <video>: el tamaño del recurso, o el pedido manteniendo la proporción.
+static bool read_media_size(const MarkupNode *node, ElementStyle *st, char *error, size_t error_size) {
+    const TramaImageResource *image = node->render_data;
+    if (!image) {
+        snprintf(error, error_size, "<%s> resource not loaded (line %u)", node->name, node->line);
+        return false;
+    }
+    float original_width = (float)image->width;
+    float original_height = (float)image->height;
+    const char *width_attribute = ui_style_attribute(node, "width");
+    const char *height_attribute = ui_style_attribute(node, "height");
+    if (width_attribute && !ui_style_number(node, "width", original_width, &st->width)) {
+        snprintf(error, error_size, "invalid <%s> width (line %u)", node->name, node->line);
+        return false;
+    }
+    if (height_attribute && !ui_style_number(node, "height", original_height, &st->height)) {
+        snprintf(error, error_size, "invalid <%s> height (line %u)", node->name, node->line);
+        return false;
+    }
+    if (!width_attribute && !height_attribute) {
+        st->width = original_width;
+        st->height = original_height;
+    } else if (width_attribute && !height_attribute) {
+        st->height = st->width * original_height / original_width;
+    } else if (!width_attribute && height_attribute) {
+        st->width = st->height * original_width / original_height;
+    }
+    if (st->width <= 0.0f || st->height <= 0.0f || st->width > 65535.0f || st->height > 65535.0f) {
+        snprintf(error, error_size, "invalid resulting <%s> size (line %u)", node->name, node->line);
+        return false;
+    }
+    return true;
+}
+
+static bool read_separator_style(const MarkupNode *node, ElementStyle *st, char *error, size_t error_size) {
+    const char *orientation = ui_style_attribute(node, "orientation");
+    st->separator_vertical = orientation && strcmp(orientation, "vertical") == 0;
+    if (!ui_style_color(node, "color", trama_theme_get()->separator, &st->background) ||
+        !ui_style_number(node, "thickness", 1.0f, &st->thickness)) {
+        snprintf(error, error_size, "invalid <separator> style (line %u)", node->line);
+        return false;
+    }
+    return true;
+}
+
+static bool read_rect_style(const MarkupNode *node, ElementStyle *st, char *error, size_t error_size) {
+    if (!ui_style_color(node, "color", trama_theme_get()->rect, &st->background) ||
+        !ui_style_number(node, "width", 120.0f, &st->width) ||
+        !ui_style_number(node, "height", 48.0f, &st->height) ||
+        !ui_style_number(node, "radius", 0.0f, &st->radius)) {
+        snprintf(error, error_size, "invalid <rect> style (line %u)", node->line);
+        return false;
+    }
+    return true;
+}
+
+// Contenedores y botones: fondo, relleno, separación, radio y tamaño.
+static bool read_box_style(const MarkupNode *node, const ElementKind *k, ElementStyle *st,
+                           char *error, size_t error_size) {
+    const TramaTheme *theme = trama_theme_get();
+    Clay_Color fallback = k->button ? theme->button : (k->outlet ? theme->surface : st->background);
+    if (!ui_style_color(node, "background", fallback, &st->background) ||
+        !ui_style_number(node, "padding", st->padding, &st->padding) ||
+        !ui_style_number(node, "gap", st->gap, &st->gap) ||
+        (k->button && !ui_style_color(node, "color", theme->button_text, &st->text_color)) ||
+        ((k->container || k->button) && !ui_style_number(node, "radius", st->radius, &st->radius))) {
+        snprintf(error, error_size, "invalid container style (line %u)", node->line);
+        return false;
+    }
+    // Un botón sin color propio usa el color de texto que más contraste.
+    if (k->button && !ui_style_attribute(node, "color") &&
+        ui_color_contrast(theme->text, st->background) > ui_color_contrast(st->text_color, st->background)) {
+        st->text_color = theme->text;
+    }
+    (void)ui_style_number(node, "width", 0.0f, &st->width);
+    (void)ui_style_number(node, "height", 0.0f, &st->height);
+    return true;
+}
+
+static bool read_element_style(const MarkupNode *node, const ElementKind *k, TramaScope *scope,
+                               ElementStyle *st, char *error, size_t error_size) {
+    if (k->input) return read_input_style(node, scope, st, error, error_size);
+    if (k->spacer) return true;
+    if (k->image) return read_media_size(node, st, error, error_size);
+    if (k->separator) return read_separator_style(node, st, error, error_size);
+    if (k->rect) return read_rect_style(node, st, error, error_size);
+    return read_box_style(node, k, st, error, error_size);
+}
+
+// ---------------------------------------------------------------- declaración
+
+static Clay_Sizing element_sizing(const MarkupNode *node, const ElementKind *k, const ElementStyle *st) {
+    bool has_width = ui_style_attribute(node, "width") != NULL;
+    bool has_height = ui_style_attribute(node, "height") != NULL;
+    if (k->rect || k->image) {
+        return (Clay_Sizing){ CLAY_SIZING_FIXED(st->width), CLAY_SIZING_FIXED(st->height) };
+    }
+    if (k->input) {
+        return (Clay_Sizing){ ui_style_sizing(node, "width", st->width), CLAY_SIZING_FIXED(st->height) };
+    }
+    if (k->spacer) {
+        return (Clay_Sizing){
+            has_width ? ui_style_sizing(node, "width", st->width) : CLAY_SIZING_FIXED(0),
+            has_height ? ui_style_sizing(node, "height", st->height) : CLAY_SIZING_FIXED(0),
+        };
+    }
+    if (k->separator) {
+        bool v = st->separator_vertical;
+        return (Clay_Sizing){
+            has_width ? ui_style_sizing(node, "width", st->width)
+                      : (v ? CLAY_SIZING_FIXED(st->thickness) : CLAY_SIZING_GROW(0)),
+            has_height ? ui_style_sizing(node, "height", st->height)
+                       : (v ? CLAY_SIZING_GROW(0) : CLAY_SIZING_FIXED(st->thickness)),
+        };
+    }
+    return (Clay_Sizing){
+        ui_style_sizing(node, "width", st->width),
+        k->button && !has_height ? CLAY_SIZING_FIT(0) : ui_style_sizing(node, "height", st->height),
+    };
+}
+
+static Clay_CornerRadius uniform_radius(float radius) {
+    uint16_t r = (uint16_t)radius;
+    return (Clay_CornerRadius){ r, r, r, r };
+}
+
+static bool build_declaration(const MarkupNode *node, const ElementKind *k, const ElementStyle *st,
+                              TramaScope *scope, Clay_ElementDeclaration *d,
+                              char *error, size_t error_size) {
+    const TramaTheme *theme = trama_theme_get();
+    *d = (Clay_ElementDeclaration){ 0 };
+    d->layout.sizing = element_sizing(node, k, st);
+    if (k->image) d->image.imageData = node->render_data;
+    const char *direction = ui_style_attribute(node, "direction");
+    bool horizontal = direction ? strcmp(direction, "row") == 0 : k->row;
+    d->layout.layoutDirection = horizontal ? CLAY_LEFT_TO_RIGHT : CLAY_TOP_TO_BOTTOM;
+    bool boxed = !k->rect && !k->spacer && !k->separator;   // con relleno y alineación
+    if (boxed) {
+        uint16_t p = (uint16_t)st->padding;
+        d->layout.padding = (Clay_Padding){ .left = p, .right = p, .top = p, .bottom = p };
+        d->layout.childGap = (uint16_t)st->gap;
+    }
+    d->backgroundColor = st->background;
+    if (boxed && !ui_style_alignment(node, &d->layout.childAlignment, error, error_size)) {
+        return false;
+    }
+    if (k->rect || k->container || k->button || k->input) {
+        d->cornerRadius = uniform_radius(st->radius);
+    }
+    if (k->input) {
+        bool focused = input_has_focus(node, scope);
+        uint16_t w = focused ? 2 : 1;
+        d->border.color = focused ? theme->input_border_focused : theme->input_border;
+        d->border.width = (Clay_BorderWidth){ .left = w, .right = w, .top = w, .bottom = w };
+        d->clip = (Clay_ClipElementConfig){
+            .horizontal = true, .vertical = true, .childOffset = { -input_horizontal_offset, 0.0f }
+        };
+    } else if (ui_style_attribute(node, "border")) {
+        // border="color": borde de 1 px que sigue las esquinas redondeadas.
+        if (!ui_style_color(node, "border", theme->border, &d->border.color)) {
+            snprintf(error, error_size, "invalid border color (line %u)", node->line);
+            return false;
+        }
+        d->border.width = (Clay_BorderWidth){ 1, 1, 1, 1, 0 };
+    }
+    return true;
+}
+
+// Abre el elemento en Clay (con su id) y apunta los <scroll>.
+static void open_element(const MarkupNode *node, const ElementKind *k) {
+    const char *element_id = markup_get_attribute(node, "id");
+    Clay_ElementId id;
+    if (element_id) {
+        Clay_String id_string = {
+            .isStaticallyAllocated = false, .length = (int32_t)strlen(element_id), .chars = element_id
+        };
+        id = Clay_GetElementId(id_string);
+    } else if (k->scroll) {
+        id = Clay_GetElementIdWithIndex(CLAY_STRING("scroll"), (uint32_t)node->line);
+    } else {
+        Clay__OpenElement();
+        return;
+    }
+    Clay__OpenElementWithId(id);
+    if (k->scroll && scroll_container_count < MARKUP_MAX_NODES) {
+        scroll_container_ids[scroll_container_count++] = id;
+    }
+}
+
+// Desplaza el texto del <input> con foco para que el cursor siempre se vea.
+static void keep_caret_visible(const ElementStyle *st, Clay_ElementDeclaration *d) {
+    focused_input_id = (Clay_ElementId){ .id = Clay_GetOpenElementId() };
+    focused_input_id_found = true;
+    float available_width = focused_input_viewport_width - 2.0f * st->padding - 4.0f;
+    if (available_width > 0.0f) {
+        if (st->input_caret_width < input_horizontal_offset) {
+            input_horizontal_offset = st->input_caret_width;
+        } else if (st->input_caret_width > input_horizontal_offset + available_width) {
+            input_horizontal_offset = st->input_caret_width - available_width;
+        }
+        float max_offset = fmaxf(0.0f, st->input_text_width - available_width);
+        input_horizontal_offset = fminf(input_horizontal_offset, max_offset);
+    }
+    d->clip.childOffset.x = -input_horizontal_offset;
+}
+
+// ---------------------------------------------------------------- contenido
+
+static bool emit_input_content(const MarkupNode *node, TramaScope *scope, Clay_Color text_color,
+                               bool hovered, char *error, size_t error_size) {
+    const TramaTheme *theme = trama_theme_get();
+    const char *binding = markup_get_attribute(node, "bind");
+    const char *value = trama_scope_get(scope, binding);
+    if (hovered && frame_events->mouse_clicked && !frame_events->inspector_enabled) {
+        snprintf(focused_input, sizeof(focused_input), "%s", binding);
+        focused_input_node = node;
+        focused_input_scope = scope;
+        input_selection_anchor = strlen(value);
+        input_selection_caret = input_selection_anchor;
+        input_horizontal_offset = 0.0f;
+        focused_input_viewport_width = 0.0f;
+        selected_text_node = NULL;
+        selected_text_scope = NULL;
+        selection_dragging = false;
+    }
+    bool focused = input_has_focus(node, scope);
+    bool has_value = value[0] != '\0';
+    size_t lo = input_selection_anchor < input_selection_caret ? input_selection_anchor : input_selection_caret;
+    size_t hi = input_selection_anchor > input_selection_caret ? input_selection_anchor : input_selection_caret;
+    size_t selection_start = focused && has_value ? lo : 0;
+    size_t selection_end = focused && has_value ? hi : 0;
+    if (!has_value && markup_get_attribute(node, "placeholder")) {
+        value = markup_get_attribute(node, "placeholder");
+        text_color = theme->input_placeholder;
+    }
+    return emit_plain_text(value, node, text_color, (uint16_t)theme->input_text_size,
+                           selection_start, selection_end, focused,
+                           has_value ? input_selection_caret : 0, true, error, error_size);
+}
+
+static bool emit_button_content(const MarkupNode *node, Clay_Color text_color, char *error, size_t error_size) {
+    uint16_t size = (uint16_t)trama_theme_get()->button_text_size;
+    for (const MarkupNode *child = node->children; child; child = child->next) {
+        if (!emit_plain_text(child->text, NULL, text_color, size, 0, 0, false, 0, false, error, error_size)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// <outlet>: la página activa del enrutador, compilada para el ancho actual.
+static bool emit_outlet_content(const MarkupNode *node, char *error, size_t error_size) {
+    TramaPageView *view = node->render_data;
+    if (!view || !view->active_page) {
+        snprintf(error, error_size, "<outlet> has no active page (line %u)", node->line);
+        return false;
+    }
+    TramaBytecode program;
+    return trama_bytecode_compile_at_width(view->active_page->document.root, &program,
+                                           responsive_viewport_width, error, error_size) &&
+           execute_layout_bytecode(&program, trama_page_scope(view->active_page), error, error_size);
+}
+
+// Clics sobre el elemento: inspector, foco y el video (pausa/reanuda).
+static void handle_element_click(const MarkupNode *node, const ElementKind *k, bool hovered) {
+    if (!hovered || !frame_events->mouse_clicked) return;
+    if (frame_events->inspector_enabled) {
+        inspected_node = node;
+        return;
+    }
+    if (!k->input) clear_focus_and_selection();
+}
+
+static void toggle_video_on_click(const MarkupNode *node, bool hovered) {
+    if (!hovered || !frame_events->mouse_clicked || frame_events->inspector_enabled) return;
+    // Con controls (por defecto) un clic pausa o reanuda el video.
+    const TramaImageResource *video = node->render_data;
+    if (video && trama_video_has_controls(video->video)) trama_video_toggle(video->video);
+}
+
+// Emite un elemento. Los contenedores quedan abiertos (keep_open) para que
+// el bytecode añada sus hijos; los demás se cierran aquí.
 static bool emit_layout_element(
     const MarkupNode *node,
     TramaScope *scope,
@@ -984,515 +1147,53 @@ static bool emit_layout_element(
         snprintf(error, error_size, "text outside of a tag that accepts it (line %u)", node->line);
         return false;
     }
-    if (strcmp(node->name, "context") == 0) {
-        return true;
-    }
+    if (strcmp(node->name, "context") == 0) return true;
 
-    bool is_text = strcmp(node->name, "text") == 0;
-    bool is_button = strcmp(node->name, "button") == 0;
-    bool is_input = strcmp(node->name, "input") == 0;
-    bool is_grid = strcmp(node->name, "grid") == 0;
-    bool is_spacer = strcmp(node->name, "spacer") == 0;
-    bool is_separator = strcmp(node->name, "separator") == 0;
-    bool is_row = strcmp(node->name, "row") == 0;
-    bool is_rect = strcmp(node->name, "rect") == 0;
-    bool is_video = strcmp(node->name, "video") == 0;
-    bool is_image = strcmp(node->name, "image") == 0 || is_video;
-    bool is_scroll = strcmp(node->name, "scroll") == 0;
-    bool is_outlet = strcmp(node->name, "outlet") == 0;
-    bool is_container = strcmp(node->name, "ui") == 0 ||
-        strcmp(node->name, "column") == 0 ||
-        is_row || is_scroll || is_grid || is_outlet;
-    if (is_container != keep_open) {
+    ElementKind k = element_kind(node->name);
+    if (k.container != keep_open) {
         snprintf(error, error_size, "bytecode instruction not valid for <%s>", node->name);
         return false;
     }
-    Clay_Color background = { 0, 0, 0, 0 };
-    float padding = is_input ? 8.0f : (is_button ? 10.0f : 0.0f);
-    float gap = 0.0f;
-    float width = 0.0f;
-    float height = is_input ? 40.0f : 0.0f;
-    float radius = (is_input || is_button) ? 8.0f : 0.0f;
-    float thickness = 1.0f;
-    bool separator_vertical = false;
-    const TramaTheme *theme = trama_theme_get();
-    float font_size = theme->default_text_size;
-    Clay_Color text_color = theme->text;
-    float input_text_width = 0.0f;
-    float input_caret_width = 0.0f;
+    if (k.text) return emit_text_element(node, scope, error, error_size);
 
-    if (is_text) {
-        if (!parse_number(node, "size", theme->default_text_size, &font_size) ||
-            font_size < 1.0f || font_size > 256.0f ||
-            !get_color(node, "color", text_color, &text_color)) {
-            snprintf(error, error_size, "invalid text style (line %u)", node->line);
-            return false;
-        }
-        const char *binding = markup_get_attribute(node, "bind");
-        const char *bound_value = binding ? trama_scope_get(scope, binding) : NULL;
-        if (binding && !bound_value) {
-            snprintf(error, error_size, "variable not declared in bind: '%s'", binding);
-            return false;
-        }
-        Clay_ElementDeclaration text_declaration = { 0 };
-        text_declaration.layout.sizing.width = CLAY_SIZING_FIT(0);
-        text_declaration.layout.sizing.height = CLAY_SIZING_FIT(0);
-        const char *text_id = markup_get_attribute(node, "id");
-        if (text_id) {
-            Clay_String id_string = {
-                .isStaticallyAllocated = false,
-                .length = (int32_t)strlen(text_id),
-                .chars = text_id
-            };
-            Clay__OpenElementWithId(Clay_GetElementId(id_string));
-        } else {
-            Clay__OpenElement();
-        }
-        Clay__ConfigureOpenElement(text_declaration);
-        bool hovered = Clay_Hovered();
-        bool selectable = attribute_enabled(node, "selectable");
-        bool inspect_click = hovered && frame_events->mouse_clicked &&
-            frame_events->inspector_enabled;
-        if (inspect_click) {
-            inspected_node = node;
-        }
-        if (hovered && frame_events->mouse_clicked && !frame_events->inspector_enabled && selectable) {
-            selected_text_node = node;
-            selected_text_scope = scope;
-            clear_input_focus();
-            selection_dragging = true;
-        } else if (hovered && frame_events->mouse_clicked && !frame_events->inspector_enabled) {
-            clear_input_focus();
-            selected_text_node = NULL;
-            selected_text_scope = NULL;
-            selection_dragging = false;
-        }
-        if (!dispatch_element_events(node, hovered, true, scope, error, error_size)) {
-            Clay__CloseElement();
-            return false;
-        }
-        if (bound_value) {
-            if (!emit_text_run(
-                bound_value,
-                node,
-                0,
-                text_color,
-                (uint16_t)font_size,
-                attribute_enabled(node, "underline"),
-                selectable,
-                error,
-                error_size
-            )) {
-                Clay__CloseElement();
-                return false;
-            }
-        } else {
-            size_t source_offset = 0;
-            for (const MarkupNode *child = node->children; child; child = child->next) {
-                if (!emit_text_run(
-                    child->text,
-                    node,
-                    source_offset,
-                    text_color,
-                    (uint16_t)font_size,
-                    attribute_enabled(node, "underline"),
-                    selectable,
-                    error,
-                    error_size
-                )) {
-                    Clay__CloseElement();
-                    return false;
-                }
-                source_offset += strlen(child->text);
-            }
-        }
+    ElementStyle st = default_style(&k);
+    Clay_ElementDeclaration d;
+    if (!read_element_style(node, &k, scope, &st, error, error_size) ||
+        !build_declaration(node, &k, &st, scope, &d, error, error_size)) {
+        return false;
+    }
+    open_element(node, &k);
+    if (k.input && input_has_focus(node, scope)) keep_caret_visible(&st, &d);
+    if (k.scroll) {
+        d.clip = (Clay_ClipElementConfig){
+            .horizontal = false, .vertical = true, .childOffset = Clay_GetScrollOffset()
+        };
+    }
+    Clay__ConfigureOpenElement(d);
+
+    bool hovered = Clay_Hovered();
+    if (k.button && hovered) {
+        const TramaTheme *theme = trama_theme_get();
+        bool custom_background = ui_style_attribute(node, "background") != NULL;
+        d.backgroundColor = custom_background
+            ? ui_color_adjust(st.background, frame_events->mouse_down ? -0.16f : 0.12f)
+            : (frame_events->mouse_down ? theme->button_pressed : theme->button_hover);
+        Clay__ConfigureOpenElement(d);
+    }
+    handle_element_click(node, &k, hovered);
+    if (!dispatch_element_events(node, hovered, false, scope, error, error_size)) {
         Clay__CloseElement();
-        return true;
+        return false;
     }
+    if (k.video) toggle_video_on_click(node, hovered);
 
-    if (is_input) {
-        const char *binding = markup_get_attribute(node, "bind");
-        const char *value = binding ? trama_scope_get(scope, binding) : NULL;
-        if (!binding || !value) {
-            snprintf(error, error_size, "<input> needs a bind to a declared variable (line %u)", node->line);
-            return false;
-        }
-        if (!get_color(node, "background", theme->input_background, &background) ||
-            !get_color(node, "color", theme->input_text, &text_color) ||
-            !parse_number(node, "height", 40.0f, &height) ||
-            !parse_number(node, "padding", 8.0f, &padding) ||
-            !parse_number(node, "radius", 8.0f, &radius)) {
-            snprintf(error, error_size, "invalid <input> style (line %u)", node->line);
-            return false;
-        }
-        input_text_width = measure_text_prefix(
-            value,
-            strlen(value),
-            (uint16_t)theme->input_text_size
-        );
-        size_t cursor_offset = input_selection_caret < strlen(value)
-            ? input_selection_caret
-            : strlen(value);
-        input_caret_width = measure_text_prefix(
-            value,
-            cursor_offset,
-            (uint16_t)theme->input_text_size
-        );
-        bool is_placeholder = value[0] == '\0' &&
-            markup_get_attribute(node, "placeholder") != NULL;
-        if (focused_input_scope == scope &&
-            strcmp(focused_input, markup_get_attribute(node, "bind")) == 0) {
-            focused_input_placeholder = is_placeholder;
-        }
-        if (is_placeholder) {
-            input_text_width = 0.0f;
-            input_caret_width = 0.0f;
-        }
-        goto emit_container;
-    }
+    bool ok = true;
+    if (k.input) ok = emit_input_content(node, scope, st.text_color, hovered, error, error_size);
+    else if (k.button) ok = emit_button_content(node, st.text_color, error, error_size);
+    else if (k.outlet) ok = emit_outlet_content(node, error, error_size);
 
-    if (is_spacer) {
-        goto emit_container;
-    }
-    if (is_image) {
-        const TramaImageResource *image = node->render_data;
-        if (!image) {
-            snprintf(error, error_size, "<%s> resource not loaded (line %u)", node->name, node->line);
-            return false;
-        }
-        float original_width = (float)image->width;
-        float original_height = (float)image->height;
-        const char *width_attribute = style_attribute(node, "width");
-        const char *height_attribute = style_attribute(node, "height");
-        if (width_attribute && !parse_number(node, "width", original_width, &width)) {
-            snprintf(error, error_size, "invalid <%s> width (line %u)", node->name, node->line);
-            return false;
-        }
-        if (height_attribute && !parse_number(node, "height", original_height, &height)) {
-            snprintf(error, error_size, "invalid <%s> height (line %u)", node->name, node->line);
-            return false;
-        }
-        if (!width_attribute && !height_attribute) {
-            width = original_width;
-            height = original_height;
-        } else if (width_attribute && !height_attribute) {
-            height = width * original_height / original_width;
-        } else if (!width_attribute && height_attribute) {
-            width = height * original_width / original_height;
-        }
-        if (width <= 0.0f || height <= 0.0f || width > 65535.0f || height > 65535.0f) {
-            snprintf(error, error_size, "invalid resulting <%s> size (line %u)", node->name, node->line);
-            return false;
-        }
-        goto emit_container;
-    }
-    if (is_separator) {
-        const char *orientation = style_attribute(node, "orientation");
-        separator_vertical = orientation && strcmp(orientation, "vertical") == 0;
-        if (!get_color(node, "color", theme->separator, &background) ||
-            !parse_number(node, "thickness", 1.0f, &thickness)) {
-            snprintf(error, error_size, "invalid <separator> style (line %u)", node->line);
-            return false;
-        }
-        goto emit_container;
-    }
-
-    if (is_rect) {
-        if (!get_color(node, "color", theme->rect, &background) ||
-            !parse_number(node, "width", 120.0f, &width) ||
-            !parse_number(node, "height", 48.0f, &height) ||
-            !parse_number(node, "radius", 0.0f, &radius)) {
-            snprintf(error, error_size, "invalid <rect> style (line %u)", node->line);
-            return false;
-        }
-    } else {
-        Clay_Color fallback = is_button
-            ? theme->button
-            : (is_outlet ? theme->surface : background);
-        if (!get_color(node, "background", fallback, &background) ||
-            !parse_number(node, "padding", padding, &padding) ||
-            !parse_number(node, "gap", gap, &gap) ||
-            (is_button && !get_color(node, "color", theme->button_text, &text_color)) ||
-            ((is_container || is_button) && !parse_number(node, "radius", radius, &radius))) {
-            snprintf(error, error_size, "invalid container style (line %u)", node->line);
-            return false;
-        }
-        if (is_button && !style_attribute(node, "color") &&
-            text_contrast(theme->text, background) > text_contrast(text_color, background)) {
-            text_color = theme->text;
-        }
-        (void)parse_number(node, "width", 0.0f, &width);
-        (void)parse_number(node, "height", 0.0f, &height);
-    }
-
-emit_container:
-    {
-        Clay_ElementDeclaration declaration = { 0 };
-        if (is_rect) {
-            declaration.layout.sizing.width = CLAY_SIZING_FIXED(width);
-            declaration.layout.sizing.height = CLAY_SIZING_FIXED(height);
-        } else if (is_input) {
-            declaration.layout.sizing.width = sizing_for(node, "width", width);
-            declaration.layout.sizing.height = CLAY_SIZING_FIXED(height);
-        } else if (is_image) {
-            declaration.layout.sizing.width = CLAY_SIZING_FIXED(width);
-            declaration.layout.sizing.height = CLAY_SIZING_FIXED(height);
-            declaration.image.imageData = node->render_data;
-        } else if (is_spacer) {
-            declaration.layout.sizing.width = style_attribute(node, "width")
-                ? sizing_for(node, "width", width)
-                : CLAY_SIZING_FIXED(0);
-            declaration.layout.sizing.height = style_attribute(node, "height")
-                ? sizing_for(node, "height", height)
-                : CLAY_SIZING_FIXED(0);
-        } else if (is_separator) {
-            declaration.layout.sizing.width = style_attribute(node, "width")
-                ? sizing_for(node, "width", width)
-                : (separator_vertical ? CLAY_SIZING_FIXED(thickness) : CLAY_SIZING_GROW(0));
-            declaration.layout.sizing.height = style_attribute(node, "height")
-                ? sizing_for(node, "height", height)
-                : (separator_vertical ? CLAY_SIZING_GROW(0) : CLAY_SIZING_FIXED(thickness));
-        } else {
-            declaration.layout.sizing.width = sizing_for(node, "width", width);
-            declaration.layout.sizing.height = is_button && !style_attribute(node, "height")
-                ? CLAY_SIZING_FIT(0)
-                : sizing_for(node, "height", height);
-        }
-        const char *direction = style_attribute(node, "direction");
-        bool horizontal = direction
-            ? strcmp(direction, "row") == 0
-            : is_row;
-        declaration.layout.layoutDirection = horizontal
-            ? CLAY_LEFT_TO_RIGHT
-            : CLAY_TOP_TO_BOTTOM;
-        if (!is_rect && !is_spacer && !is_separator) {
-            declaration.layout.padding = (Clay_Padding) {
-                .left = (uint16_t)padding,
-                .right = (uint16_t)padding,
-                .top = (uint16_t)padding,
-                .bottom = (uint16_t)padding
-            };
-            declaration.layout.childGap = (uint16_t)gap;
-        }
-        declaration.backgroundColor = background;
-        if (!is_rect && !is_spacer && !is_separator &&
-            !apply_alignment(node, &declaration.layout.childAlignment, error, error_size)) {
-            return false;
-        }
-        if (is_rect || is_container || is_button || is_input) {
-            declaration.cornerRadius = (Clay_CornerRadius) {
-                .topLeft = (uint16_t)radius,
-                .topRight = (uint16_t)radius,
-                .bottomLeft = (uint16_t)radius,
-                .bottomRight = (uint16_t)radius
-            };
-        }
-        if (is_input) {
-            bool focused = focused_input_scope == scope &&
-                strcmp(focused_input, markup_get_attribute(node, "bind")) == 0;
-            declaration.border.color = focused
-                ? theme->input_border_focused
-                : theme->input_border;
-            declaration.border.width = (Clay_BorderWidth) {
-                .left = focused ? 2 : 1,
-                .right = focused ? 2 : 1,
-                .top = focused ? 2 : 1,
-                .bottom = focused ? 2 : 1
-            };
-            declaration.clip = (Clay_ClipElementConfig) {
-                .horizontal = true,
-                .vertical = true,
-                .childOffset = { -input_horizontal_offset, 0.0f }
-            };
-        }
-
-        if (!is_input && style_attribute(node, "border")) {
-            // border="color": borde de 1 px que sigue las esquinas redondeadas.
-            if (!get_color(node, "border", theme->border, &declaration.border.color)) {
-                snprintf(error, error_size, "invalid border color (line %u)", node->line);
-                return false;
-            }
-            declaration.border.width = (Clay_BorderWidth) { 1, 1, 1, 1, 0 };
-        }
-
-        const char *element_id = markup_get_attribute(node, "id");
-        if (element_id) {
-            Clay_String id_string = {
-                .isStaticallyAllocated = false,
-                .length = (int32_t)strlen(element_id),
-                .chars = element_id
-            };
-            Clay_ElementId id = Clay_GetElementId(id_string);
-            Clay__OpenElementWithId(id);
-            if (is_scroll && scroll_container_count < MARKUP_MAX_NODES) {
-                scroll_container_ids[scroll_container_count++] = id;
-            }
-        } else if (is_scroll) {
-            Clay_ElementId scroll_id = Clay_GetElementIdWithIndex(
-                CLAY_STRING("scroll"),
-                (uint32_t)node->line
-            );
-            Clay__OpenElementWithId(scroll_id);
-            if (scroll_container_count < MARKUP_MAX_NODES) {
-                scroll_container_ids[scroll_container_count++] = scroll_id;
-            }
-        } else {
-            Clay__OpenElement();
-        }
-        if (is_input && focused_input_scope == scope && strcmp(
-                focused_input,
-                markup_get_attribute(node, "bind")
-            ) == 0) {
-            focused_input_id = (Clay_ElementId){ .id = Clay_GetOpenElementId() };
-            focused_input_id_found = true;
-            float available_width = focused_input_viewport_width - 2.0f * padding - 4.0f;
-            if (available_width > 0.0f) {
-                if (input_caret_width < input_horizontal_offset) {
-                    input_horizontal_offset = input_caret_width;
-                } else if (input_caret_width > input_horizontal_offset + available_width) {
-                    input_horizontal_offset = input_caret_width - available_width;
-                }
-                float max_offset = fmaxf(0.0f, input_text_width - available_width);
-                input_horizontal_offset = fminf(input_horizontal_offset, max_offset);
-            }
-            declaration.clip.childOffset.x = -input_horizontal_offset;
-        }
-        if (is_scroll) {
-            declaration.clip = (Clay_ClipElementConfig) {
-                .horizontal = false,
-                .vertical = true,
-                .childOffset = Clay_GetScrollOffset()
-            };
-        }
-        Clay__ConfigureOpenElement(declaration);
-
-        bool hovered = Clay_Hovered();
-        if (is_button && hovered) {
-            bool custom_background = style_attribute(node, "background") != NULL;
-            declaration.backgroundColor = custom_background
-                ? adjust_color(background, frame_events->mouse_down ? -0.16f : 0.12f)
-                : (frame_events->mouse_down ? theme->button_pressed : theme->button_hover);
-            Clay__ConfigureOpenElement(declaration);
-        }
-        if (hovered && frame_events->mouse_clicked && frame_events->inspector_enabled) {
-            inspected_node = node;
-        }
-        if (hovered && frame_events->mouse_clicked &&
-            !frame_events->inspector_enabled && !is_input) {
-            clear_input_focus();
-            selected_text_node = NULL;
-            selected_text_scope = NULL;
-            selection_dragging = false;
-        }
-        if (!dispatch_element_events(node, hovered, false, scope, error, error_size)) {
-            Clay__CloseElement();
-            return false;
-        }
-        if (is_video && hovered && frame_events->mouse_clicked &&
-            !frame_events->inspector_enabled) {
-            // Con controls (por defecto) un clic pausa o reanuda el video.
-            const TramaImageResource *video = node->render_data;
-            if (video && trama_video_has_controls(video->video)) {
-                trama_video_toggle(video->video);
-            }
-        }
-
-        if (is_input) {
-            const char *binding = markup_get_attribute(node, "bind");
-            const char *value = trama_scope_get(scope, binding);
-            if (hovered && frame_events->mouse_clicked && !frame_events->inspector_enabled) {
-                snprintf(focused_input, sizeof(focused_input), "%s", binding);
-                focused_input_node = node;
-                focused_input_scope = scope;
-                input_selection_anchor = strlen(value);
-                input_selection_caret = input_selection_anchor;
-                input_horizontal_offset = 0.0f;
-                focused_input_viewport_width = 0.0f;
-                selected_text_node = NULL;
-                selected_text_scope = NULL;
-                selection_dragging = false;
-            }
-            bool focused = focused_input_scope == scope &&
-                strcmp(focused_input, binding) == 0;
-            bool has_value = value[0] != '\0';
-            size_t selection_start = focused && has_value
-                ? (input_selection_anchor < input_selection_caret
-                    ? input_selection_anchor
-                    : input_selection_caret)
-                : 0;
-            size_t selection_end = focused && has_value
-                ? (input_selection_anchor > input_selection_caret
-                    ? input_selection_anchor
-                    : input_selection_caret)
-                : 0;
-            if (value[0] == '\0' && markup_get_attribute(node, "placeholder")) {
-                value = markup_get_attribute(node, "placeholder");
-                text_color = theme->input_placeholder;
-            }
-            if (!emit_plain_text(
-                    value,
-                    node,
-                    text_color,
-                    (uint16_t)theme->input_text_size,
-                    selection_start,
-                    selection_end,
-                    focused,
-                    has_value ? input_selection_caret : 0,
-                    true,
-                    error,
-                    error_size)) {
-                Clay__CloseElement();
-                return false;
-            }
-        } else if (is_button) {
-            for (const MarkupNode *child = node->children; child; child = child->next) {
-                if (!emit_plain_text(
-                        child->text,
-                        NULL,
-                        text_color,
-                        (uint16_t)theme->button_text_size,
-                        0,
-                        0,
-                        false,
-                        0,
-                        false,
-                        error,
-                        error_size)) {
-                    Clay__CloseElement();
-                    return false;
-                }
-            }
-        } else if (is_outlet) {
-            TramaPageView *view = node->render_data;
-            if (!view || !view->active_page) {
-                snprintf(error, error_size, "<outlet> has no active page (line %u)", node->line);
-                Clay__CloseElement();
-                return false;
-            }
-            TramaBytecode responsive_embedded_program;
-            if (!trama_bytecode_compile_at_width(
-                    view->active_page->document.root,
-                    &responsive_embedded_program,
-                    responsive_viewport_width,
-                    error,
-                    error_size
-                ) ||
-                !execute_layout_bytecode(
-                    &responsive_embedded_program,
-                    trama_page_scope(view->active_page),
-                    error,
-                    error_size
-                )) {
-                Clay__CloseElement();
-                return false;
-            }
-            return true;
-        } else if (is_container) {
-            return true;
-        }
-        Clay__CloseElement();
-    }
-    return true;
+    if (!ok || !k.container) Clay__CloseElement();
+    return ok;
 }
 
 static bool open_grid_row(
@@ -1501,7 +1202,7 @@ static bool open_grid_row(
     size_t error_size
 ) {
     float gap = 0.0f;
-    if (!parse_number(grid, "gap", 0.0f, &gap)) {
+    if (!ui_style_number(grid, "gap", 0.0f, &gap)) {
         snprintf(error, error_size, "invalid gap in <grid> (line %u)", grid->line);
         return false;
     }
@@ -1598,6 +1299,7 @@ void trama_ui_begin_frame(int width, int height) {
     scroll_container_count = 0;
     focused_input_id_found = false;
     responsive_viewport_width = width > 0 ? (unsigned)width : 0;
+    ui_style_set_width(responsive_viewport_width);
     Clay_SetLayoutDimensions((Clay_Dimensions){ (float)width, (float)height });
     Clay_BeginLayout();
 }

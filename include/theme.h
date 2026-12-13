@@ -55,4 +55,10 @@ bool trama_theme_load(const char *explicit_path, char *error, size_t error_size)
 const TramaTheme *trama_theme_get(void);
 bool trama_theme_resolve_color(const char *name, Clay_Color *color);
 
+/** Color "#rrggbb" o "#rrggbbaa". */
+bool trama_parse_hex_color(const char *text, Clay_Color *color);
+
+/** Color hexadecimal o nombre del tema ("primary", "danger", "input"...). */
+bool trama_parse_color(const char *text, Clay_Color *color);
+
 #endif
