@@ -75,8 +75,9 @@ una variable:
   <Pie color="accent"/>
   ```
 
-Para listas, `trama.each(lista, componente)` llama a `componente(item, indice)`
-por cada elemento. También se puede armar el arreglo con un bucle:
+Para listas, `lista.map(t => <text>{t}</text>)` (o
+`trama.each(lista, componente)`, que llama a `componente(item, indice)` por
+cada elemento). También se puede armar el arreglo con un bucle:
 
 ```js
 var filas = [];
@@ -106,7 +107,9 @@ function App() {
 ```
 
 Dentro del módulo, sus componentes se usan sin prefijo (`<Tarjeta/>`) y no
-chocan con los del programa. Con `!# include` quedan globales.
+chocan con los del programa. Con `!# include` quedan globales. Si el archivo
+tiene `!# export`, solo se pueden usar los componentes que exporta
+(`<ui.Interno/>` es un error al compilar).
 
 `trama.watch("nombre", f)` vigila una variable global por su nombre: dentro
 de un módulo importado sus variables tienen un nombre oculto, así que vigila
@@ -123,7 +126,10 @@ variables del programa principal o usa `include`.
 - Si `vista` es un objeto de Trama, el documento es fijo (los `bind` siguen
   mostrando el valor actual de su variable).
 
-Eventos: `onclick={funcion}` o `onclick="nombreDeFuncion"`. La función recibe
+Eventos: `onclick={funcion}`, `onclick="nombreDeFuncion"` o una flecha que
+recuerda los valores del componente: `onclick={() => global.borrar(indice)}`,
+`onclick={() => { filtro = valor; }}` (un closure: ver
+[docs/lenguaje.md](../../../../docs/lenguaje.md)). La función recibe
 `{evento: "onclick", id: "..."}`, que puede ignorar.
 
 `bind={variable}` enlaza con una **variable global**: `<text bind={x}/>` la
@@ -149,6 +155,62 @@ SDL_VIDEODRIVER=dummy TRAMA_FRAMES=3 TRAMA_CAPTURE=tablero.png kintsugiCli ejemp
 
 Las rutas relativas (`<image src="...">`, `<outlet src="...">`) se resuelven
 desde la carpeta del script.
+
+### Sin escritorio: `trama.screen`
+
+`trama.screen(vista, opciones)` hace lo mismo que `trama.window`, pero a
+pantalla completa. Si no hay escritorio (ni `DISPLAY` ni `WAYLAND_DISPLAY`),
+dibuja directo en la tarjeta gráfica con **KMS/DRM**, sin X ni Wayland: la
+misma interfaz, con ratón y teclado, desde una consola de texto (Ctrl+Alt+F3),
+en un kiosco o en un instalador.
+
+```js
+function App() { return <ui padding="24"><text size="32">Instalando…</text></ui>; }
+trama.screen(App, {title: "Instalador"});   // Ctrl+Q la cierra
+```
+
+- Opciones: `title`, `theme` (un preset como `"nord"` o un archivo; el tema
+  del usuario, `kintsugiCli theme`, manda sobre él), `frames`, `capture` y `driver` (`"auto"` por
+  defecto; también `"kmsdrm"`, `"wayland"`, `"x11"`...). Con escritorio,
+  `"auto"` abre la pantalla completa en el escritorio; `SDL_VIDEODRIVER`, si
+  está, manda. `width` y `height` no se usan: ocupa toda la pantalla.
+- Devuelve `true` si se mostró y `false` si no se pudo (con el motivo).
+- `Ctrl+Q` la cierra: a pantalla completa no hay botón de cerrar.
+- KMS/DRM necesita:
+  - acceso a `/dev/dri/card*`: el grupo `video`, o una sesión en una consola
+    de texto (elogind/systemd-logind lo da a la sesión activa);
+  - leer el teclado y el ratón de `/dev/input/*`: el grupo `input` (o root).
+    Si no se puede leer ningún teclado, no se abre (no habría forma de
+    cerrarla), salvo con `frames`;
+  - el controlador de la tarjeta cargado y ninguna otra sesión gráfica
+    usando esa pantalla.
+- Antes de que haya controlador gráfico (las primeras fases del arranque,
+  sin `/dev/dri`) KMS/DRM no está disponible.
+
+**El cursor con KMS/DRM.** Sin escritorio no hay nadie que convierta el
+touchpad en un ratón: según el equipo, SDL lo entrega como pantalla táctil
+o como ratón con posición absoluta, y el cursor saltaría a la posición del
+dedo. Por eso Trama lleva su propio puntero (`app.c`) y dibuja el cursor
+(una flecha; el de SDL queda oculto y nunca se mueve con warps):
+
+- En un touchpad, el dedo mueve el cursor desde donde estaba, como en un
+  escritorio; levantarlo y ponerlo en otro sitio no lo mueve. Si llega como
+  ratón absoluto, el primer movimiento tras una pausa de 100 ms (o un salto
+  grande tras una pausa corta) es un contacto nuevo y no se suma.
+- Un toque corto (menos de 250 ms, casi sin moverse) es un clic; los botones
+  físicos del touchpad también funcionan.
+- Dos dedos desplazan el contenido.
+- En una pantalla táctil de verdad, el toque va donde está el dedo. Algunos
+  touchpads tienen un segundo nodo "... Mouse" que el kernel marca como
+  directo: si el nombre dice mouse o touchpad, se trata como touchpad.
+- Un ratón se mueve como siempre.
+
+Variables de entorno: `TRAMA_POINTER_SPEED` (por defecto `1`: el ancho del
+touchpad cruza la pantalla; `1.5` más rápido), `TRAMA_POINTER=relative|absolute`
+(forzar el puntero propio o el de SDL), `TRAMA_TOUCH=absolute|relative`
+(tratar el tacto como pantalla o como touchpad) y `TRAMA_INPUT_DEBUG=1` (escribe cada
+evento de entrada en stderr, para ver qué manda un dispositivo). Prueba:
+`kit/Trama/tests/pointer_test.c` (`TramaPointerTests`).
 
 ## Otras funciones
 

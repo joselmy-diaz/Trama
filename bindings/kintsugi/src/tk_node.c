@@ -107,10 +107,9 @@ KValue tk_element(struct VM* vm, KValue tag, KValue attrs, KValue children,
     }
 
     KValue result = KV_NULL;
-    uint8_t type = kv_type(tag);
     if (dc_is_string(tag)) {
         result = tk_node_new(dc_string_chars(tag), attrs, flat);
-    } else if (type == TYPE_USER_FUNCTION || type == TYPE_FUNCTION) {
+    } else if (vm_is_callable(tag) && !tk_is_node(tag)) {
         // Componente, como en React: el primer argumento es props, un objeto
         // con los atributos y `children` (siempre un arreglo, vacío si no hay
         // hijos). Se copia para no tocar el objeto de quien llama.

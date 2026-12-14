@@ -13,6 +13,7 @@ typedef struct {
     int           width, height; // 0: ventana maximizada
     unsigned long max_frames;    // 0: hasta cerrar la ventana
     const char*   capture_path;  // NULL: sin captura
+    bool          screen;        // pantalla completa; sin escritorio, con KMS/DRM (--screen)
 } TkTramaFileOptions;
 
 /** 0 si todo fue bien; si no, imprime el error en stderr y devuelve 1. */

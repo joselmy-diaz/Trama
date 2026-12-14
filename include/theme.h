@@ -51,14 +51,45 @@ typedef struct {
 } TramaTheme;
 
 void trama_theme_reset(void);
+/**
+ * Carga el tema por capas: el de por defecto, el de la app (nombre de un
+ * preset o archivo; NULL: ninguno) y encima el del usuario: `user_theme`,
+ * si no TRAMA_THEME, si no ~/.config/trama/theme.conf (si existe).
+ */
+bool trama_theme_load_layers(const char *app_theme, const char *user_theme, char *error, size_t error_size);
+/** trama_theme_load_layers(NULL, explicit_path, ...): el tema que pide el usuario. */
 bool trama_theme_load(const char *explicit_path, char *error, size_t error_size);
+/** Si el archivo del usuario cambió, vuelve a cargar las capas. true si cambió el tema. */
+bool trama_theme_reload_if_changed(void);
+/** Ruta de ~/.config/trama/theme.conf (con XDG_CONFIG_HOME). */
+bool trama_theme_user_path(char *out, size_t size);
+size_t trama_theme_preset_count(void);
+const char *trama_theme_preset_name(size_t index);
+/** ¿La línea `key = value` vale en un theme.conf? (preset, colores, tamaños, font) */
+bool trama_theme_check_setting(const char *key, const char *value);
 const TramaTheme *trama_theme_get(void);
 bool trama_theme_resolve_color(const char *name, Clay_Color *color);
+
+/**
+ * Legibilidad: un texto con menos contraste que TRAMA_MIN_CONTRAST con su
+ * fondo se aclara u oscurece (conservando el tono) hasta
+ * TRAMA_READABLE_CONTRAST. Lo usan la ventana y TramaWeb para todo texto.
+ */
+#define TRAMA_MIN_CONTRAST 3.0f
+#define TRAMA_READABLE_CONTRAST 4.5f
+/** Contraste WCAG entre dos colores (1 a 21). */
+float trama_color_contrast(Clay_Color a, Clay_Color b);
+/** Aclara (amount > 0) u oscurece (amount < 0) un color. */
+Clay_Color trama_color_adjust(Clay_Color color, float amount);
+/** `top` (con su transparencia) pintado sobre `bottom`: un color opaco. */
+Clay_Color trama_color_over(Clay_Color top, Clay_Color bottom);
+/** `text`, o uno parecido que se lea sobre `background`. */
+Clay_Color trama_color_readable(Clay_Color text, Clay_Color background);
 
 /** Color "#rrggbb" o "#rrggbbaa". */
 bool trama_parse_hex_color(const char *text, Clay_Color *color);
 
-/** Color hexadecimal o nombre del tema ("primary", "danger", "input"...). */
+/** Color hexadecimal o del tema ("primary", "white"...), con opacidad opcional ("primary/50"). */
 bool trama_parse_color(const char *text, Clay_Color *color);
 
 #endif

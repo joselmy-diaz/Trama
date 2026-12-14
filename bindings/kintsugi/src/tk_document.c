@@ -2,6 +2,7 @@
 
 #include "markup_builder.h"
 #include "tk_node.h"
+#include "VMInstruction.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -48,8 +49,7 @@ static bool collect_attribute(const char* key, KValue value, void* ud) {
         return false;
     }
     char* out = list->values[list->count];
-    uint8_t type = kv_type(value);
-    if (type == TYPE_USER_FUNCTION || type == TYPE_FUNCTION) {
+    if (vm_is_callable(value)) {   // también closures: onclick={() => ...}
         if (!is_event_attribute(key)) {
             list->failed = set_error(b, "only events (on...) accept a function", key);
             return false;
@@ -207,7 +207,13 @@ static void out_add(Out* o, const char* s) {
 static void write_node(Out* o, const MarkupNode* node, int depth) {
     for (int i = 0; i < depth; i++) out_add(o, "  ");
     if (node->type == MARKUP_NODE_TEXT) {
-        out_add(o, node->text);
+        // Como en un .trama: '<' y '&' van como entidades para poder leerlo otra vez.
+        char one[2] = { 0, 0 };
+        for (const char* c = node->text; *c; c++) {
+            if (*c == '<') out_add(o, "&lt;");
+            else if (*c == '&') out_add(o, "&amp;");
+            else { one[0] = *c; out_add(o, one); }
+        }
         out_add(o, "\n");
         return;
     }

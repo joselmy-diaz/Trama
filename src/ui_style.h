@@ -11,7 +11,6 @@
 
 /** Ancho de la ventana con el que se eligen los atributos responsivos (md:width...). */
 void ui_style_set_width(unsigned width);
-unsigned ui_style_width(void);
 
 /** Valor del atributo para el ancho actual (NULL si no está). */
 const char *ui_style_attribute(const MarkupNode *node, const char *name);
@@ -26,10 +25,5 @@ Clay_SizingAxis ui_style_sizing(const MarkupNode *node, const char *name, float 
 /** align y valign: dónde quedan los hijos dentro del contenedor. */
 bool ui_style_alignment(const MarkupNode *node, Clay_ChildAlignment *alignment,
                         char *error, size_t error_size);
-
-/** Aclara (amount > 0) u oscurece (amount < 0) un color. */
-Clay_Color ui_color_adjust(Clay_Color color, float amount);
-/** Contraste WCAG entre el texto y el fondo (1 a 21). */
-float ui_color_contrast(Clay_Color text, Clay_Color background);
 
 #endif

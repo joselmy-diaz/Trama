@@ -93,6 +93,36 @@ MarkupNode *markup_make_text(MarkupDocument *document, MarkupToken text) {
     return node;
 }
 
+MarkupNode *markup_make_source_text(MarkupDocument *document, MarkupToken text) {
+    MarkupNode *node = markup_make_text(document, text);
+    if (!node) {
+        return NULL;
+    }
+    static const struct { const char *entity; char c; } entities[] = {
+        { "&lt;", '<' }, { "&gt;", '>' }, { "&amp;", '&' }, { "&quot;", '"' },
+    };
+    char *out = node->text;
+    for (const char *in = node->text; *in;) {
+        bool replaced = false;
+        if (*in == '&') {
+            for (size_t i = 0; i < sizeof entities / sizeof entities[0]; i++) {
+                size_t n = strlen(entities[i].entity);
+                if (strncmp(in, entities[i].entity, n) == 0) {
+                    *out++ = entities[i].c;
+                    in += n;
+                    replaced = true;
+                    break;
+                }
+            }
+        }
+        if (!replaced) {
+            *out++ = *in++;
+        }
+    }
+    *out = '\0';
+    return node;
+}
+
 MarkupNode *markup_make_element(
     MarkupDocument *document,
     MarkupToken name,
@@ -153,6 +183,9 @@ MarkupNode *markup_make_element(
             }
         }
         node->attribute_count++;
+    }
+    if (strcmp(node->name, "context") != 0 && !markup_expand_utilities(document, node)) {
+        return NULL;
     }
     return node;
 }
@@ -322,7 +355,9 @@ int markup_lexer_next(MarkupLexer *lexer, MarkupToken *token, MarkupDocument *do
     size_t start = lexer->position - 1;
     while (lexer->position < lexer->length) {
         char next = lexer->source[lexer->position];
-        if (isspace((unsigned char)next) || next == '/' || next == '=' || next == '>') {
+        bool closes = next == '/' && (lexer->position + 1 >= lexer->length ||
+                                      lexer->source[lexer->position + 1] == '>');
+        if (isspace((unsigned char)next) || closes || next == '=' || next == '>') {
             break;
         }
         lexer->position++;
@@ -356,7 +391,7 @@ bool markup_parse(MarkupDocument *document, const char *source, size_t length) {
     return !document->failed;
 }
 
-static bool markup_attribute_allowed(const char *tag, const char *attribute) {
+bool markup_attribute_allowed(const char *tag, const char *attribute) {
     static const char *const base_attributes[] = {
         "id", "onclick", "onhover", "onwheel", "onmousedown", "onmouseup",
         "onkeydown", "onkeyup", "onresize"
@@ -376,7 +411,7 @@ static bool markup_attribute_allowed(const char *tag, const char *attribute) {
         "color", "size", "underline", "selectable", "bind"
     };
     static const char *const button_attributes[] = {
-        "background", "color", "width", "height", "radius", "padding", "gap",
+        "background", "color", "size", "width", "height", "radius", "padding", "gap",
         "border", "align", "valign"
     };
     static const char *const input_attributes[] = {

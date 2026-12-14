@@ -265,24 +265,37 @@ static bool dispatch_element_events(
         dispatch_markup_event(node, "onresize", scope, error, error_size);
 }
 
+// Inicio y fin de la selección del campo con foco (en bytes).
+static size_t selection_low(void) {
+    return input_selection_anchor < input_selection_caret ? input_selection_anchor : input_selection_caret;
+}
+
+static size_t selection_high(void) {
+    return input_selection_anchor > input_selection_caret ? input_selection_anchor : input_selection_caret;
+}
+
+// Texto de la variable del campo con foco, o NULL (con el error) si no existe.
+static const char *focused_value(TramaScope *scope, char *error, size_t error_size) {
+    const char *value = trama_scope_get(scope, focused_input);
+    if (!value) {
+        snprintf(error, error_size, "input variable not declared: '%s'", focused_input);
+    }
+    return value;
+}
+
 static bool replace_input_selection(
     TramaScope *scope,
     const char *text,
     char *error,
     size_t error_size
 ) {
-    const char *current = trama_scope_get(scope, focused_input);
+    const char *current = focused_value(scope, error, error_size);
     if (!current) {
-        snprintf(error, error_size, "input variable not declared: '%s'", focused_input);
         return false;
     }
     size_t current_length = strlen(current);
-    size_t start = input_selection_anchor < input_selection_caret
-        ? input_selection_anchor
-        : input_selection_caret;
-    size_t end = input_selection_anchor > input_selection_caret
-        ? input_selection_anchor
-        : input_selection_caret;
+    size_t start = selection_low();
+    size_t end = selection_high();
     size_t text_length = strlen(text);
     if (start > current_length || end > current_length ||
         start + text_length + current_length - end >= TRAMA_CONTEXT_VALUE_LENGTH) {
@@ -307,18 +320,13 @@ static bool delete_input_selection(
     char *error,
     size_t error_size
 ) {
-    const char *current = trama_scope_get(scope, focused_input);
+    const char *current = focused_value(scope, error, error_size);
     if (!current) {
-        snprintf(error, error_size, "input variable not declared: '%s'", focused_input);
         return false;
     }
     size_t length = strlen(current);
-    size_t start = input_selection_anchor < input_selection_caret
-        ? input_selection_anchor
-        : input_selection_caret;
-    size_t end = input_selection_anchor > input_selection_caret
-        ? input_selection_anchor
-        : input_selection_caret;
+    size_t start = selection_low();
+    size_t end = selection_high();
     if (start == end) {
         if (backwards && start > 0) {
             start = utf8_previous_offset(current, start);
@@ -335,12 +343,8 @@ static bool delete_input_selection(
 
 static void move_input_cursor(const TramaEventState *events, const char *current) {
     size_t length = strlen(current);
-    size_t start = input_selection_anchor < input_selection_caret
-        ? input_selection_anchor
-        : input_selection_caret;
-    size_t end = input_selection_anchor > input_selection_caret
-        ? input_selection_anchor
-        : input_selection_caret;
+    size_t start = selection_low();
+    size_t end = selection_high();
     size_t cursor = input_selection_caret;
     if (!events->shift_down && start != end) {
         if (events->move_left) cursor = start;
@@ -380,9 +384,8 @@ static bool process_input_events(
     if (focused_input[0] == '\0') {
         return true;
     }
-    const char *stored = trama_scope_get(scope, focused_input);
+    const char *stored = focused_value(scope, error, error_size);
     if (!stored) {
-        snprintf(error, error_size, "input variable not declared: '%s'", focused_input);
         return false;
     }
     size_t stored_length = strlen(stored);
@@ -766,6 +769,27 @@ static bool open_element_with_attribute_id(const MarkupNode *node) {
 }
 
 // <text>: un elemento que se ajusta a su texto (o al valor de bind).
+// Fondo efectivo (ya mezclado con los de debajo) de cada contenedor abierto:
+// el texto se compara con él para que siempre se lea (trama_color_readable).
+#define BACKDROP_MAX 128
+static Clay_Color backdrop_stack[BACKDROP_MAX];
+static size_t backdrop_depth;
+
+static Clay_Color backdrop(void) {
+    if (!backdrop_depth) return trama_theme_get()->canvas;
+    return backdrop_stack[(backdrop_depth < BACKDROP_MAX ? backdrop_depth : BACKDROP_MAX) - 1];
+}
+
+static void backdrop_push(Clay_Color background) {
+    Clay_Color effective = trama_color_over(background, backdrop());
+    if (backdrop_depth < BACKDROP_MAX) backdrop_stack[backdrop_depth] = effective;
+    backdrop_depth++;
+}
+
+static void backdrop_pop(void) {
+    if (backdrop_depth) backdrop_depth--;
+}
+
 static bool emit_text_element(const MarkupNode *node, TramaScope *scope, char *error, size_t error_size) {
     const TramaTheme *theme = trama_theme_get();
     float font_size = theme->default_text_size;
@@ -776,6 +800,7 @@ static bool emit_text_element(const MarkupNode *node, TramaScope *scope, char *e
         snprintf(error, error_size, "invalid text style (line %u)", node->line);
         return false;
     }
+    text_color = trama_color_readable(text_color, backdrop());
     const char *binding = markup_get_attribute(node, "bind");
     const char *bound_value = binding ? trama_scope_get(scope, binding) : NULL;
     if (binding && !bound_value) {
@@ -925,7 +950,7 @@ static bool read_box_style(const MarkupNode *node, const ElementKind *k, Element
     }
     // Un botón sin color propio usa el color de texto que más contraste.
     if (k->button && !ui_style_attribute(node, "color") &&
-        ui_color_contrast(theme->text, st->background) > ui_color_contrast(st->text_color, st->background)) {
+        trama_color_contrast(theme->text, st->background) > trama_color_contrast(st->text_color, st->background)) {
         st->text_color = theme->text;
     }
     (void)ui_style_number(node, "width", 0.0f, &st->width);
@@ -1081,21 +1106,28 @@ static bool emit_input_content(const MarkupNode *node, TramaScope *scope, Clay_C
     }
     bool focused = input_has_focus(node, scope);
     bool has_value = value[0] != '\0';
-    size_t lo = input_selection_anchor < input_selection_caret ? input_selection_anchor : input_selection_caret;
-    size_t hi = input_selection_anchor > input_selection_caret ? input_selection_anchor : input_selection_caret;
+    size_t lo = selection_low();
+    size_t hi = selection_high();
     size_t selection_start = focused && has_value ? lo : 0;
     size_t selection_end = focused && has_value ? hi : 0;
     if (!has_value && markup_get_attribute(node, "placeholder")) {
         value = markup_get_attribute(node, "placeholder");
         text_color = theme->input_placeholder;
     }
+    text_color = trama_color_readable(text_color, backdrop());
     return emit_plain_text(value, node, text_color, (uint16_t)theme->input_text_size,
                            selection_start, selection_end, focused,
                            has_value ? input_selection_caret : 0, true, error, error_size);
 }
 
 static bool emit_button_content(const MarkupNode *node, Clay_Color text_color, char *error, size_t error_size) {
-    uint16_t size = (uint16_t)trama_theme_get()->button_text_size;
+    float size_value;
+    if (!ui_style_number(node, "size", trama_theme_get()->button_text_size, &size_value) || size_value < 1.0f) {
+        snprintf(error, error_size, "invalid <button> size (line %u)", node->line);
+        return false;
+    }
+    uint16_t size = (uint16_t)size_value;
+    text_color = trama_color_readable(text_color, backdrop());
     for (const MarkupNode *child = node->children; child; child = child->next) {
         if (!emit_plain_text(child->text, NULL, text_color, size, 0, 0, false, 0, false, error, error_size)) {
             return false;
@@ -1176,7 +1208,7 @@ static bool emit_layout_element(
         const TramaTheme *theme = trama_theme_get();
         bool custom_background = ui_style_attribute(node, "background") != NULL;
         d.backgroundColor = custom_background
-            ? ui_color_adjust(st.background, frame_events->mouse_down ? -0.16f : 0.12f)
+            ? trama_color_adjust(st.background, frame_events->mouse_down ? -0.16f : 0.12f)
             : (frame_events->mouse_down ? theme->button_pressed : theme->button_hover);
         Clay__ConfigureOpenElement(d);
     }
@@ -1187,12 +1219,18 @@ static bool emit_layout_element(
     }
     if (k.video) toggle_video_on_click(node, hovered);
 
+    // El contenido se dibuja sobre el fondo del elemento (un contenedor lo
+    // deja puesto hasta su CLOSE_ELEMENT).
+    backdrop_push(d.backgroundColor);
     bool ok = true;
     if (k.input) ok = emit_input_content(node, scope, st.text_color, hovered, error, error_size);
     else if (k.button) ok = emit_button_content(node, st.text_color, error, error_size);
     else if (k.outlet) ok = emit_outlet_content(node, error, error_size);
 
-    if (!ok || !k.container) Clay__CloseElement();
+    if (!ok || !k.container) {
+        backdrop_pop();
+        Clay__CloseElement();
+    }
     return ok;
 }
 
@@ -1254,6 +1292,7 @@ static bool execute_layout_bytecode(
                 return false;
             }
             Clay__CloseElement();
+            backdrop_pop();
             open_elements--;
             continue;
         }
@@ -1270,6 +1309,7 @@ static bool execute_layout_bytecode(
                 }
                 return false;
             }
+            backdrop_push((Clay_Color){ 0, 0, 0, 0 });   // la fila no tiene fondo propio
             open_elements++;
         } else if (opcode == TRAMA_BYTECODE_OPEN_ELEMENT) {
             if (!emit_layout_element(node, scope, true, error, error_size)) {
@@ -1365,6 +1405,7 @@ bool trama_ui_build(
         responsive_program_root = root;
         responsive_program_breakpoint = breakpoint;
     }
+    backdrop_depth = 0;
     return execute_layout_bytecode(&responsive_program, scope, error, error_size);
 }
 
@@ -1382,12 +1423,8 @@ bool trama_ui_copy_selection(const TramaScope *scope, char *text, size_t text_si
             return false;
         }
         size_t length = strlen(value);
-        size_t start = input_selection_anchor < input_selection_caret
-            ? input_selection_anchor
-            : input_selection_caret;
-        size_t end = input_selection_anchor > input_selection_caret
-            ? input_selection_anchor
-            : input_selection_caret;
+        size_t start = selection_low();
+        size_t end = selection_high();
         if (start == end) {
             start = 0;
             end = length;

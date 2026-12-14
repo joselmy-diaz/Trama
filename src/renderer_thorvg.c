@@ -706,6 +706,38 @@ bool trama_renderer_initialize(
     return true;
 }
 
+// Flecha del cursor propio: borde negro y relleno blanco, con la punta en
+// (cursor_x, cursor_y). La flecha (cóncava) son dos triángulos: la cabeza y
+// el rabo.
+static void render_cursor(TramaRenderer *renderer) {
+    int out_w = 0, out_h = 0;
+    if (SDL_GetRendererOutputSize(renderer->sdl, &out_w, &out_h) != 0 || renderer->width <= 0 ||
+        renderer->height <= 0) return;
+    float sx = (float)out_w / (float)renderer->width, sy = (float)out_h / (float)renderer->height;
+    float px = renderer->cursor_x * sx, py = renderer->cursor_y * sy;
+    float u = sx > 1.0f ? sx : 1.0f;   // tamaño en píxeles reales (más grande en HiDPI)
+    // cabeza: punta, abajo, derecha; rabo: un cuadrilátero en dos triángulos
+    static const float shape[] = {
+        0, 0,  0, 17,  12, 12,
+        4, 12,  7, 20,  10, 19,
+        4, 12,  10, 19,  7, 11,
+    };
+    // Borde: la silueta en negro, desplazada un poco en cuatro direcciones;
+    // encima, el relleno blanco.
+    static const float offsets[5][2] = { { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 }, { 0, 0 } };
+    SDL_Vertex v[9];
+    for (int pass = 0; pass < 5; pass++) {
+        SDL_Color color = pass < 4 ? (SDL_Color){ 0, 0, 0, 255 } : (SDL_Color){ 255, 255, 255, 255 };
+        for (int i = 0; i < 9; i++) {
+            v[i].position = (SDL_FPoint){ px + (shape[i * 2] + offsets[pass][0]) * u,
+                                          py + (shape[i * 2 + 1] + offsets[pass][1]) * u };
+            v[i].color = color;
+            v[i].tex_coord = (SDL_FPoint){ 0, 0 };
+        }
+        SDL_RenderGeometry(renderer->sdl, NULL, v, 9, NULL, 0);
+    }
+}
+
 bool trama_renderer_draw(
     TramaRenderer *renderer,
     Clay_RenderCommandArray commands,
@@ -753,6 +785,7 @@ bool trama_renderer_draw(
         SDL_RenderCopy(renderer->sdl, renderer->texture, NULL, NULL) != 0) {
         return false;
     }
+    if (renderer->cursor_visible) render_cursor(renderer);
     SDL_RenderPresent(renderer->sdl);
     return true;
 }

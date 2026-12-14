@@ -15,18 +15,14 @@ void tk_events_set_document(TkEvents* events, const struct TkDocument* document)
     events->document = document;
 }
 
-static bool is_function(KValue value) {
-    return kv_type(value) == TYPE_USER_FUNCTION || kv_type(value) == TYPE_FUNCTION;
-}
-
 // Busca una función por nombre: globales del programa y luego root.
 static KValue function_named(VM* vm, const char* name) {
     KValue fn = vm_global_get(vm, name);
-    if (is_function(fn)) return fn;
+    if (vm_is_callable(fn)) return fn;
     pthread_rwlock_rdlock(&root_lock);
     fn = dc_is_dict(root) ? dc_dict_get(root, name) : KV_NULL;
     pthread_rwlock_unlock(&root_lock);
-    return is_function(fn) ? fn : KV_NULL;
+    return vm_is_callable(fn) ? fn : KV_NULL;
 }
 
 static bool events_dispatch(void* self, const MarkupNode* node, const char* event_name,

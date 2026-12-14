@@ -70,16 +70,7 @@ static bool web_media_load(
     size_t error_size
 ) {
     *resource = NULL;
-    bool is_video = strcmp(node->name, "video") == 0;
-    if (is_video ? !trama_media_is_video_path(path) : !trama_media_is_image_path(path)) {
-        snprintf(
-            error,
-            error_size,
-            is_video
-                ? "video format not supported (use MP4, WebM, MKV, MOV or OGV): %s"
-                : "image format not supported (use PNG, JPEG, WebP or SVG): %s",
-            path
-        );
+    if (!trama_media_supported(node, path, error, error_size)) {
         return false;
     }
     if (access(path, R_OK) != 0) {
@@ -295,6 +286,7 @@ typedef struct {
     char *error;
     size_t error_size;
     bool failed;
+    Clay_Color backdrop;   // fondo efectivo bajo el elemento (para que el texto se lea)
 } Render;
 
 static const char *attr(const Render *render, const MarkupNode *node, const char *name) {
@@ -475,28 +467,6 @@ static bool media_url(Render *render, const TramaPage *page, const char *source,
     return !url->failed;
 }
 
-static float color_channel(float channel) {
-    float normalized = channel / 255.0f;
-    return normalized <= 0.04045f ? normalized / 12.92f : powf((normalized + 0.055f) / 1.055f, 2.4f);
-}
-
-static float contrast(Clay_Color a, Clay_Color b) {
-    float la = 0.2126f * color_channel(a.r) + 0.7152f * color_channel(a.g) + 0.0722f * color_channel(a.b);
-    float lb = 0.2126f * color_channel(b.r) + 0.7152f * color_channel(b.g) + 0.0722f * color_channel(b.b);
-    return (fmaxf(la, lb) + 0.05f) / (fminf(la, lb) + 0.05f);
-}
-
-static Clay_Color adjust(Clay_Color color, float amount) {
-    float target = amount > 0.0f ? 255.0f : 0.0f;
-    float strength = fabsf(amount);
-    return (Clay_Color){
-        color.r + (target - color.r) * strength,
-        color.g + (target - color.g) * strength,
-        color.b + (target - color.b) * strength,
-        color.a
-    };
-}
-
 static void render_element(Render *render, const MarkupNode *node, TramaPage *page, bool parent_horizontal);
 
 static void render_children(Render *render, const MarkupNode *node, TramaPage *page, bool horizontal) {
@@ -532,7 +502,7 @@ static void render_text(Render *render, const MarkupNode *node, TramaPage *page)
     web_buffer_puts(out, "<span class=\"t\"");
     node_attributes(render, node, page, false);
     web_buffer_printf(out, " style=\"font-size:%gpx;", number_attr(render, node, "size", theme->default_text_size));
-    css_color(out, "color", color_attr(render, node, "color", theme->text));
+    css_color(out, "color", trama_color_readable(color_attr(render, node, "color", theme->text), render->backdrop));
     if (flag_attr(render, node, "underline", false)) web_buffer_puts(out, "text-decoration:underline;");
     if (flag_attr(render, node, "selectable", false)) web_buffer_puts(out, "user-select:text;cursor:text;");
     web_buffer_puts(out, "\">");
@@ -548,11 +518,12 @@ static void render_button(Render *render, const MarkupNode *node, TramaPage *pag
     Clay_Color text = theme->button_text;
     if (attr(render, node, "color")) {
         text = color_attr(render, node, "color", theme->button_text);
-    } else if (contrast(theme->text, background) > contrast(text, background)) {
+    } else if (trama_color_contrast(theme->text, background) > trama_color_contrast(text, background)) {
         text = theme->text;
     }
-    Clay_Color hover = custom_background ? adjust(background, 0.12f) : theme->button_hover;
-    Clay_Color pressed = custom_background ? adjust(background, -0.16f) : theme->button_pressed;
+    text = trama_color_readable(text, trama_color_over(background, render->backdrop));
+    Clay_Color hover = custom_background ? trama_color_adjust(background, 0.12f) : theme->button_hover;
+    Clay_Color pressed = custom_background ? trama_color_adjust(background, -0.16f) : theme->button_pressed;
 
     web_buffer_puts(out, "<button type=\"button\" class=\"b\"");
     node_attributes(render, node, page, false);
@@ -569,7 +540,7 @@ static void render_button(Render *render, const MarkupNode *node, TramaPage *pag
     css_color(out, "--bg-hover", hover);
     css_color(out, "--bg-active", pressed);
     css_color(out, "color", text);
-    web_buffer_printf(out, "font-size:%gpx;\">", theme->button_text_size);
+    web_buffer_printf(out, "font-size:%gpx;\">", number_attr(render, node, "size", theme->button_text_size));
     for (const MarkupNode *child = node->children; child; child = child->next) {
         if (child->type == MARKUP_NODE_TEXT) {
             web_buffer_escape_html(out, child->text);
@@ -606,11 +577,13 @@ static void render_input(Render *render, const MarkupNode *node, TramaPage *page
     web_buffer_printf(out, "padding:0 %gpx;border-radius:%gpx;font-size:%gpx;",
                       number_attr(render, node, "padding", 8.0f),
                       number_attr(render, node, "radius", 8.0f), theme->input_text_size);
+    Clay_Color field = trama_color_over(color_attr(render, node, "background", theme->input_background),
+                                        render->backdrop);
     css_color(out, "background", color_attr(render, node, "background", theme->input_background));
-    css_color(out, "color", color_attr(render, node, "color", theme->input_text));
+    css_color(out, "color", trama_color_readable(color_attr(render, node, "color", theme->input_text), field));
     css_color(out, "--border", theme->input_border);
     css_color(out, "--border-focus", theme->input_border_focused);
-    css_color(out, "--placeholder", theme->input_placeholder);
+    css_color(out, "--placeholder", trama_color_readable(theme->input_placeholder, field));
     web_buffer_puts(out, "\">");
 }
 
@@ -704,9 +677,12 @@ static void render_container(Render *render, const MarkupNode *node, TramaPage *
         css_alignment(render, out, node, horizontal);
     }
     float gap = number_attr(render, node, "gap", 0.0f);
+    Clay_Color background = color_attr(render, node, "background",
+                                       is_outlet ? theme->surface : (Clay_Color){ 0, 0, 0, 0 });
     css_box(render, out, node, number_attr(render, node, "padding", 0.0f), gap,
-            number_attr(render, node, "radius", 0.0f),
-            color_attr(render, node, "background", is_outlet ? theme->surface : (Clay_Color){ 0, 0, 0, 0 }));
+            number_attr(render, node, "radius", 0.0f), background);
+    Clay_Color outer_backdrop = render->backdrop;
+    render->backdrop = trama_color_over(background, outer_backdrop);
     web_buffer_puts(out, "\">");
 
     if (is_outlet) {
@@ -749,6 +725,7 @@ static void render_container(Render *render, const MarkupNode *node, TramaPage *
     } else {
         render_children(render, node, page, horizontal);
     }
+    render->backdrop = outer_backdrop;
     web_buffer_puts(out, "</div>");
 }
 
@@ -794,7 +771,8 @@ static TramaWebStatus render_session(
         .out = html,
         .width = session->width,
         .error = error,
-        .error_size = error_size
+        .error_size = error_size,
+        .backdrop = trama_theme_get()->canvas
     };
     if (error_size) error[0] = '\0';
     render_element(&render, session->page.document.root, &session->page, false);

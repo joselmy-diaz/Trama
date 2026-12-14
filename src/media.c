@@ -149,6 +149,22 @@ static bool load_image(
     return true;
 }
 
+bool trama_media_supported(const MarkupNode *node, const char *path, char *error, size_t error_size) {
+    bool is_video = strcmp(node->name, "video") == 0;
+    if (is_video ? trama_media_is_video_path(path) : trama_media_is_image_path(path)) {
+        return true;
+    }
+    snprintf(
+        error,
+        error_size,
+        is_video
+            ? "video format not supported (use MP4, WebM, MKV, MOV or OGV): %s"
+            : "image format not supported (use PNG, JPEG, WebP or SVG): %s",
+        path
+    );
+    return false;
+}
+
 static bool default_load(
     const MarkupNode *node,
     const char *path,
@@ -157,16 +173,7 @@ static bool default_load(
     size_t error_size
 ) {
     *out = NULL;
-    bool is_video = strcmp(node->name, "video") == 0;
-    if (is_video ? !trama_media_is_video_path(path) : !trama_media_is_image_path(path)) {
-        snprintf(
-            error,
-            error_size,
-            is_video
-                ? "video format not supported (use MP4, WebM, MKV, MOV or OGV): %s"
-                : "image format not supported (use PNG, JPEG, WebP or SVG): %s",
-            path
-        );
+    if (!trama_media_supported(node, path, error, error_size)) {
         return false;
     }
     if (!trama_graphics_acquire()) {
@@ -181,7 +188,7 @@ static bool default_load(
     }
     resource->fit = fit_from_node(node);
     bool loaded;
-    if (is_video) {
+    if (strcmp(node->name, "video") == 0) {
         TramaVideoOptions options = {
             .autoplay = flag_attribute(node, "autoplay", true),
             .loop = flag_attribute(node, "loop", false),

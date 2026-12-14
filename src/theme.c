@@ -3,11 +3,14 @@
 
 #include "theme.h"
 
+#include <stdarg.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <ctype.h>
+#include <math.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #define COLOR_FIELD(name, field) { name, offsetof(TramaTheme, field) },
@@ -87,21 +90,35 @@ static const ThemePreset presets[] = {
       COLOR(32,40,51), COLOR(46,139,255), COLOR(52,65,85), COLOR(139,92,246),
       COLOR(34,197,94), COLOR(245,158,11), COLOR(239,68,68), COLOR(52,65,85) },
     { "dracula", COLOR(40,42,54), COLOR(248,248,242), COLOR(189,147,249),
-      COLOR(68,71,90), COLOR(189,147,249), COLOR(68,71,90), COLOR(255,121,198),
+      COLOR(68,71,90), COLOR(189,147,249), COLOR(90,95,125), COLOR(255,121,198),
       COLOR(80,250,123), COLOR(241,250,140), COLOR(255,85,85), COLOR(98,114,164) },
     { "nord", COLOR(46,52,64), COLOR(236,239,244), COLOR(216,222,233),
-      COLOR(59,66,82), COLOR(136,192,208), COLOR(67,76,94), COLOR(129,161,193),
+      COLOR(59,66,82), COLOR(136,192,208), COLOR(76,86,106), COLOR(129,161,193),
       COLOR(163,190,140), COLOR(235,203,139), COLOR(191,97,106), COLOR(76,86,106) },
     { "tokyo-night", COLOR(26,27,38), COLOR(192,202,245), COLOR(169,177,214),
-      COLOR(36,40,59), COLOR(122,162,247), COLOR(41,46,66), COLOR(187,154,247),
+      COLOR(36,40,59), COLOR(122,162,247), COLOR(54,60,90), COLOR(187,154,247),
       COLOR(158,206,106), COLOR(224,175,104), COLOR(247,118,142), COLOR(65,72,104) },
     { "catppuccin-mocha", COLOR(30,30,46), COLOR(205,214,244), COLOR(166,173,200),
       COLOR(49,50,68), COLOR(137,180,250), COLOR(69,71,90), COLOR(203,166,247),
       COLOR(166,227,161), COLOR(249,226,175), COLOR(243,139,168), COLOR(88,91,112) },
-    { "solarized-dark", COLOR(0,43,54), COLOR(131,148,150), COLOR(147,161,161),
-      COLOR(7,54,66), COLOR(38,139,210), COLOR(88,110,117), COLOR(108,113,196),
-      COLOR(133,153,0), COLOR(181,137,0), COLOR(220,50,47), COLOR(88,110,117) }
+    { "solarized-dark", COLOR(0,43,54), COLOR(147,161,161), COLOR(131,148,150),
+      COLOR(7,54,66), COLOR(38,139,210), COLOR(24,80,96), COLOR(108,113,196),
+      COLOR(133,153,0), COLOR(181,137,0), COLOR(220,50,47), COLOR(88,110,117) },
+    // Claros
+    { "light", COLOR(246,247,249), COLOR(24,28,34), COLOR(100,110,124),
+      COLOR(255,255,255), COLOR(37,99,235), COLOR(221,227,236), COLOR(124,58,237),
+      COLOR(22,163,74), COLOR(217,119,6), COLOR(220,38,38), COLOR(214,219,227) },
+    { "catppuccin-latte", COLOR(239,241,245), COLOR(76,79,105), COLOR(92,95,119),
+      COLOR(230,233,239), COLOR(30,102,245), COLOR(204,208,218), COLOR(136,57,239),
+      COLOR(64,160,43), COLOR(223,142,29), COLOR(210,15,57), COLOR(188,192,204) },
+    { "solarized-light", COLOR(253,246,227), COLOR(59,80,88), COLOR(101,123,131),
+      COLOR(238,232,213), COLOR(38,139,210), COLOR(215,205,175), COLOR(108,113,196),
+      COLOR(133,153,0), COLOR(181,137,0), COLOR(220,50,47), COLOR(147,161,161) }
 };
+
+#define PRESET_COUNT (sizeof(presets) / sizeof(presets[0]))
+// Los 11 primeros campos de color son la base; el resto se deriva de ellos.
+#define BASE_COLOR_COUNT 11
 
 #undef COLOR
 #undef COLOR_FIELD
@@ -118,8 +135,10 @@ static const ThemeField *find_field(const ThemeField *fields, size_t count, cons
     return NULL;
 }
 
+static void derive_colors(void);
+
 static bool apply_preset(const char *name) {
-    for (size_t i = 0; i < sizeof(presets) / sizeof(presets[0]); i++) {
+    for (size_t i = 0; i < PRESET_COUNT; i++) {
         const ThemePreset *preset = &presets[i];
         if (strcmp(preset->name, name) != 0) {
             continue;
@@ -135,6 +154,15 @@ static bool apply_preset(const char *name) {
         theme.warning = preset->warning;
         theme.danger = preset->danger;
         theme.border = preset->border;
+        derive_colors();
+        return true;
+    }
+    return false;
+}
+
+// Colores que salen de la base (botones, campos, menú...).
+static void derive_colors(void) {
+    {
         theme.input_background = theme.surface;
         theme.input_text = theme.text;
         theme.input_placeholder = theme.muted;
@@ -156,7 +184,11 @@ static bool apply_preset(const char *name) {
             theme.primary.b * 0.84f,
             theme.primary.a
         };
-        theme.button_text = theme.text;
+        // El texto de los botones: el claro o el oscuro del tema (text o
+        // canvas), el que más se lea sobre primary.
+        theme.button_text = trama_color_contrast(theme.text, theme.primary) >=
+                trama_color_contrast(theme.canvas, theme.primary)
+            ? theme.text : theme.canvas;
         theme.scroll_track = (Clay_Color){ theme.surface.r, theme.surface.g, theme.surface.b, 180 };
         theme.scroll_thumb = theme.muted;
         theme.context_background = theme.surface;
@@ -167,9 +199,7 @@ static bool apply_preset(const char *name) {
         theme.inspector_background = (Clay_Color){ theme.surface.r, theme.surface.g, theme.surface.b, 240 };
         theme.inspector_title = theme.text;
         theme.inspector_line = theme.muted;
-        return true;
     }
-    return false;
 }
 
 void trama_theme_reset(void) {
@@ -206,12 +236,41 @@ bool trama_parse_hex_color(const char *text, Clay_Color *color) {
     return true;
 }
 
+// "primary", "#rrggbb" o cualquiera de los dos con opacidad: "primary/50".
 bool trama_parse_color(const char *text, Clay_Color *color) {
     if (!text) return false;
-    return text[0] == '#' ? trama_parse_hex_color(text, color) : trama_theme_resolve_color(text, color);
+    const char *slash = strchr(text, '/');
+    char base[64];
+    if (slash) {
+        size_t length = (size_t)(slash - text);
+        if (length >= sizeof base) return false;
+        memcpy(base, text, length);
+        base[length] = '\0';
+        text = base;
+    }
+    bool ok = text[0] == '#' ? trama_parse_hex_color(text, color) : trama_theme_resolve_color(text, color);
+    if (!ok || !slash) return ok;
+    char *end = NULL;
+    long percent = strtol(slash + 1, &end, 10);
+    if (end == slash + 1 || *end || percent < 0 || percent > 100) return false;
+    color->a = color->a * (float)percent / 100.0f;
+    return true;
 }
 
-static bool set_key(const char *key, const char *value) {
+// Pone una clave. `pass` 0: base (colores base, tamaños, fuente); 1: los
+// colores derivados (para que ganen a los que salen de la base).
+static bool set_key(const char *key, const char *value, int pass) {
+    const ThemeField *color_field = find_field(
+        color_fields,
+        sizeof(color_fields) / sizeof(color_fields[0]),
+        key
+    );
+    bool derived = color_field && (size_t)(color_field - color_fields) >= BASE_COLOR_COUNT;
+    if (derived != (pass == 1)) {
+        // Se pone en la otra pasada; aquí solo se comprueba.
+        Clay_Color ignored;
+        return color_field ? trama_parse_hex_color(value, &ignored) : true;
+    }
     if (strcmp(key, "font") == 0) {
         if (!value[0] || strlen(value) >= sizeof(theme.font_path)) {
             return false;
@@ -234,15 +293,9 @@ static bool set_key(const char *key, const char *value) {
         return true;
     }
     Clay_Color color;
-    if (!trama_parse_hex_color(value, &color)) {
+    if (!color_field || !trama_parse_hex_color(value, &color)) {
         return false;
     }
-    const ThemeField *color_field = find_field(
-        color_fields,
-        sizeof(color_fields) / sizeof(color_fields[0]),
-        key
-    );
-    if (!color_field) return false;
     *(Clay_Color *)((char *)&theme + color_field->offset) = color;
     return true;
 }
@@ -272,109 +325,240 @@ static bool split_setting(char *line, char **key, char **value) {
     return true;
 }
 
-bool trama_theme_load(const char *explicit_path, char *error, size_t error_size) {
-    trama_theme_reset();
-    const char *path = explicit_path;
-    char default_path[4096];
-    if (!path || !path[0]) {
-        path = getenv("TRAMA_THEME");
+static void set_error(char *error, size_t error_size, const char *format, ...) {
+    if (!error || !error_size) return;
+    va_list args;
+    va_start(args, format);
+    vsnprintf(error, error_size, format, args);
+    va_end(args);
+}
+
+static const ThemePreset *find_preset(const char *name) {
+    for (size_t i = 0; i < PRESET_COUNT; i++) {
+        if (strcmp(presets[i].name, name) == 0) return &presets[i];
     }
-    if (!path || !path[0]) {
-        const char *xdg = getenv("XDG_CONFIG_HOME");
-        const char *home = getenv("HOME");
-        if (xdg && xdg[0]) {
-            snprintf(default_path, sizeof(default_path), "%s/trama/theme.conf", xdg);
-        } else if (home && home[0]) {
-            snprintf(default_path, sizeof(default_path), "%s/.config/trama/theme.conf", home);
-        } else {
-            default_path[0] = '\0';
-        }
-        path = default_path[0] ? default_path : NULL;
+    return NULL;
+}
+
+// Una fuente relativa es relativa al archivo del tema.
+static void resolve_font(const char *theme_path) {
+    if (!theme.font_path[0] || theme.font_path[0] == '/' || strchr(theme.font_path, ':')) return;
+    const char *slash = strrchr(theme_path, '/');
+    char resolved[4096];
+    if (slash && (size_t)(slash - theme_path) + 1 + strlen(theme.font_path) < sizeof resolved) {
+        snprintf(resolved, sizeof resolved, "%.*s/%s", (int)(slash - theme_path), theme_path,
+                 theme.font_path);
+    } else {
+        snprintf(resolved, sizeof resolved, "%s", theme.font_path);
     }
-    if (!path) {
-        return true;
-    }
+    char absolute[4096];
+    snprintf(theme.font_path, sizeof theme.font_path, "%s",
+             realpath(resolved, absolute) ? absolute : resolved);
+}
+
+// Aplica un archivo de tema encima del tema actual: su `preset` (si lo
+// tiene) y luego sus claves. Las que no pone se quedan como estaban.
+static bool apply_file(const char *path, char *error, size_t error_size) {
     FILE *file = fopen(path, "r");
     if (!file) {
-        if (explicit_path || (getenv("TRAMA_THEME") && getenv("TRAMA_THEME")[0])) {
-            if (error && error_size) {
-                snprintf(error, error_size, "Could not open the theme: %s", path);
-            }
-            return false;
-        }
-        return true;
-    }
-    char line[256];
-    char preset_name[64] = "default";
-    while (fgets(line, sizeof(line), file)) {
-        char *key;
-        char *value;
-        if (split_setting(line, &key, &value) && strcmp(key, "preset") == 0) {
-            if (!value[0] || strlen(value) >= sizeof(preset_name)) {
-                fclose(file);
-                if (error && error_size) snprintf(error, error_size, "Invalid preset name");
-                return false;
-            }
-            snprintf(preset_name, sizeof(preset_name), "%s", value);
-        }
-    }
-    if (ferror(file) || !apply_preset(preset_name) || fseek(file, 0, SEEK_SET) != 0) {
-        fclose(file);
-        if (error && error_size) {
-            snprintf(error, error_size, "Could not read the preset '%s'", preset_name);
-        }
+        set_error(error, error_size, "Could not open the theme: %s", path);
         return false;
     }
-
+    char line[256];
     unsigned line_number = 0;
-    while (fgets(line, sizeof(line), file)) {
-        line_number++;
-        char *key;
-        char *value;
-        if (!split_setting(line, &key, &value)) {
-            char *content = trim(line);
-            if (!content[0] || content[0] == '#' || content[0] == ';') continue;
-            fclose(file);
-            if (error && error_size) snprintf(error, error_size, "Invalid theme on line %u", line_number);
-            return false;
-        }
-        if (strcmp(key, "preset") == 0) continue;
-        if (!set_key(key, value)) {
-            fclose(file);
-            if (error && error_size) {
-                snprintf(error, error_size, "Invalid key, size or color on theme line %u", line_number);
+    bool ok = true;
+    // Pasada 0: preset; 1: base, tamaños y fuente; 2: colores derivados.
+    for (int pass = 0; ok && pass < 3; pass++) {
+        if (pass == 2) derive_colors();
+        rewind(file);
+        line_number = 0;
+        while (ok && fgets(line, sizeof line, file)) {
+            line_number++;
+            char *key;
+            char *value;
+            if (!split_setting(line, &key, &value)) {
+                char *content = trim(line);
+                if (content[0] && content[0] != '#' && content[0] != ';') {
+                    set_error(error, error_size, "Invalid theme line %u", line_number);
+                    ok = false;
+                }
+                continue;
             }
-            return false;
+            if (strcmp(key, "preset") == 0) {
+                if (pass == 0 && !apply_preset(value)) {
+                    set_error(error, error_size, "Unknown preset '%s' (line %u)", value, line_number);
+                    ok = false;
+                }
+                continue;
+            }
+            if (pass > 0 && !set_key(key, value, pass - 1)) {
+                set_error(error, error_size, "Invalid key, size or color '%s' on theme line %u", key, line_number);
+                ok = false;
+            }
         }
+    }
+    if (ok && ferror(file)) {
+        set_error(error, error_size, "Could not read the theme: %s", path);
+        ok = false;
     }
     fclose(file);
-    if (theme.font_path[0] && theme.font_path[0] != '/' &&
-        strchr(theme.font_path, ':') == NULL) {
-        char resolved[4096];
-        const char *slash = strrchr(path, '/');
-        if (slash) {
-            size_t directory_length = (size_t)(slash - path);
-            if (directory_length + 1 + strlen(theme.font_path) < sizeof(resolved)) {
-                memcpy(resolved, path, directory_length);
-                resolved[directory_length] = '/';
-                snprintf(resolved + directory_length + 1,
-                    sizeof(resolved) - directory_length - 1,
-                    "%s",
-                    theme.font_path);
-            } else {
-                snprintf(resolved, sizeof(resolved), "%s", theme.font_path);
-            }
-        } else {
-            snprintf(resolved, sizeof(resolved), "%s", theme.font_path);
-        }
-        char absolute[4096];
-        if (realpath(resolved, absolute) != NULL) {
-            snprintf(theme.font_path, sizeof(theme.font_path), "%s", absolute);
-        } else {
-            snprintf(theme.font_path, sizeof(theme.font_path), "%s", resolved);
-        }
-    }
+    if (ok) resolve_font(path);
+    return ok;
+}
+
+// Un tema por nombre ("nord") o un archivo.
+static bool apply_theme(const char *name_or_path, char *error, size_t error_size) {
+    if (!strchr(name_or_path, '/') && find_preset(name_or_path)) return apply_preset(name_or_path);
+    return apply_file(name_or_path, error, error_size);
+}
+
+// Capas: el tema por defecto, el de la app (trama.window(v, {theme: ...}))
+// y encima el del usuario. Se recuerdan para volver a cargarlas cuando el
+// archivo del usuario cambia.
+static char app_layer[4096];
+static char user_layer[4096];
+static bool user_required;
+static struct stat user_stat;
+static bool user_stat_known;
+
+bool trama_theme_user_path(char *out, size_t size) {
+    const char *xdg = getenv("XDG_CONFIG_HOME");
+    const char *home = getenv("HOME");
+    if (xdg && xdg[0]) snprintf(out, size, "%s/trama/theme.conf", xdg);
+    else if (home && home[0]) snprintf(out, size, "%s/.config/trama/theme.conf", home);
+    else return false;
     return true;
+}
+
+static void remember_user_stat(void) {
+    user_stat_known = user_layer[0] && strchr(user_layer, '/') && stat(user_layer, &user_stat) == 0;
+}
+
+static bool apply_layers(char *error, size_t error_size) {
+    trama_theme_reset();
+    if (app_layer[0] && !apply_theme(app_layer, error, error_size)) return false;
+    if (!user_layer[0]) return true;
+    if (!user_required && strchr(user_layer, '/') && access(user_layer, F_OK) != 0) return true;
+    return apply_theme(user_layer, error, error_size);
+}
+
+bool trama_theme_load_layers(const char *app_theme, const char *user_theme, char *error, size_t error_size) {
+    snprintf(app_layer, sizeof app_layer, "%s", app_theme ? app_theme : "");
+    const char *env = getenv("TRAMA_THEME");
+    user_required = true;
+    if (user_theme && user_theme[0]) {
+        snprintf(user_layer, sizeof user_layer, "%s", user_theme);
+    } else if (env && env[0]) {
+        snprintf(user_layer, sizeof user_layer, "%s", env);
+    } else {
+        user_required = false;   // ~/.config/trama/theme.conf puede no existir
+        if (!trama_theme_user_path(user_layer, sizeof user_layer)) user_layer[0] = '\0';
+    }
+    bool ok = apply_layers(error, error_size);
+    remember_user_stat();
+    return ok;
+}
+
+bool trama_theme_load(const char *explicit_path, char *error, size_t error_size) {
+    return trama_theme_load_layers(NULL, explicit_path, error, error_size);
+}
+
+bool trama_theme_reload_if_changed(void) {
+    if (!user_layer[0] || !strchr(user_layer, '/')) return false;
+    struct stat now;
+    bool exists = stat(user_layer, &now) == 0;
+    if (exists == user_stat_known &&
+        (!exists || (now.st_mtim.tv_sec == user_stat.st_mtim.tv_sec &&
+                     now.st_mtim.tv_nsec == user_stat.st_mtim.tv_nsec &&
+                     now.st_size == user_stat.st_size))) {
+        return false;
+    }
+    user_stat = now;
+    user_stat_known = exists;
+    // A medio guardar el archivo puede no valer: se queda el tema de antes.
+    TramaTheme previous = theme;
+    char error[256] = { 0 };
+    if (!apply_layers(error, sizeof error)) {
+        theme = previous;
+        fprintf(stderr, "⚠️  theme not reloaded: %s\n", error);
+        return false;
+    }
+    // La fuente no cambia en caliente (el renderer ya la cargó).
+    memcpy(theme.font_path, previous.font_path, sizeof theme.font_path);
+    return true;
+}
+
+size_t trama_theme_preset_count(void) { return PRESET_COUNT; }
+
+const char *trama_theme_preset_name(size_t index) {
+    return index < PRESET_COUNT ? presets[index].name : NULL;
+}
+
+bool trama_theme_check_setting(const char *key, const char *value) {
+    TramaTheme saved = theme;
+    bool ok;
+    if (strcmp(key, "preset") == 0) ok = find_preset(value) != NULL;
+    else ok = set_key(key, value, 0) && set_key(key, value, 1);
+    theme = saved;
+    return ok;
+}
+
+// ============================================================================
+// Colores: contraste y legibilidad
+// ============================================================================
+
+static float color_channel(float channel) {
+    float normalized = channel / 255.0f;
+    return normalized <= 0.04045f ? normalized / 12.92f : powf((normalized + 0.055f) / 1.055f, 2.4f);
+}
+
+static float color_luminance(Clay_Color color) {
+    return 0.2126f * color_channel(color.r) + 0.7152f * color_channel(color.g) +
+        0.0722f * color_channel(color.b);
+}
+
+float trama_color_contrast(Clay_Color a, Clay_Color b) {
+    float la = color_luminance(a);
+    float lb = color_luminance(b);
+    return (fmaxf(la, lb) + 0.05f) / (fminf(la, lb) + 0.05f);
+}
+
+Clay_Color trama_color_adjust(Clay_Color color, float amount) {
+    float target = amount > 0.0f ? 255.0f : 0.0f;
+    float strength = fabsf(amount);
+    return (Clay_Color){
+        color.r + (target - color.r) * strength,
+        color.g + (target - color.g) * strength,
+        color.b + (target - color.b) * strength,
+        color.a
+    };
+}
+
+Clay_Color trama_color_over(Clay_Color top, Clay_Color bottom) {
+    float a = top.a / 255.0f;
+    return (Clay_Color){
+        top.r * a + bottom.r * (1.0f - a),
+        top.g * a + bottom.g * (1.0f - a),
+        top.b * a + bottom.b * (1.0f - a),
+        255.0f
+    };
+}
+
+Clay_Color trama_color_readable(Clay_Color text, Clay_Color background) {
+    if (background.a < 255.0f) background = trama_color_over(background, trama_theme_get()->canvas);
+    Clay_Color seen = trama_color_over(text, background);
+    if (trama_color_contrast(seen, background) >= TRAMA_MIN_CONTRAST) return text;
+    // Hacia el blanco o el negro, el que más contraste pueda dar; el tono se
+    // conserva todo lo posible (se mezcla poco a poco).
+    bool lighter = trama_color_contrast((Clay_Color){ 255, 255, 255, 255 }, background) >=
+        trama_color_contrast((Clay_Color){ 0, 0, 0, 255 }, background);
+    seen.a = 255.0f;
+    Clay_Color result = seen;
+    for (int step = 1; step <= 20; step++) {
+        result = trama_color_adjust(seen, (lighter ? 0.05f : -0.05f) * (float)step);
+        if (trama_color_contrast(result, background) >= TRAMA_READABLE_CONTRAST) break;
+    }
+    return result;
 }
 
 const TramaTheme *trama_theme_get(void) {
@@ -389,6 +573,9 @@ bool trama_theme_resolve_color(const char *name, Clay_Color *color) {
         return false;
     }
     if (strcmp(name, "input") == 0) name = "input_background";
+    if (strcmp(name, "white") == 0) { *color = (Clay_Color){ 255, 255, 255, 255 }; return true; }
+    if (strcmp(name, "black") == 0) { *color = (Clay_Color){ 0, 0, 0, 255 }; return true; }
+    if (strcmp(name, "transparent") == 0) { *color = (Clay_Color){ 0, 0, 0, 0 }; return true; }
     const ThemeField *field = find_field(
         color_fields,
         sizeof(color_fields) / sizeof(color_fields[0]),

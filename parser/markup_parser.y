@@ -34,7 +34,7 @@ nodes(A) ::= nodes(B) node(C). {
 }
 
 node(A) ::= TEXT(T). {
-    A = markup_make_text(document, T);
+    A = markup_make_source_text(document, T);
 }
 
 node(A) ::= LT NAME(N) attributes(AT) GT nodes(CH) LT SLASH NAME(CN) GT. {
@@ -47,6 +47,13 @@ node(A) ::= LT NAME(N) attributes(AT) SLASH GT. {
 
 attributes(A) ::= . {
     A.count = 0;
+}
+
+// Sin valor (<text selectable>, <row p-4>): vale "true".
+attributes(A) ::= attributes(B) NAME(N). {
+    static const char true_text[] = "true";
+    A = B;
+    markup_attributes_add(document, &A, N, (MarkupToken){ true_text, 4, N.line });
 }
 
 attributes(A) ::= attributes(B) NAME(N) EQUAL STRING(V). {

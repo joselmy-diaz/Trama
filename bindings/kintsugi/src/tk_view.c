@@ -23,14 +23,10 @@ struct TkView {
     uint64_t    rendered_version;
 };
 
-static bool is_function(KValue value) {
-    return kv_type(value) == TYPE_USER_FUNCTION || kv_type(value) == TYPE_FUNCTION;
-}
-
 // Ejecuta la vista y construye su documento.
 static TkDocument* render(TkView* view, char* error, size_t error_size) {
     KValue node;
-    if (is_function(view->view)) {
+    if (vm_is_callable(view->view)) {
         KValue props = tk_props_empty();
         node = vm_call(view->vm, view->view, &props, 1);
         dc_release(props);
@@ -99,7 +95,7 @@ static bool view_update(void* self, TramaDocumentChange* change, char* error, si
     view->previous = NULL;
 
     tk_watch_check(view->vm);
-    if (!is_function(view->view) || vm_state_version(view->vm) == view->rendered_version) return true;
+    if (!vm_is_callable(view->view) || vm_state_version(view->vm) == view->rendered_version) return true;
 
     char detail[512] = { 0 };
     TkDocument* document = render(view, detail, sizeof detail);

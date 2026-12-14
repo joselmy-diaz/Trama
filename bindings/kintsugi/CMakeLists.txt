@@ -5,7 +5,7 @@
 cmake_policy(SET CMP0079 NEW)
 
 # Documentos .trama sin la VM: `kintsugiCli archivo.trama` (solo Trama).
-add_library(trama_documento STATIC src/tk_trama_file.c)
+add_library(trama_documento STATIC src/tk_trama_file.c src/tk_theme_command.c)
 target_include_directories(trama_documento PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(trama_documento PUBLIC trama_app)
 target_link_libraries(kintsugiCli PRIVATE trama_documento)

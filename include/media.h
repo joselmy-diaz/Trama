@@ -37,5 +37,7 @@ void trama_graphics_release(void);
 // ¿La extensión es de una imagen o un video que Trama sabe abrir?
 bool trama_media_is_image_path(const char *path);
 bool trama_media_is_video_path(const char *path);
+/** ¿El archivo de un <image> o <video> tiene un formato que Trama sabe abrir? Si no, el error. */
+bool trama_media_supported(const MarkupNode *node, const char *path, char *error, size_t error_size);
 
 #endif

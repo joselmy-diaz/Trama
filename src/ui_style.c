@@ -12,8 +12,6 @@ static unsigned style_width;
 
 void ui_style_set_width(unsigned width) { style_width = width; }
 
-unsigned ui_style_width(void) { return style_width; }
-
 const char *ui_style_attribute(const MarkupNode *node, const char *name) {
     return markup_get_attribute_at_width(node, name, style_width);
 }
@@ -86,38 +84,6 @@ bool ui_style_alignment(const MarkupNode *node, Clay_ChildAlignment *alignment,
         }
     }
     return true;
-}
-
-Clay_Color ui_color_adjust(Clay_Color color, float amount) {
-    float target = amount > 0.0f ? 255.0f : 0.0f;
-    float strength = fabsf(amount);
-    return (Clay_Color) {
-        color.r + (target - color.r) * strength,
-        color.g + (target - color.g) * strength,
-        color.b + (target - color.b) * strength,
-        color.a
-    };
-}
-
-static float linearize_channel(float channel) {
-    float normalized = channel / 255.0f;
-    return normalized <= 0.04045f
-        ? normalized / 12.92f
-        : powf((normalized + 0.055f) / 1.055f, 2.4f);
-}
-
-static float color_luminance(Clay_Color color) {
-    return 0.2126f * linearize_channel(color.r) +
-        0.7152f * linearize_channel(color.g) +
-        0.0722f * linearize_channel(color.b);
-}
-
-float ui_color_contrast(Clay_Color text, Clay_Color background) {
-    float text_luminance = color_luminance(text);
-    float background_luminance = color_luminance(background);
-    float lighter = fmaxf(text_luminance, background_luminance);
-    float darker = fminf(text_luminance, background_luminance);
-    return (lighter + 0.05f) / (darker + 0.05f);
 }
 
 // ============================================================================

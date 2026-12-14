@@ -62,6 +62,10 @@ typedef struct {
     float scale;              // pixel_width / width
     bool graphics_acquired;
     bool text_measure_failed;
+    // Cursor propio (KMS/DRM): se dibuja con SDL encima del frame, en
+    // coordenadas lógicas; no sale en las capturas.
+    bool cursor_visible;
+    float cursor_x, cursor_y;
     TramaFontMetrics font_metrics[TRAMA_FONT_SIZE_CACHE];
 } TramaRenderer;
 

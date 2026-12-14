@@ -87,6 +87,35 @@ La barra de cada `<scroll>` también es interactiva: arrastra el thumb o haz cli
 
 En contenedores `<scroll>` anidados, si el interior llega a su límite en la dirección de la rueda, el desplazamiento continúa en el contenedor padre.
 
+## Utilidades de estilo (como Tailwind CSS)
+
+Los estilos también se escriben como atributos sin valor, sin `class`:
+
+```html
+<row p-4 gap-2 bg-surface rounded-xl items-center border>
+  <rect size-10 rounded-full bg-primary/>
+  <text text-lg text-muted>Hola</text>
+</row>
+```
+
+Cada utilidad se convierte, al crear el nodo, en el atributo de siempre (`p-4` es `padding="16"`): valen en `.trama`, en los scripts y en TramaWeb. Un atributo escrito con su nombre (`padding="8"`) gana a la utilidad; entre utilidades, gana la última. En un script se aplican o no con un booleano: `<button bg-primary={activa} bg-surface={!activa}>`.
+
+| Utilidad | Atributo |
+|---|---|
+| `p-N`, `gap-N` | `padding`, `gap`: N × 4 px (`p-2.5` = 10, `p-px` = 1, `p-[18]` = 18) |
+| `w-N`, `h-N`, `size-N` | `width`, `height` (o los dos): `full` = fill, `auto`/`fit` = auto, `[300]` |
+| `bg-COLOR` | `background` (en `<rect>` y `<separator>`, `color`) |
+| `text-COLOR`, `text-xs`…`text-9xl`, `text-[20]` | `color` o `size` (xs 12, sm 14, base 16, lg 18, xl 20, 2xl 24…) |
+| `border`, `border-COLOR` | borde de 1 px del color del tema o del dado; en `<separator>`, `border-2` es el grosor |
+| `rounded`, `rounded-{none,sm,md,lg,xl,2xl,3xl,full}`, `rounded-[10]` | `radius` |
+| `flex-row`, `flex-col` | `direction` |
+| `items-{start,center,end}`, `justify-{start,center,end}` | `align`/`valign` según la dirección (items: eje cruzado; justify: el principal) |
+| `center` | `align="center" valign="center"` |
+| `grid-cols-N`, `object-{contain,cover,fill}` | `columns`, `fit` |
+| `underline`, `select-text`, `vertical` | `underline`, `selectable`, `orientation` |
+
+COLOR es un color del tema (`primary`, `surface`, `muted`…), `white`, `black`, `transparent` o `[#ff8800]`, con opacidad opcional: `bg-primary/50`. Los colores del tema se resuelven al dibujar, así que cambian con el tema. Los prefijos `sm: md: lg: xl: 2xl:` funcionan igual que con los atributos (`md:flex-col`, `lg:p-8`). Una utilidad que no existe o que la etiqueta no acepta es un error con su nombre (`this utility does not apply to <text>: 'p-4'`).
+
 ## Video
 
 `<video src="intro.mp4" width="640" height="360"/>` reproduce MP4, WebM, MKV, MOV y OGV (los códecs que tenga FFmpeg: H.264, VP8, VP9, AV1...), con sonido. `width` y `height` son obligatorios y numéricos (admiten variantes como `md:width`). Atributos:
@@ -132,6 +161,8 @@ Los elementos visuales admiten `id` y eventos: `onclick`, `onhover`, `onwheel`, 
 
 Para crear subpáginas dentro de una misma pantalla, declara `<outlet id="ajustes" src="settings/general.trama" width="fill" height="fill"/>` dentro de un contenedor. `src` y las rutas de navegación son relativas al documento que contiene el outlet. Usa `navigate ajustes settings/appearance.trama` en un evento para cambiar el contenido sin reemplazar la página principal; cada subpágina visitada conserva su propio contexto mientras siga abierta. `render` continúa reemplazando la página completa. El ejemplo `ejemplos/trama/pages/settings.trama`, enlazado desde `ejemplos/trama/basic.trama`, muestra un menú adaptable con paneles de ajustes embebidos.
 
+En el texto de un documento `.trama`, `<` empieza una etiqueta: para escribirlo se usa `&lt;` (y `&gt;`, `&amp;`, `&quot;`), como en HTML. `trama.markup` los escribe así para que el resultado se pueda volver a leer. En los scripts no hace falta: `{"<"}`.
+
 Haz clic derecho en la ventana para abrir un menú contextual dentro de la propia ventana: desde ahí puedes activar el inspector y ajustar o restablecer la opacidad. Con el inspector activo, haz clic en un elemento para ver su etiqueta, línea, id y atributos en un panel; ese clic inspecciona el elemento en vez de activar sus acciones.
 
 ## Compilar y ejecutar
@@ -146,7 +177,14 @@ kintsugiCli ejemplos/trama/basic.trama --size 1280x720
 kintsugiCli ejemplos/trama/basic.trama --theme kit/Trama/themes/nord.conf
 kintsugiCli ejemplos/trama/basic.trama --check  # solo valida
 kintsugiCli ejemplos/trama/basic.trama --frames 3 --capture captura.png
+kintsugiCli ejemplos/trama/basic.trama --screen  # pantalla completa; sin escritorio, con KMS/DRM
 ```
+
+`--screen` (y `trama.screen` en los scripts) abre el documento a pantalla
+completa. Si no hay escritorio (ni `DISPLAY` ni `WAYLAND_DISPLAY`), dibuja
+directo en la tarjeta gráfica con KMS/DRM, sin X ni Wayland: desde una
+consola de texto, un kiosco o un instalador. `Ctrl+Q` la cierra. Ver
+[Trama en los scripts](bindings/kintsugi/README.md#sin-escritorio-tramascreen).
 
 `kintsugiCli archivo.trama` abre el documento sin iniciar la VM. Sin `--size`, la ventana se abre maximizada y es redimensionable. `--capture archivo.png` guarda el último frame al cerrar la ventana (el formato sale de la extensión: PNG, BMP o QOI; la captura tiene los píxeles reales de la pantalla, el doble en una pantalla HiDPI con escala 2); junto con `--frames N` sirve para capturar una pantalla sin intervenir. Desde un script `.pt` se usa la opción `captura` de `trama.window` o las variables `TRAMA_FRAMES` y `TRAMA_CAPTURE`.
 
@@ -160,31 +198,34 @@ lemon -dsrc -T/ruta/a/lempar.c parser/markup_parser.y
 
 ## Personalización de colores
 
-Toda la interfaz usa un archivo de tema configurable. Trama busca, en este orden:
+El tema se arma por capas; cada una cambia solo lo que dice:
 
-1. La ruta indicada con `--theme ruta/theme.conf`.
-2. `TRAMA_THEME`.
-3. `$XDG_CONFIG_HOME/trama/theme.conf`, o `$HOME/.config/trama/theme.conf`.
+1. El tema por defecto.
+2. El de la app: `trama.window(App, {theme: "nord"})` (un preset o un archivo `.conf`).
+3. El del usuario, que manda sobre la app: `--theme` (un preset o un archivo), si no `TRAMA_THEME`, si no `$XDG_CONFIG_HOME/trama/theme.conf` (o `~/.config/trama/theme.conf`).
 
-Cada línea usa `clave=#RRGGBB` o `clave=#RRGGBBAA`. Puedes comenzar con el tema incluido:
+El del usuario se cambia con `kintsugiCli theme`, y **las ventanas abiertas lo aplican al momento** (revisan el archivo cada medio segundo; si a medio guardar no vale, se queda el de antes):
 
 ```sh
-mkdir -p ~/.config/trama
-cp theme.conf ~/.config/trama/theme.conf
-kintsugiCli archivo.trama --theme ~/.config/trama/theme.conf
+kintsugiCli theme                       # el tema actual y los presets
+kintsugiCli theme set light             # un preset
+kintsugiCli theme set primary "#ff8800" # un color (o un tamaño: text_size 20)
+kintsugiCli theme unset primary         # vuelve al del preset
+kintsugiCli theme reset                 # borra el tema del usuario: cada app usa el suyo
 ```
 
-El archivo incluido selecciona Dracula. Para cambiar el estilo, modifica `preset`:
+El archivo es de líneas `clave=valor`. `preset` elige la base; el resto de las claves cambian un color (`#RRGGBB` o `#RRGGBBAA`) o un tamaño:
 
 ```conf
 preset=nord
+primary=#ff8800
 ```
 
-Los presets disponibles son `dracula`, `nord`, `tokyo-night`, `catppuccin-mocha` y `solarized-dark`; `default` restaura la paleta original. También se puede reemplazar cualquier categoría en el archivo para crear una variación personalizada. Los atributos `color` y `background` de un documento `.trama` tienen prioridad sobre la paleta del tema.
+Presets oscuros: `default`, `dracula`, `nord`, `tokyo-night`, `catppuccin-mocha` y `solarized-dark`. Claros: `light`, `catppuccin-latte` y `solarized-light`. Hay archivos listos en `themes/` (`kintsugiCli ejemplos/trama/basic.trama --theme kit/Trama/themes/nord.conf`).
 
-Hay archivos listos para usar en `themes/`. Por ejemplo, `kintsugiCli ejemplos/trama/basic.trama --theme kit/Trama/themes/nord.conf` abre el ejemplo con Nord.
+Los colores base son `canvas`, `text`, `muted`, `surface`, `primary`, `secondary`, `accent`, `success`, `warning`, `danger` y `border`. Los de botones, campos, menús e inspector salen de ellos (al cambiar `primary` cambian también `button`, `button_hover`...; el texto de los botones es el claro o el oscuro del tema, el que más contraste). También se pueden cambiar uno a uno: `button_text`, `input_text`, `input_placeholder`, `context_header`, `context_text`, `context_text_hover`, `inspector_title`, `inspector_line`...
 
-Cada preset ajusta por separado los colores del texto principal y secundario, botones, campos, menús e inspector para conservar contraste con los fondos. Personalízalos con `text`, `muted`, `button_text`, `input_text`, `input_placeholder`, `context_header`, `context_text`, `context_text_hover`, `inspector_title` e `inspector_line`.
+**El texto siempre se lee.** Al dibujar, cada texto (también el de botones y campos) se compara con el fondo que tiene realmente detrás: el de su contenedor, mezclado con los de debajo si es transparente. Si el contraste es menor de 3:1 (por ejemplo `text-primary` sobre `bg-primary`, o el texto claro de un tema oscuro sobre `bg-warning`), se aclara u oscurece conservando su tono hasta llegar a 4,5:1. Lo hacen la ventana y TramaWeb (`trama_color_readable` en `theme.c`). Además, los presets cumplen unos mínimos que comprueba `TramaThemeTests`: texto sobre `canvas` y `surface` de 4,5:1, `muted` de 3:1 y `secondary` distinguible de `surface`.
 
 El tema también puede definir la fuente y los tamaños predeterminados:
 
@@ -199,7 +240,7 @@ inspector_title_size=15
 inspector_line_size=12
 ```
 
-`font` acepta una ruta a TTF u OTF. `TRAMA_FONT` sigue teniendo prioridad sobre la ruta definida por el tema. Los tamaños admiten valores entre 1 y 256; `<text size="...">` conserva prioridad sobre `text_size`.
+`font` acepta una ruta a TTF u OTF (relativa al archivo del tema); `TRAMA_FONT` tiene prioridad. La fuente no cambia en una ventana ya abierta. Los tamaños admiten valores entre 1 y 256; `<text size="...">` gana a `text_size`.
 
 ## Categorías semánticas de color
 

@@ -7,6 +7,8 @@
 #include "video.h"
 
 #include <SDL2/SDL.h>
+#include <dirent.h>
+#include <ctype.h>
 #include <math.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -242,7 +244,64 @@ typedef struct {
     bool menu_blocks_ui;          // en este frame el menú o el inspector se quedan el ratón
     int window_width;
     int window_height;
+    bool fullscreen;              // Ctrl+Q cierra (no hay botón de cerrar)
+    // Puntero propio (KMS/DRM): SDL trata el touchpad como una pantalla
+    // táctil y mueve el ratón a la posición absoluta del dedo. Aquí el dedo
+    // mueve el cursor desde donde estaba (como en un escritorio), un toque
+    // corto es un clic y dos dedos desplazan. Una pantalla táctil de verdad
+    // (SDL_TOUCH_DEVICE_DIRECT) sigue siendo absoluta.
+    struct {
+        bool active;
+        float x, y;               // posición del cursor, en píxeles de la ventana
+        float speed;              // TRAMA_POINTER_SPEED (1 = el ancho del touchpad cruza la pantalla)
+        int fingers;              // dedos sobre un touchpad
+        Uint32 touch_start;       // cuándo empezó el toque (para distinguir un clic)
+        float touch_moved;        // cuánto se movió el dedo desde entonces (píxeles)
+        bool two_fingers;         // el toque llegó a tener dos dedos: no es un clic
+        Uint32 last_touch;        // último evento del touchpad: el ratón se ignora un momento
+        Uint32 last_motion;       // último movimiento de ratón (0 = ninguno todavía)
+        int touch_mode;           // TRAMA_TOUCH: 0 = según el dispositivo, 1 = absoluto, 2 = relativo
+        bool holding;             // un clic hecho con el dedo (botón "pulsado" este frame)
+        bool release_next;        // soltarlo en el frame siguiente
+        bool debug;               // TRAMA_INPUT_DEBUG: escribe los eventos de entrada
+    } pointer;
 } TramaApp;
+
+const char *trama_app_screen_driver(void) {
+    const char *forced = getenv("SDL_VIDEODRIVER");
+    if (forced && *forced) return NULL;
+    const char *x11 = getenv("DISPLAY"), *wayland = getenv("WAYLAND_DISPLAY");
+    if ((x11 && *x11) || (wayland && *wayland)) return NULL;
+    return "kmsdrm";
+}
+
+// ¿Se puede leer algún dispositivo de entrada? Con KMS/DRM, SDL lee el
+// teclado y el ratón de /dev/input: sin acceso, nadie podría cerrar la
+// pantalla (ni con Ctrl+Q ni con Ctrl+C, que no llegan a la terminal).
+static bool input_readable(void) {
+    DIR *dir = opendir("/dev/input");
+    if (!dir) return false;
+    bool found = false;
+    struct dirent *entry;
+    while (!found && (entry = readdir(dir))) {
+        if (strncmp(entry->d_name, "event", 5) != 0) continue;
+        char path[300];
+        snprintf(path, sizeof path, "/dev/input/%s", entry->d_name);
+        found = access(path, R_OK) == 0;
+    }
+    closedir(dir);
+    return found;
+}
+
+// Por qué no se pudo abrir la pantalla con KMS/DRM, y qué hacer.
+static void explain_kmsdrm(void) {
+    fprintf(stderr,
+        "   KMS/DRM draws directly on the graphics card, without X or Wayland. It needs:\n"
+        "   - access to /dev/dri/card* (the video group, or a seat: run it from a text console, Ctrl+Alt+F3)\n"
+        "   - access to /dev/input/* for the keyboard and mouse (the input group)\n"
+        "   - the driver of the card loaded, and no other program using the screen\n"
+        "     (a running X or Wayland session on that console holds it)\n");
+}
 
 static void app_close(TramaApp *app) {
     trama_ui_destroy();
@@ -253,26 +312,84 @@ static void app_close(TramaApp *app) {
 }
 
 // Crea la ventana, el renderer y la interfaz. false (con el motivo) si falla.
+// ---------------------------------------------------------------- puntero propio
+
+// Enciende el puntero propio. Trama dibuja el cursor: el de SDL no se mueve
+// con warps (con un touchpad que SDL ve como ratón absoluto, cada warp hacía
+// que el desplazamiento siguiente llevara el cursor a la posición del dedo).
+static void pointer_start(TramaApp *app) {
+    app->pointer.active = true;
+    SDL_ShowCursor(SDL_DISABLE);
+    app->renderer.cursor_visible = true;
+    app->renderer.cursor_x = app->pointer.x;
+    app->renderer.cursor_y = app->pointer.y;
+}
+
 static bool app_open(TramaApp *app, const TramaWindowOptions *options, const char *font_path) {
-    if (SDL_Init(SDL_INIT_VIDEO) != 0) {
-        fprintf(stderr, "Could not start SDL: %s\n", SDL_GetError());
+    const char *driver = options->video_driver;
+    bool kmsdrm = driver && strcmp(driver, "kmsdrm") == 0;
+    if (kmsdrm && !options->max_frames && !input_readable()) {
+        fprintf(stderr, "Not opening the screen with KMS/DRM: no keyboard can be read (/dev/input), so it "
+                        "could not be closed.\n"
+                        "   Add your user to the input group (sudo usermod -aG input $USER, then log in again) "
+                        "or run it as root.\n");
         return false;
     }
-    Uint32 flags = SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
-    if (!options->size_provided) flags |= SDL_WINDOW_MAXIMIZED;
+    if (driver) SDL_SetHint(SDL_HINT_VIDEODRIVER, driver);
+    // Con KMS/DRM, los toques no se convierten en ratón (lo hace el puntero propio).
+    if (kmsdrm) SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
+    if (SDL_Init(SDL_INIT_VIDEO) != 0) {
+        fprintf(stderr, "Could not start SDL%s%s: %s\n", driver ? " with the video driver " : "",
+                driver ? driver : "", SDL_GetError());
+        if (kmsdrm) explain_kmsdrm();
+        return false;
+    }
+    app->fullscreen = options->fullscreen;
+    Uint32 flags = SDL_WINDOW_SHOWN | SDL_WINDOW_ALLOW_HIGHDPI;
+    int width = options->size_provided ? options->width : 1;
+    int height = options->size_provided ? options->height : 1;
+    if (options->fullscreen) {
+        // Toda la pantalla: con KMS/DRM no hay escritorio ni ventanas.
+        SDL_DisplayMode mode;
+        if (SDL_GetDesktopDisplayMode(0, &mode) == 0) {
+            width = mode.w;
+            height = mode.h;
+        }
+        flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
+    } else {
+        flags |= SDL_WINDOW_RESIZABLE;
+        if (!options->size_provided) flags |= SDL_WINDOW_MAXIMIZED;
+    }
     app->window = SDL_CreateWindow(
         options->title ? options->title : "Trama",
         SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-        options->size_provided ? options->width : 1,
-        options->size_provided ? options->height : 1,
-        flags
+        width, height, flags
     );
     if (!app->window) {
-        fprintf(stderr, "Could not create the window. Check that there is a graphical session "
-                        "(DISPLAY or WAYLAND_DISPLAY): %s\n", SDL_GetError());
+        if (kmsdrm) {
+            fprintf(stderr, "Could not open the screen with KMS/DRM: %s\n", SDL_GetError());
+            explain_kmsdrm();
+        } else {
+            fprintf(stderr, "Could not create the window. Check that there is a graphical session "
+                            "(DISPLAY or WAYLAND_DISPLAY), or use trama.screen to draw without one: %s\n",
+                    SDL_GetError());
+        }
         app_close(app);
         return false;
     }
+    if (options->fullscreen) SDL_ShowCursor(SDL_ENABLE);
+    // TRAMA_POINTER=relative|absolute fuerza el modo; por defecto, el puntero
+    // propio solo con KMS/DRM (en un escritorio lo hace el sistema).
+    const char *mode = getenv("TRAMA_POINTER");
+    const char *current = SDL_GetCurrentVideoDriver();
+    app->pointer.active = mode ? strcmp(mode, "relative") == 0
+                               : (current && strcmp(current, "kmsdrm") == 0);
+    const char *speed = getenv("TRAMA_POINTER_SPEED");
+    app->pointer.speed = speed && atof(speed) > 0 ? (float)atof(speed) : 1.0f;
+    const char *debug = getenv("TRAMA_INPUT_DEBUG");
+    app->pointer.debug = debug && *debug && strcmp(debug, "0") != 0;
+    const char *touch = getenv("TRAMA_TOUCH");
+    app->pointer.touch_mode = !touch ? 0 : strcmp(touch, "absolute") == 0 ? 1 : strcmp(touch, "relative") == 0 ? 2 : 0;
     app->sdl_renderer = SDL_CreateRenderer(app->window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
     if (!app->sdl_renderer) app->sdl_renderer = SDL_CreateRenderer(app->window, -1, SDL_RENDERER_SOFTWARE);
     if (!app->sdl_renderer) {
@@ -280,7 +397,6 @@ static bool app_open(TramaApp *app, const TramaWindowOptions *options, const cha
         app_close(app);
         return false;
     }
-    int width = 0, height = 0;
     SDL_GetWindowSize(app->window, &width, &height);
     if (!trama_renderer_initialize(&app->renderer, app->sdl_renderer, font_path, width, height,
                                    display_scale(app->window, app->sdl_renderer))) {
@@ -296,6 +412,171 @@ static bool app_open(TramaApp *app, const TramaWindowOptions *options, const cha
     app->context_menu.opacity = 1.0f;
     app->window_width = width;
     app->window_height = height;
+    app->pointer.x = width / 2.0f;
+    app->pointer.y = height / 2.0f;
+    if (app->pointer.active) pointer_start(app);
+    return true;
+}
+
+
+static void pointer_move_to(TramaApp *app, float x, float y) {
+    if (x < 0) x = 0;
+    if (y < 0) y = 0;
+    if (x > app->window_width - 1) x = (float)(app->window_width - 1);
+    if (y > app->window_height - 1) y = (float)(app->window_height - 1);
+    app->pointer.x = x;
+    app->pointer.y = y;
+    app->renderer.cursor_x = x;   // el cursor que se ve lo dibuja Trama
+    app->renderer.cursor_y = y;
+}
+
+// ¿Este dispositivo táctil es una pantalla (el dedo está donde toca) o un
+// touchpad (movimiento relativo)? Algunos touchpads I2C tienen un segundo
+// nodo "... Mouse" que el kernel marca como directo: si el nombre dice
+// mouse o touchpad, es un touchpad. TRAMA_TOUCH=absolute|relative lo fuerza.
+static bool touch_is_screen(TramaApp *app, SDL_TouchID id) {
+    if (app->pointer.touch_mode) return app->pointer.touch_mode == 1;
+    if (SDL_GetTouchDeviceType(id) != SDL_TOUCH_DEVICE_DIRECT) return false;
+    for (int i = 0, n = SDL_GetNumTouchDevices(); i < n; i++) {
+        if (SDL_GetTouchDevice(i) != id) continue;
+        const char *name = SDL_GetTouchName(i);
+        if (!name) break;
+        char lower[128];
+        size_t k = 0;
+        for (; name[k] && k < sizeof lower - 1; k++) lower[k] = (char)tolower((unsigned char)name[k]);
+        lower[k] = '\0';
+        if (strstr(lower, "mouse") || strstr(lower, "touchpad") || strstr(lower, "trackpad")) return false;
+        break;
+    }
+    return true;
+}
+
+// Un clic en la posición del cursor: pulsado este frame, suelto en el siguiente.
+static void pointer_click(TramaApp *app) {
+    if (app->context_menu.visible) {
+        app->context_menu.mouse_x = (int)app->pointer.x;
+        app->context_menu.mouse_y = (int)app->pointer.y;
+        activate_context_menu_item(app->window, &app->context_menu);
+        return;
+    }
+    app->events.mouse_pressed = true;
+    app->events.mouse_clicked = true;
+    app->pointer.holding = true;
+    app->pointer.release_next = true;
+}
+
+static void pointer_debug(TramaApp *app, const char *what, const SDL_Event *event) {
+    if (!app->pointer.debug) return;
+    if (event->type == SDL_FINGERDOWN || event->type == SDL_FINGERUP || event->type == SDL_FINGERMOTION) {
+        fprintf(stderr, "[input] %s touch=%lld type=%d finger=%lld x=%.3f y=%.3f dx=%.4f dy=%.4f fingers=%d\n",
+                what, (long long)event->tfinger.touchId, (int)SDL_GetTouchDeviceType(event->tfinger.touchId),
+                (long long)event->tfinger.fingerId, event->tfinger.x, event->tfinger.y,
+                event->tfinger.dx, event->tfinger.dy, app->pointer.fingers);
+    } else if (event->type == SDL_MOUSEMOTION) {
+        fprintf(stderr, "[input] %s mouse=%u x=%d y=%d xrel=%d yrel=%d\n", what, event->motion.which,
+                event->motion.x, event->motion.y, event->motion.xrel, event->motion.yrel);
+    } else if (event->type == SDL_MOUSEBUTTONDOWN || event->type == SDL_MOUSEBUTTONUP) {
+        fprintf(stderr, "[input] %s mouse=%u button=%d\n", what, event->button.which, event->button.button);
+    }
+}
+
+#define TAP_MS 250          // un toque más corto que esto...
+#define TAP_MOVE_PX 12.0f   // ...y que se mueve menos que esto es un clic
+#define MOUSE_QUIET_MS 80   // tras tocar el touchpad, su "ratón" absoluto se ignora
+#define MOTION_GAP_MS 100   // un movimiento tras esta pausa empieza un contacto nuevo
+#define MOTION_JUMP_GAP_MS 30
+#define MOTION_JUMP_PX 60   // ...y tras una pausa corta, un salto así también
+
+// Eventos del tacto con el puntero propio. true si el evento ya se usó.
+static bool pointer_touch(TramaApp *app, const SDL_Event *event) {
+    if (event->type != SDL_FINGERDOWN && event->type != SDL_FINGERUP && event->type != SDL_FINGERMOTION)
+        return false;
+    pointer_debug(app, "touch", event);
+    const SDL_TouchFingerEvent *f = &event->tfinger;
+    float w = (float)app->window_width, h = (float)app->window_height;
+    if (touch_is_screen(app, f->touchId)) {
+        // Pantalla táctil: el dedo está donde toca.
+        pointer_move_to(app, f->x * w, f->y * h);
+        if (event->type == SDL_FINGERDOWN) {
+            app->events.mouse_pressed = true;
+            app->events.mouse_clicked = true;
+            app->pointer.holding = true;
+        } else if (event->type == SDL_FINGERUP) {
+            app->events.mouse_released = true;
+            app->pointer.holding = false;
+        }
+        return true;
+    }
+    // Touchpad: movimiento relativo.
+    app->pointer.last_touch = f->timestamp;
+    switch (event->type) {
+        case SDL_FINGERDOWN:
+            if (app->pointer.fingers++ == 0) {
+                app->pointer.touch_start = f->timestamp;
+                app->pointer.touch_moved = 0;
+                app->pointer.two_fingers = false;
+            } else {
+                app->pointer.two_fingers = true;
+            }
+            break;
+        case SDL_FINGERMOTION:
+            if (app->pointer.fingers >= 2) {
+                // Dos dedos: desplazar (el contenido sigue a los dedos).
+                app->scroll_delta.y += f->dy * h / 25.0f;
+                app->scroll_delta.x += f->dx * w / 25.0f;
+                app->events.wheel_moved = true;
+                app->events.wheel_delta = app->scroll_delta;
+            } else {
+                float mx = f->dx * w * app->pointer.speed, my = f->dy * h * app->pointer.speed;
+                app->pointer.touch_moved += fabsf(mx) + fabsf(my);
+                pointer_move_to(app, app->pointer.x + mx, app->pointer.y + my);
+            }
+            break;
+        case SDL_FINGERUP:
+            if (app->pointer.fingers > 0) app->pointer.fingers--;
+            if (app->pointer.fingers == 0 && !app->pointer.two_fingers &&
+                f->timestamp - app->pointer.touch_start <= TAP_MS && app->pointer.touch_moved < TAP_MOVE_PX) {
+                pointer_click(app);
+            }
+            break;
+    }
+    return true;
+}
+
+// Ratón con el puntero propio: los eventos que SDL inventa a partir del tacto
+// (o del touchpad como ratón absoluto) no mueven el cursor; un ratón de
+// verdad lo mueve con su desplazamiento.
+static bool pointer_mouse(TramaApp *app, const SDL_Event *event) {
+    if (event->type != SDL_MOUSEMOTION && event->type != SDL_MOUSEBUTTONDOWN && event->type != SDL_MOUSEBUTTONUP)
+        return false;
+    Uint32 which = event->type == SDL_MOUSEMOTION ? event->motion.which : event->button.which;
+    Uint32 when = event->type == SDL_MOUSEMOTION ? event->motion.timestamp : event->button.timestamp;
+    bool from_touch = which == SDL_TOUCH_MOUSEID;
+    if (event->type != SDL_MOUSEMOTION) {
+        pointer_debug(app, from_touch ? "mouse-from-touch (ignored)" : "mouse", event);
+        return from_touch;   // los botones de verdad (también los del touchpad) siguen su camino
+    }
+    bool touchpad_busy = app->pointer.fingers > 0 ||
+                         (app->pointer.last_touch && when - app->pointer.last_touch < MOUSE_QUIET_MS);
+    if (from_touch || touchpad_busy) {
+        pointer_debug(app, "mouse-from-touch (ignored)", event);
+        return true;
+    }
+    // Un touchpad que SDL entrega como ratón absoluto: al levantar el dedo y
+    // ponerlo en otro sitio, el primer desplazamiento es el salto entre las
+    // dos posiciones. Tras una pausa (o un salto grande tras una pausa
+    // corta) ese movimiento no se suma: es un contacto nuevo. A un ratón de
+    // verdad solo le cuesta un paso pequeño al volver a moverse.
+    Uint32 gap = app->pointer.last_motion ? when - app->pointer.last_motion : MOTION_GAP_MS + 1;
+    app->pointer.last_motion = when ? when : 1;
+    int jump = abs(event->motion.xrel) + abs(event->motion.yrel);
+    if (gap > MOTION_GAP_MS || (gap > MOTION_JUMP_GAP_MS && jump > MOTION_JUMP_PX)) {
+        pointer_debug(app, "mouse (new contact: not added)", event);
+        return true;
+    }
+    pointer_debug(app, "mouse", event);
+    pointer_move_to(app, app->pointer.x + (float)event->motion.xrel * app->pointer.speed,
+                    app->pointer.y + (float)event->motion.yrel * app->pointer.speed);
     return true;
 }
 
@@ -385,9 +666,16 @@ static void on_text_input(TramaEventState *events, const char *text) {
 // Lee los eventos de SDL del frame. false si se cerró la ventana.
 static bool poll_events(TramaApp *app) {
     bool running = true;
+    if (app->pointer.release_next && !app->events.mouse_pressed) {
+        // El clic hecho con el dedo se suelta un frame después de pulsarlo.
+        app->events.mouse_released = true;
+        app->pointer.holding = false;
+        app->pointer.release_next = false;
+    }
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
         bool ui_free = !app->context_menu.visible && !app->menu_blocks_ui;
+        if (app->pointer.active && (pointer_touch(app, &event) || pointer_mouse(app, &event))) continue;
         switch (event.type) {
             case SDL_QUIT:
                 running = false;
@@ -413,7 +701,9 @@ static bool poll_events(TramaApp *app) {
                 if (event.button.button == SDL_BUTTON_LEFT) on_left_button_up(app);
                 break;
             case SDL_KEYDOWN:
-                if (event.key.keysym.sym == SDLK_ESCAPE && app->context_menu.visible) {
+                if (app->fullscreen && event.key.keysym.sym == SDLK_q && (event.key.keysym.mod & KMOD_CTRL)) {
+                    running = false;   // a pantalla completa no hay botón de cerrar
+                } else if (event.key.keysym.sym == SDLK_ESCAPE && app->context_menu.visible) {
                     app->context_menu.visible = false;
                     app->menu_blocks_ui = true;
                 } else if (ui_free) {
@@ -457,6 +747,11 @@ static void update_pointer(TramaApp *app, int *mouse_x, int *mouse_y) {
     TramaEventState *events = &app->events;
     TramaContextMenu *menu = &app->context_menu;
     Uint32 mouse_state = SDL_GetMouseState(mouse_x, mouse_y);
+    if (app->pointer.active) {   // la posición la lleva el puntero propio
+        *mouse_x = (int)app->pointer.x;
+        *mouse_y = (int)app->pointer.y;
+        if (app->pointer.holding) mouse_state |= SDL_BUTTON_LMASK;
+    }
     events->mouse_down = !menu->visible && !app->menu_blocks_ui && (mouse_state & SDL_BUTTON_LMASK) != 0;
     trama_ui_filter_pointer_after_navigation(events);
     events->inspector_enabled = menu->inspector_enabled;
@@ -565,11 +860,18 @@ int trama_app_run(
 
     SDL_StartTextInput();
     unsigned long frame_count = 0;
+    Uint32 theme_checked = SDL_GetTicks();
     while (!window_options->max_frames || frame_count++ < window_options->max_frames) {
         reset_frame_events(&app.events);
         SDL_GetWindowSize(app.window, &app.window_width, &app.window_height);
         app.menu_blocks_ui = false;
         if (!poll_events(&app)) break;
+        // Si el usuario cambia ~/.config/trama/theme.conf, se ve al momento.
+        Uint32 now = SDL_GetTicks();
+        if (now - theme_checked >= 500) {
+            theme_checked = now;
+            trama_theme_reload_if_changed();
+        }
         if (run_frame(&app, source) == FRAME_FAILED) break;
     }
     SDL_StopTextInput();

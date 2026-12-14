@@ -56,6 +56,7 @@ set_source_files_properties(src/markup_parser.c PROPERTIES COMPILE_OPTIONS "-w")
 add_library(trama_core STATIC
     src/markup.c
     src/markup_builder.c
+    src/markup_utilities.c
     src/markup_parser.c
     src/actions.c
     src/layout_bytecode.c
@@ -126,3 +127,9 @@ target_link_libraries(trama_app PUBLIC trama_ui ${SDL2_LIBRARIES} ${CMAKE_DL_LIB
 trama_target_warnings(trama_app)
 
 trama_add_test(TramaRenderTests tests/render_test.c trama_app)
+# El puntero propio de KMS/DRM: incluye src/app.c (sus funciones son static),
+# así que se enlaza con lo demás de trama_app, no con trama_app.
+trama_add_test(TramaPointerTests tests/pointer_test.c trama_ui)
+target_sources(TramaPointerTests PRIVATE src/renderer_thorvg.c src/png_writer.c)
+target_include_directories(TramaPointerTests PRIVATE ${SDL2_INCLUDE_DIRS})
+target_link_libraries(TramaPointerTests PRIVATE ${SDL2_LIBRARIES} ${CMAKE_DL_LIBS} pthread)

@@ -18,6 +18,7 @@
 
 #include "plugin_autoload.h"
 #include "kintsugi_plugin_api.h"
+#include "logging.h"
 #include "VMInstruction.h"
 
 #include "app.h"
@@ -47,8 +48,7 @@ static const char* script_path(KContext* ctx) {
 // Ejecuta la vista una vez (si es una función) y construye su documento.
 static TkDocument* build_once(KContext* ctx, KValue view, char* error, size_t error_size) {
     KValue node = view;
-    uint8_t type = kv_type(view);
-    if (type == TYPE_USER_FUNCTION || type == TYPE_FUNCTION) {
+    if (vm_is_callable(view)) {
         KValue props = tk_props_empty();
         node = vm_call(kctx_vm(ctx), view, &props, 1);
         dc_release(props);
@@ -88,28 +88,26 @@ static const char* option_text(KValue options, const char* name, const char* ali
     return dc_is_string(v) ? dc_string_chars(v) : NULL;
 }
 
-KFN_DESC(trama_window) {
-    return "Opens a window with the view (component function or Trama object). "
-           "Options: title, width, height, theme, frames, capture (PNG of the last frame)";
-}
-KFN_FUN(trama_window) {
-    (void)self;
+// Abre la vista: en una ventana (trama.window) o a pantalla completa
+// (trama.screen; sin escritorio, con KMS/DRM). `name` es para los mensajes.
+static KValue open_view(KContext* ctx, KValue args, bool screen, const char* name) {
     KValue view = arg(args, 0);
     KValue options = arg(args, 1);
 
     char error[512] = { 0 };
-    if (!trama_theme_load(option_text(options, "theme", "tema"), error, sizeof error)) {
-        fprintf(stderr, "❌ trama.window: %s\n", error);
+    // El tema que pide la app (un preset o un archivo); el del usuario va encima.
+    if (!trama_theme_load_layers(option_text(options, "theme", "tema"), NULL, error, sizeof error)) {
+        fprintf(stderr, "❌ %s: %s\n", name, error);
         return KV_FALSE;
     }
     const char* font = trama_app_find_font();
     if (!font) {
-        fprintf(stderr, "❌ trama.window: no font found; set TRAMA_FONT to the path of a TTF/OTF\n");
+        fprintf(stderr, "❌ %s: no font found; set TRAMA_FONT to the path of a TTF/OTF\n", name);
         return KV_FALSE;
     }
     TkView* tk_view = tk_view_new(kctx_vm(ctx), view, script_path(ctx), error, sizeof error);
     if (!tk_view) {
-        fprintf(stderr, "❌ trama.window: %s\n", error);
+        fprintf(stderr, "❌ %s: %s\n", name, error);
         return KV_FALSE;
     }
 
@@ -117,14 +115,23 @@ KFN_FUN(trama_window) {
         .title = option_text(options, "title", "titulo"),
         .max_frames = (unsigned long)option_int(options, "frames", NULL, 0),
         .capture_path = option_text(options, "capture", "captura"),
+        .fullscreen = screen,
     };
+    if (screen) {
+        // driver: "auto" (o sin dar) elige KMS/DRM si no hay escritorio.
+        const char* driver = option_text(options, "driver", NULL);
+        window.video_driver = (!driver || strcmp(driver, "auto") == 0) ? trama_app_screen_driver() : driver;
+        LOG_INFO("%s: %s", name, window.video_driver && strcmp(window.video_driver, "kmsdrm") == 0
+                     ? "no desktop: drawing on the screen with KMS/DRM (Ctrl+Q closes)"
+                     : "full screen (Ctrl+Q closes)");
+    }
     // Sin opciones en el script, el entorno puede pedir N frames y una
     // captura (pruebas y documentación: TRAMA_FRAMES=3 TRAMA_CAPTURE=a.png).
     const char* env_frames = getenv("TRAMA_FRAMES");
     if (!window.max_frames && env_frames) window.max_frames = strtoul(env_frames, NULL, 10);
     if (!window.capture_path) window.capture_path = getenv("TRAMA_CAPTURE");
     int width = option_int(options, "width", "ancho", 0), height = option_int(options, "height", "alto", 0);
-    if (width > 0 && height > 0) {
+    if (!screen && width > 0 && height > 0) {
         window.size_provided = true;
         window.width = width;
         window.height = height;
@@ -136,12 +143,29 @@ KFN_FUN(trama_window) {
     return result == 0 ? KV_TRUE : KV_FALSE;
 }
 
+KFN_DESC(trama_window) {
+    return "Opens a window with the view (component function or Trama object). "
+           "Options: title, width, height, theme, frames, capture (PNG of the last frame)";
+}
+KFN_FUN(trama_window) {
+    (void)self;
+    return open_view(ctx, args, false, "trama.window");
+}
+
+KFN_DESC(trama_screen) {
+    return "Shows the view on the whole screen; without a desktop (no X or Wayland) it draws with KMS/DRM. "
+           "Ctrl+Q closes. Options: title, theme, frames, capture, driver (\"auto\", \"kmsdrm\"...)";
+}
+KFN_FUN(trama_screen) {
+    (void)self;
+    return open_view(ctx, args, true, "trama.screen");
+}
+
 KFN_DESC(trama_watch) { return "Calls function(new, old) when the global variable changes"; }
 KFN_FUN(trama_watch) {
     (void)self;
     KValue name = arg(args, 0), fn = arg(args, 1);
-    uint8_t type = kv_type(fn);
-    if (!dc_is_string(name) || (type != TYPE_USER_FUNCTION && type != TYPE_FUNCTION)) {
+    if (!dc_is_string(name) || !vm_is_callable(fn)) {
         fprintf(stderr, "❌ trama.watch: uso: trama.watch(\"variable\", funcion)\n");
         return KV_FALSE;
     }
@@ -152,8 +176,7 @@ KFN_DESC(trama_each) { return "Calls component(item, index) for each item and re
 KFN_FUN(trama_each) {
     (void)self;
     KValue list = arg(args, 0), component = arg(args, 1);
-    uint8_t type = kv_type(component);
-    if (!dc_is_array(list) || (type != TYPE_USER_FUNCTION && type != TYPE_FUNCTION)) {
+    if (!dc_is_array(list) || !vm_is_callable(component)) {
         fprintf(stderr, "❌ trama.each: uso: trama.each(lista, componente)\n");
         return KV_NULL;
     }
