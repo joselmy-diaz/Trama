@@ -4,6 +4,7 @@
 #include "media.h"
 #include "text_render.h"
 #include "theme.h"
+#include "trama_scope.h"
 #include "ui.h"
 #include "video.h"
 
@@ -14,14 +15,22 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#include <unistd.h>
 
 // ThorVG mide las fuentes en puntos (96/72 px por punto); Clay, en píxeles.
 #define TRAMA_POINTS_PER_PIXEL (72.0f / 96.0f)
-#define TRAMA_MAX_CLIP_DEPTH 16
+#define TRAMA_MAX_CLIP_DEPTH 16       // recortes y transformaciones abiertos a la vez
 
 // ---------------------------------------------------------------------------
 // Utilidades
 // ---------------------------------------------------------------------------
+
+static double now_seconds(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
+}
 
 static void set_fill(Tvg_Paint shape, Clay_Color color) {
     tvg_shape_set_fill_color(
@@ -42,7 +51,9 @@ static Tvg_Paint add_rect(
     float radius,
     Clay_Color color
 ) {
-    if (width <= 0.0f || height <= 0.0f || color.a <= 0.0f) {
+    // Menos de medio paso de alfa no se ve (ui.c usa 0.01 para que Clay dé
+    // el fondo de un elemento con sombra).
+    if (width <= 0.0f || height <= 0.0f || color.a < 0.5f) {
         return NULL;
     }
     Tvg_Paint shape = tvg_shape_new();
@@ -87,15 +98,130 @@ static void text_copy_free(TextCopy *copy) {
 // Texto
 // ---------------------------------------------------------------------------
 
-static const TramaFontMetrics *font_metrics_for(TramaRenderer *renderer, float font_size) {
+// Una fuente: sus textos para medir, sus medidas por tamaño y su nombre en
+// ThorVG (NULL: la primera cargada, la del tema).
+typedef struct {
+    Tvg_Paint left, right;
+    TramaFontMetrics *metrics;
+    const char *name;
+    bool thicken;   // negrita sin archivo propio: la normal con un contorno
+} Face;
+
+// La monoespaciada: TRAMA_FONT_MONO, la del tema (font_mono) o una del sistema.
+static const char *find_mono_font(void) {
+    const char *configured = getenv("TRAMA_FONT_MONO");
+    if (configured && configured[0]) return configured;
+    const char *theme_font = trama_theme_get()->font_mono_path;
+    if (theme_font[0]) return theme_font;
+    static const char *const candidates[] = {
+        "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+        "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
+        "/usr/share/fonts/dejavu/DejaVuSansMono.ttf",
+        "/usr/share/fonts/liberation/LiberationMono-Regular.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
+        "/usr/share/fonts/Adwaita/AdwaitaMono-Regular.ttf",
+        "/usr/share/fonts/noto/NotoSansMono-Regular.ttf",
+        "/usr/share/fonts/gnu-free/FreeMono.otf",
+    };
+    for (size_t i = 0; i < sizeof candidates / sizeof candidates[0]; i++) {
+        if (access(candidates[i], R_OK) == 0) return candidates[i];
+    }
+    return NULL;
+}
+
+// La negrita de una fuente es otro archivo: el del tema (font_bold,
+// TRAMA_FONT_BOLD) o el que está al lado con su nombre (Sans.ttf o
+// Sans-Regular.ttf -> Sans-Bold.ttf). false si no hay.
+static bool find_bold_font(const char *regular, bool mono, char *path, size_t size) {
+    const char *configured = mono ? NULL : getenv("TRAMA_FONT_BOLD");
+    if (!mono && (!configured || !configured[0])) configured = trama_theme_get()->font_bold_path;
+    if (configured && configured[0]) {
+        snprintf(path, size, "%s", configured);
+        return true;
+    }
+    if (!regular) return false;
+    const char *slash = strrchr(regular, '/');
+    const char *dot = strrchr(regular, '.');
+    if (!dot || (slash && dot < slash)) return false;
+    size_t length = (size_t)(dot - regular);
+    static const char *const endings[] = { "-Regular", "Regular" };
+    for (size_t i = 0; i < sizeof endings / sizeof endings[0]; i++) {
+        size_t n = strlen(endings[i]);
+        if (length > n && strncmp(dot - n, endings[i], n) == 0) {
+            length -= n;
+            break;
+        }
+    }
+    static const char *const bolds[] = { "-Bold", "Bold" };
+    for (size_t i = 0; i < sizeof bolds / sizeof bolds[0]; i++) {
+        int written = snprintf(path, size, "%.*s%s%s", (int)length, regular, bolds[i], dot);
+        if (written > 0 && (size_t)written < size && access(path, R_OK) == 0) return true;
+    }
+    return false;
+}
+
+// Carga una fuente la primera vez (un programa que no la usa no la lee).
+static bool font_ready(TramaRenderer *renderer, uint16_t font_id) {
+    struct TramaExtraFont *font = &renderer->fonts[font_id - 1];
+    if (font->state != 0) return font->state > 0;
+    font->state = -1;
+    char bold[4096];
+    const char *path = font_id & TRAMA_FONT_MONO ? find_mono_font() : renderer->font_path;
+    if (font_id & TRAMA_FONT_BOLD) {
+        path = find_bold_font(path, font_id & TRAMA_FONT_MONO, bold, sizeof bold) ? bold : NULL;
+        if (!path) return false;   // se engorda la normal (face_for)
+    }
+    if (!path || tvg_font_load(path) != TVG_RESULT_SUCCESS) {
+        if (font_id & TRAMA_FONT_BOLD) fprintf(stderr, "Could not load the bold font: %s\n", path ? path : "");
+        else fprintf(stderr, "No monospace font found (font_mono in the theme or TRAMA_FONT_MONO): "
+                             "font=\"mono\" uses the normal one\n");
+        return false;
+    }
+    // ThorVG la nombra como el archivo sin carpeta ni extensión.
+    const char *base = strrchr(path, '/');
+    base = base ? base + 1 : path;
+    const char *dot = strrchr(base, '.');
+    size_t length = dot && dot > base ? (size_t)(dot - base) : strlen(base);
+    if (length >= sizeof font->name) return false;
+    memcpy(font->name, base, length);
+    font->name[length] = '\0';
+    font->left = tvg_text_new();
+    font->right = tvg_text_new();
+    if (!font->left || !font->right ||
+        tvg_text_set_font(font->left, font->name) != TVG_RESULT_SUCCESS ||
+        tvg_text_set_font(font->right, font->name) != TVG_RESULT_SUCCESS) {
+        fprintf(stderr, "Could not use the font: %s\n", path);
+        return false;
+    }
+    tvg_text_align(font->right, 1.0f, 0.0f);
+    font->state = 1;
+    return true;
+}
+
+static Face face_for(TramaRenderer *renderer, uint16_t font_id) {
+    bool thicken = false;
+    if (font_id >= TRAMA_FONT_COUNT) font_id = 0;
+    if ((font_id & TRAMA_FONT_BOLD) && !font_ready(renderer, font_id)) {
+        thicken = true;
+        font_id &= (uint16_t)~TRAMA_FONT_BOLD;
+    }
+    if (font_id && font_ready(renderer, font_id)) {
+        struct TramaExtraFont *font = &renderer->fonts[font_id - 1];
+        return (Face){ font->left, font->right, font->metrics, font->name, thicken };
+    }
+    return (Face){ renderer->measure_left, renderer->measure_right, renderer->font_metrics,
+                   NULL, thicken };
+}
+
+static const TramaFontMetrics *face_metrics(TramaRenderer *renderer, const Face *face, float font_size) {
     int index = (int)lroundf(font_size);
     if (index < 1) index = 1;
     if (index >= TRAMA_FONT_SIZE_CACHE) index = TRAMA_FONT_SIZE_CACHE - 1;
-    TramaFontMetrics *metrics = &renderer->font_metrics[index];
+    TramaFontMetrics *metrics = &face->metrics[index];
     if (!metrics->known) {
         Tvg_Text_Metrics values = { 0 };
-        tvg_text_set_size(renderer->measure_left, (float)index * TRAMA_POINTS_PER_PIXEL);
-        if (tvg_text_get_text_metrics(renderer->measure_left, &values) != TVG_RESULT_SUCCESS) {
+        tvg_text_set_size(face->left, (float)index * TRAMA_POINTS_PER_PIXEL);
+        if (tvg_text_get_text_metrics(face->left, &values) != TVG_RESULT_SUCCESS) {
             renderer->text_measure_failed = true;
             values.ascent = (float)index;
         }
@@ -106,6 +232,7 @@ static const TramaFontMetrics *font_metrics_for(TramaRenderer *renderer, float f
     }
     return metrics;
 }
+
 
 // Suma de los avances de los glifos (sin kerning). Solo para textos sin
 // tinta, como los que son solo espacios.
@@ -131,22 +258,27 @@ static float glyph_advance_sum(Tvg_Paint text, const char *chars) {
 // Ancho exacto (con kerning) del texto: ThorVG no lo expone, pero sí permite
 // anclar el texto por la derecha. Un objeto ancla a la izquierda y otro a la
 // derecha; sus cajas difieren justo en el avance de la línea.
-static float measure_width(TramaRenderer *renderer, const char *chars, float font_size) {
+static float face_width(const Face *face, const char *chars, float font_size) {
     float points = font_size * TRAMA_POINTS_PER_PIXEL;
-    tvg_text_set_size(renderer->measure_left, points);
-    tvg_text_set_size(renderer->measure_right, points);
-    tvg_text_set_text(renderer->measure_left, chars);
-    tvg_text_set_text(renderer->measure_right, chars);
+    tvg_text_set_size(face->left, points);
+    tvg_text_set_size(face->right, points);
+    tvg_text_set_text(face->left, chars);
+    tvg_text_set_text(face->right, chars);
     float left = 0.0f;
     float right = 0.0f;
     float ink = 0.0f;
-    if (tvg_paint_get_aabb(renderer->measure_left, &left, NULL, &ink, NULL) == TVG_RESULT_SUCCESS &&
-        tvg_paint_get_aabb(renderer->measure_right, &right, NULL, NULL, NULL) == TVG_RESULT_SUCCESS &&
+    if (tvg_paint_get_aabb(face->left, &left, NULL, &ink, NULL) == TVG_RESULT_SUCCESS &&
+        tvg_paint_get_aabb(face->right, &right, NULL, NULL, NULL) == TVG_RESULT_SUCCESS &&
         isfinite(left) && isfinite(right) && isfinite(ink) && ink >= 0.0f &&
         left - right >= 0.0f) {
         return left - right;
     }
-    return glyph_advance_sum(renderer->measure_left, chars);
+    return glyph_advance_sum(face->left, chars);
+}
+
+static float measure_width(TramaRenderer *renderer, const char *chars, float font_size) {
+    Face face = face_for(renderer, 0);
+    return face_width(&face, chars, font_size);
 }
 
 Clay_Dimensions trama_renderer_measure_text(
@@ -156,7 +288,8 @@ Clay_Dimensions trama_renderer_measure_text(
 ) {
     TramaRenderer *renderer = user_data;
     Clay_Dimensions dimensions = { 0 };
-    const TramaFontMetrics *metrics = font_metrics_for(renderer, (float)config->fontSize);
+    Face face = face_for(renderer, config->fontId);
+    const TramaFontMetrics *metrics = face_metrics(renderer, &face, (float)config->fontSize);
     dimensions.height = fmaxf(
         (float)config->fontSize,
         metrics->ascent + metrics->descent + metrics->line_gap
@@ -170,23 +303,24 @@ Clay_Dimensions trama_renderer_measure_text(
         renderer->text_measure_failed = true;
         return dimensions;
     }
-    dimensions.width = measure_width(renderer, chars, (float)config->fontSize) +
+    dimensions.width = face_width(&face, chars, (float)config->fontSize) +
         (float)config->letterSpacing * (float)(text.length - 1);
     text_copy_free(&copy);
     return dimensions;
 }
 
-static float measure_prefix(TramaRenderer *renderer, const char *chars, size_t length, float font_size) {
+static float measure_prefix(TramaRenderer *renderer, const char *chars, size_t length, float font_size,
+                            uint16_t font_id) {
     if (length == 0) {
         return 0.0f;
     }
-    Clay_TextElementConfig config = { .fontSize = (uint16_t)font_size };
+    Clay_TextElementConfig config = { .fontSize = (uint16_t)font_size, .fontId = font_id };
     Clay_StringSlice slice = { .length = (int32_t)length, .chars = chars, .baseChars = chars };
     return trama_renderer_measure_text(slice, &config, renderer).width;
 }
 
-// Dibuja `chars` con la línea base en `baseline`.
-static void add_text(
+// Dibuja `chars` con la línea base en `baseline`, en la fuente `font_id`.
+static void add_text_font(
     TramaRenderer *renderer,
     Tvg_Paint parent,
     const char *chars,
@@ -194,7 +328,8 @@ static void add_text(
     float font_size,
     float x,
     float baseline,
-    Clay_Color color
+    Clay_Color color,
+    uint16_t font_id
 ) {
     if (length == 0 || color.a <= 0.0f) {
         return;
@@ -204,13 +339,17 @@ static void add_text(
     if (!terminated) {
         return;
     }
-    const TramaFontMetrics *metrics = font_metrics_for(renderer, font_size);
+    Face face = face_for(renderer, font_id);
+    const TramaFontMetrics *metrics = face_metrics(renderer, &face, font_size);
     Tvg_Paint text = tvg_text_new();
     if (text) {
-        tvg_text_set_font(text, NULL);
+        tvg_text_set_font(text, face.name);
         tvg_text_set_size(text, font_size * TRAMA_POINTS_PER_PIXEL);
         tvg_text_set_text(text, terminated);
         tvg_text_set_color(text, (uint8_t)color.r, (uint8_t)color.g, (uint8_t)color.b);
+        if (face.thicken) {
+            tvg_text_set_outline(text, font_size * 0.05f, (uint8_t)color.r, (uint8_t)color.g, (uint8_t)color.b);
+        }
         if (color.a < 255.0f) {
             tvg_paint_set_opacity(text, (uint8_t)color.a);
         }
@@ -221,11 +360,366 @@ static void add_text(
     text_copy_free(&copy);
 }
 
+static void add_text(TramaRenderer *renderer, Tvg_Paint parent, const char *chars, size_t length, float font_size,
+                     float x, float baseline, Clay_Color color) {
+    add_text_font(renderer, parent, chars, length, font_size, x, baseline, color, 0);
+}
+
+// ---------------------------------------------------------------------------
+// Zonas que cambian
+// ---------------------------------------------------------------------------
+//
+// Al dibujar, cada orden deja una huella: un número con todo lo que la hace
+// verse como se ve (caja, colores, texto, imagen, sombra, y los recortes y
+// transformaciones en que está) y el rectángulo de pantalla que pinta. Se
+// comparan con las del frame anterior: lo que pintan las huellas que solo
+// están en uno de los dos es lo que cambió. Si nada cambió, no se pinta ni
+// se presenta; si no, ThorVG pinta solo esa zona (viewport del canvas).
+
+typedef struct {
+    uint64_t hash;
+    float x0, y0, x1, y1;   // unidades lógicas, ya en pantalla
+    bool blur;              // sombra difuminada: o se repinta entera o nada
+} Mark;
+
+typedef struct {
+    uint64_t hash;
+    uint32_t count;         // 0: libre
+    uint32_t mark;          // índice en previous
+} MarkSlot;
+
+struct TramaDamage {
+    Mark *marks, *previous;
+    size_t count, previous_count, capacity, previous_capacity;
+    MarkSlot *slots;
+    size_t slot_capacity;
+    uint64_t order, previous_order;   // la secuencia entera (cambia si solo cambia el orden)
+    uint64_t key, previous_key;       // tamaño, escala y tema: si cambian, todo
+    bool valid;                       // hay un frame anterior con el que comparar
+    bool failed;                      // sin memoria en este frame: todo
+};
+
+#define HASH_SEED 0xcbf29ce484222325ull
+
+static uint64_t hash_bytes(uint64_t h, const void *data, size_t size) {
+    const unsigned char *bytes = data;
+    for (size_t i = 0; i < size; i++) {
+        h ^= bytes[i];
+        h *= 0x100000001b3ull;
+    }
+    return h;
+}
+
+static uint64_t hash_u64(uint64_t h, uint64_t value) {
+    h ^= value + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2);
+    h *= 0xff51afd7ed558ccdull;
+    return h ^ (h >> 33);
+}
+
+static uint64_t hash_float(uint64_t h, float value) {
+    uint32_t bits;
+    memcpy(&bits, &value, sizeof bits);
+    return hash_u64(h, bits);
+}
+
+static uint64_t hash_color(uint64_t h, Clay_Color c) {
+    return hash_float(hash_float(hash_float(hash_float(h, c.r), c.g), c.b), c.a);
+}
+
+static uint64_t hash_box(uint64_t h, Clay_BoundingBox b) {
+    return hash_float(hash_float(hash_float(hash_float(h, b.x), b.y), b.width), b.height);
+}
+
+static void damage_begin(TramaRenderer *renderer) {
+    struct TramaDamage *d = renderer->damage;
+    if (!d) return;
+    d->count = 0;
+    d->order = HASH_SEED;
+    d->failed = false;
+    const TramaTheme *theme = trama_theme_get();
+    uint64_t key = hash_bytes(HASH_SEED, theme, sizeof(*theme));
+    key = hash_u64(key, (uint64_t)renderer->pixel_width << 32 | (uint32_t)renderer->pixel_height);
+    d->key = hash_float(key, renderer->scale);
+}
+
+// Recortes y transformaciones abiertos (ver render_commands): la matriz
+// acumulada (lógico → pantalla), el recorte en pantalla y su huella.
+typedef struct {
+    float m[6];             // x' = m0 x + m1 y + m2; y' = m3 x + m4 y + m5
+    float clip[4];          // x0, y0, x1, y1
+    uint64_t state;
+} MarkState;
+
+static void mark_rect(TramaRenderer *renderer, const MarkState *state, uint64_t hash,
+                      float x0, float y0, float x1, float y1, bool blur) {
+    struct TramaDamage *d = renderer->damage;
+    if (!d || d->failed) return;
+    const float *m = state->m;
+    float xs[4] = { x0, x1, x0, x1 }, ys[4] = { y0, y0, y1, y1 };
+    float rx0 = INFINITY, ry0 = INFINITY, rx1 = -INFINITY, ry1 = -INFINITY;
+    for (int k = 0; k < 4; k++) {
+        float px = m[0] * xs[k] + m[1] * ys[k] + m[2];
+        float py = m[3] * xs[k] + m[4] * ys[k] + m[5];
+        rx0 = fminf(rx0, px); ry0 = fminf(ry0, py);
+        rx1 = fmaxf(rx1, px); ry1 = fmaxf(ry1, py);
+    }
+    rx0 = fmaxf(rx0, state->clip[0]); ry0 = fmaxf(ry0, state->clip[1]);
+    rx1 = fminf(rx1, state->clip[2]); ry1 = fminf(ry1, state->clip[3]);
+    if (!(rx1 > rx0 && ry1 > ry0)) return;   // no se ve: no importa si cambia
+    hash = hash_u64(state->state, hash);
+    if (d->count == d->capacity) {
+        size_t capacity = d->capacity ? d->capacity * 2 : 256;
+        Mark *marks = realloc(d->marks, capacity * sizeof(*marks));
+        if (!marks) {
+            d->failed = true;
+            return;
+        }
+        d->marks = marks;
+        d->capacity = capacity;
+    }
+    d->marks[d->count++] = (Mark){ hash, rx0, ry0, rx1, ry1, blur };
+    d->order = hash_u64(d->order, hash);
+}
+
+typedef struct {
+    float x0, y0, x1, y1;
+} Area;
+
+static bool area_empty(Area a) { return !(a.x1 > a.x0 && a.y1 > a.y0); }
+
+static void area_add(Area *a, float x0, float y0, float x1, float y1) {
+    if (area_empty(*a)) {
+        *a = (Area){ x0, y0, x1, y1 };
+        return;
+    }
+    a->x0 = fminf(a->x0, x0); a->y0 = fminf(a->y0, y0);
+    a->x1 = fmaxf(a->x1, x1); a->y1 = fmaxf(a->y1, y1);
+}
+
+static bool area_overlaps(Area a, Area b, float gap) {
+    return a.x0 < b.x1 + gap && b.x0 < a.x1 + gap && a.y0 < b.y1 + gap && b.y0 < a.y1 + gap;
+}
+
+static float area_size(Area a) { return area_empty(a) ? 0.0f : (a.x1 - a.x0) * (a.y1 - a.y0); }
+
+static Area area_union(Area a, Area b) {
+    area_add(&a, b.x0, b.y0, b.x1, b.y1);
+    return a;
+}
+
+// Zonas separadas que cambiaron (unidades lógicas): las que se tocan o
+// están muy cerca se juntan; si hay demasiadas, se juntan las dos que menos
+// área añaden.
+typedef struct {
+    Area items[TRAMA_RENDER_REGIONS];
+    int count;
+} Areas;
+
+static void areas_add(Areas *areas, Area r) {
+    if (area_empty(r)) return;
+    for (bool merged = true; merged;) {
+        merged = false;
+        for (int i = 0; i < areas->count; i++) {
+            if (!area_overlaps(areas->items[i], r, 8.0f)) continue;
+            r = area_union(r, areas->items[i]);
+            areas->items[i] = areas->items[--areas->count];
+            merged = true;
+            break;
+        }
+    }
+    if (areas->count < TRAMA_RENDER_REGIONS) {
+        areas->items[areas->count++] = r;
+        return;
+    }
+    int best = 0;
+    float best_cost = INFINITY;
+    for (int i = 0; i < areas->count; i++) {
+        Area u = area_union(areas->items[i], r);
+        float cost = area_size(u) - area_size(areas->items[i]) - area_size(r);
+        if (cost < best_cost) {
+            best_cost = cost;
+            best = i;
+        }
+    }
+    Area u = area_union(areas->items[best], r);
+    areas->items[best] = areas->items[--areas->count];
+    areas_add(areas, u);   // puede tocar a otras
+}
+
+static bool damage_compare(struct TramaDamage *d, Areas *areas) {
+    size_t needed = 16;
+    while (needed < d->previous_count * 2) needed *= 2;
+    if (needed > d->slot_capacity) {
+        MarkSlot *slots = realloc(d->slots, needed * sizeof(*slots));
+        if (!slots) return false;
+        d->slots = slots;
+        d->slot_capacity = needed;
+    }
+    size_t mask = needed - 1;
+    memset(d->slots, 0, needed * sizeof(*d->slots));
+    for (size_t i = 0; i < d->previous_count; i++) {
+        uint64_t h = d->previous[i].hash;
+        for (size_t at = (size_t)h & mask;; at = (at + 1) & mask) {
+            MarkSlot *slot = &d->slots[at];
+            if (slot->count == 0) {
+                *slot = (MarkSlot){ h, 1, (uint32_t)i };
+                break;
+            }
+            if (slot->hash == h) {
+                slot->count++;
+                break;
+            }
+        }
+    }
+    for (size_t i = 0; i < d->count; i++) {
+        const Mark *mark = &d->marks[i];
+        bool found = false;
+        for (size_t at = (size_t)mark->hash & mask;; at = (at + 1) & mask) {
+            MarkSlot *slot = &d->slots[at];
+            if (slot->count == 0 && slot->hash == 0) break;
+            if (slot->hash == mark->hash) {
+                if (slot->count > 0) {
+                    slot->count--;
+                    found = true;
+                }
+                break;
+            }
+        }
+        if (!found) areas_add(areas, (Area){ mark->x0, mark->y0, mark->x1, mark->y1 });
+    }
+    for (size_t at = 0; at < needed; at++) {
+        if (d->slots[at].count == 0) continue;
+        // Las que ya no están (o están menos veces): lo que pintaban se borra.
+        const Mark *gone = &d->previous[d->slots[at].mark];
+        areas_add(areas, (Area){ gone->x0, gone->y0, gone->x1, gone->y1 });
+    }
+    return true;
+}
+
+// Una sombra difuminada que toca una zona se repinta entera (el desenfoque
+// necesita lo de alrededor); eso puede agrandar la zona y tocar otras.
+static bool damage_grow_blurs(const Mark *marks, size_t count, Areas *areas) {
+    bool grew = false;
+    for (size_t i = 0; i < count; i++) {
+        const Mark *m = &marks[i];
+        if (!m->blur) continue;
+        Area r = { m->x0, m->y0, m->x1, m->y1 };
+        for (int k = 0; k < areas->count; k++) {
+            Area a = areas->items[k];
+            if (!area_overlaps(a, r, 0.0f)) continue;
+            if (r.x0 < a.x0 || r.y0 < a.y0 || r.x1 > a.x1 || r.y1 > a.y1) {
+                areas_add(areas, r);
+                grew = true;
+            }
+            break;
+        }
+    }
+    return grew;
+}
+
+static bool region_overlaps(TramaRegion a, TramaRegion b) {
+    return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
+static TramaRegion region_union(TramaRegion a, TramaRegion b) {
+    int x0 = a.x < b.x ? a.x : b.x, y0 = a.y < b.y ? a.y : b.y;
+    int x1 = a.x + a.width > b.x + b.width ? a.x + a.width : b.x + b.width;
+    int y1 = a.y + a.height > b.y + b.height ? a.y + a.height : b.y + b.height;
+    return (TramaRegion){ x0, y0, x1 - x0, y1 - y0 };
+}
+
+// Qué hay que repintar (renderer->regions, en píxeles) y deja este frame
+// como el anterior.
+static void damage_finish(TramaRenderer *renderer) {
+    TramaRegion all = { 0, 0, renderer->pixel_width, renderer->pixel_height };
+    struct TramaDamage *d = renderer->damage;
+    bool full = !d || !renderer->partial || renderer->redraw_all || d->failed || !d->valid ||
+                d->key != d->previous_key;
+    Areas areas = { .count = 0 };
+    if (!full && !damage_compare(d, &areas)) full = true;
+    if (!full && areas.count == 0 && d->order != d->previous_order) full = true;   // solo cambió el orden
+    if (!full && areas.count > 0) {
+        for (int round = 0; round < 8; round++) {
+            bool grew = damage_grow_blurs(d->marks, d->count, &areas);
+            grew |= damage_grow_blurs(d->previous, d->previous_count, &areas);
+            if (!grew) break;
+        }
+    }
+
+    if (d) {
+        // Este frame pasa a ser el anterior.
+        Mark *marks = d->previous;
+        size_t capacity = d->previous_capacity;
+        d->previous = d->marks;
+        d->previous_capacity = d->capacity;
+        d->previous_count = d->failed ? 0 : d->count;
+        d->marks = marks;
+        d->capacity = capacity;
+        d->previous_order = d->order;
+        d->previous_key = d->key;
+        d->valid = !d->failed;
+    }
+    renderer->redraw_all = false;
+    renderer->region_count = 0;
+    renderer->changed = (TramaRegion){ 0 };
+    if (full) {
+        renderer->regions[renderer->region_count++] = all;
+        renderer->changed = all;
+        return;
+    }
+    // Con la GPU se pinta en la ventana, que después de mostrarla no
+    // guarda lo de antes: todo o nada (pintar es barato; lo que se ahorra es
+    // no pintar ni mostrar cuando nada cambió).
+    if (renderer->gpu) {
+        if (areas.count > 0) {
+            renderer->regions[renderer->region_count++] = all;
+            renderer->changed = all;
+        }
+        return;
+    }
+    // A píxeles, con margen para el suavizado de los bordes; las que se
+    // pisan después de redondear se juntan.
+    float scale = renderer->scale;
+    double total = 0.0;
+    for (int i = 0; i < areas.count; i++) {
+        Area a = areas.items[i];
+        int x0 = (int)floorf(a.x0 * scale) - 2, y0 = (int)floorf(a.y0 * scale) - 2;
+        int x1 = (int)ceilf(a.x1 * scale) + 2, y1 = (int)ceilf(a.y1 * scale) + 2;
+        if (x0 < 0) x0 = 0;
+        if (y0 < 0) y0 = 0;
+        if (x1 > renderer->pixel_width) x1 = renderer->pixel_width;
+        if (y1 > renderer->pixel_height) y1 = renderer->pixel_height;
+        if (x1 <= x0 || y1 <= y0) continue;
+        TramaRegion r = { x0, y0, x1 - x0, y1 - y0 };
+        for (int k = 0; k < renderer->region_count;) {
+            if (!region_overlaps(renderer->regions[k], r)) {
+                k++;
+                continue;
+            }
+            r = region_union(r, renderer->regions[k]);
+            renderer->regions[k] = renderer->regions[--renderer->region_count];
+            k = 0;
+        }
+        renderer->regions[renderer->region_count++] = r;
+    }
+    for (int i = 0; i < renderer->region_count; i++) {
+        TramaRegion r = renderer->regions[i];
+        total += (double)r.width * r.height;
+        renderer->changed = i == 0 ? r : region_union(renderer->changed, r);
+    }
+    // Casi todo: más simple (y no más lento) pintarlo todo de una vez.
+    if (total > 0.6 * (double)renderer->pixel_width * renderer->pixel_height) {
+        renderer->region_count = 1;
+        renderer->regions[0] = all;
+        renderer->changed = all;
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Comandos de Clay
 // ---------------------------------------------------------------------------
 
-static Tvg_Paint push_clip(Tvg_Paint parent, float x, float y, float width, float height) {
+static Tvg_Paint push_clip(Tvg_Paint parent, float x, float y, float width, float height, float radius) {
     Tvg_Paint scene = tvg_scene_new();
     Tvg_Paint clip = tvg_shape_new();
     if (!scene || !clip) {
@@ -233,7 +727,10 @@ static Tvg_Paint push_clip(Tvg_Paint parent, float x, float y, float width, floa
         if (clip) tvg_paint_rel(clip);
         return NULL;
     }
-    tvg_shape_append_rect(clip, x, y, fmaxf(0.0f, width), fmaxf(0.0f, height), 0.0f, 0.0f, true);
+    width = fmaxf(0.0f, width);
+    height = fmaxf(0.0f, height);
+    radius = fminf(fmaxf(0.0f, radius), fminf(width, height) / 2.0f);   // las esquinas del elemento
+    tvg_shape_append_rect(clip, x, y, width, height, radius, radius, true);
     tvg_paint_set_clip(scene, clip);
     tvg_scene_add(parent, scene);
     return scene;
@@ -265,8 +762,8 @@ static void render_text_command(
         size_t selected_start = state->selection_start > line_start ? state->selection_start : line_start;
         size_t selected_end = state->selection_end < line_end ? state->selection_end : line_end;
         if (selected_end > selected_start) {
-            float x_start = measure_prefix(renderer, chars, selected_start - line_start, font_size);
-            float x_end = measure_prefix(renderer, chars, selected_end - line_start, font_size);
+            float x_start = measure_prefix(renderer, chars, selected_start - line_start, font_size, data.fontId);
+            float x_end = measure_prefix(renderer, chars, selected_end - line_start, font_size, data.fontId);
             add_rect(
                 parent,
                 box.x + x_start,
@@ -279,11 +776,12 @@ static void render_text_command(
         }
     }
 
-    const TramaFontMetrics *metrics = font_metrics_for(renderer, font_size);
+    Face face = face_for(renderer, data.fontId);
+    const TramaFontMetrics *metrics = face_metrics(renderer, &face, font_size);
     float glyph_height = metrics->ascent + metrics->descent;
     float line_gap = fmaxf(0.0f, box.height - glyph_height);
     float baseline = box.y + line_gap * 0.5f + metrics->ascent;
-    add_text(renderer, parent, chars, length, font_size, box.x, baseline, data.textColor);
+    add_text_font(renderer, parent, chars, length, font_size, box.x, baseline, data.textColor, data.fontId);
 
     if (state && state->underline) {
         add_rect(
@@ -304,7 +802,7 @@ static void render_text_command(
             if (prefix > length) {
                 prefix = length;
             }
-            caret_x += measure_prefix(renderer, chars, prefix, font_size);
+            caret_x += measure_prefix(renderer, chars, prefix, font_size, data.fontId);
         }
         add_rect(
             parent,
@@ -371,7 +869,7 @@ static void render_image_command(Tvg_Paint parent, const Clay_RenderCommand *com
         height = image_height * scale;
         x += (box.width - width) / 2.0f;
         y += (box.height - height) / 2.0f;
-        Tvg_Paint clipped = push_clip(parent, box.x, box.y, box.width, box.height);
+        Tvg_Paint clipped = push_clip(parent, box.x, box.y, box.width, box.height, 0.0f);
         if (clipped) {
             target = clipped;
         }
@@ -383,6 +881,11 @@ static void render_image_command(Tvg_Paint parent, const Clay_RenderCommand *com
     }
     tvg_picture_set_size(picture, width, height);
     tvg_paint_translate(picture, x, y);
+    // Opacidad del elemento: ui.c pone un tinte blanco con ese alfa.
+    Clay_Color tint = command->renderData.image.backgroundColor;
+    if (tint.r == 255.0f && tint.g == 255.0f && tint.b == 255.0f && tint.a < 255.0f) {
+        tvg_paint_set_opacity(picture, (uint8_t)tint.a);
+    }
     tvg_scene_add(target, picture);
 
     if (image->video && trama_video_has_controls(image->video) &&
@@ -433,17 +936,441 @@ static void render_border_command(Tvg_Paint parent, const Clay_RenderCommand *co
     );
 }
 
+// <canvas>: un círculo por punto. Los del mismo color van en una sola figura
+// (tabla de colores por lienzo), así mil puntos con pocos colores son pocas
+// figuras para ThorVG.
+#define CANVAS_COLOR_SLOTS 256
+
+static void render_canvas_command(Tvg_Paint parent, const Clay_RenderCommand *command) {
+    const TramaCanvasDraw *draw = command->renderData.custom.customData;
+    Clay_BoundingBox box = command->boundingBox;
+    if (!draw || !draw->count || box.width <= 0.0f || box.height <= 0.0f) return;
+    if (draw->opacity <= 0.0f) return;
+    Tvg_Paint clipped = push_clip(parent, box.x, box.y, box.width, box.height, 0.0f);
+    if (!clipped) return;
+    if (draw->opacity < 1.0f) tvg_paint_set_opacity(clipped, (uint8_t)(draw->opacity * 255.0f));
+    uint32_t colors[CANVAS_COLOR_SLOTS];
+    Tvg_Paint shapes[CANVAS_COLOR_SLOTS];
+    memset(shapes, 0, sizeof shapes);
+    for (size_t i = 0; i < draw->count; i++) {
+        const TramaPoint *p = &draw->points[i];
+        float r = p->radius < 0.5f ? 0.5f : p->radius;
+        if ((p->color & 0xFFu) == 0 || p->x + r < 0.0f || p->y + r < 0.0f ||
+            p->x - r > box.width || p->y - r > box.height) continue;   // invisible o fuera
+        uint32_t h = (p->color * 2654435761u) >> 24;
+        Tvg_Paint shape = NULL;
+        for (int probe = 0; probe < CANVAS_COLOR_SLOTS; probe++) {
+            uint32_t slot = (h + (uint32_t)probe) & (CANVAS_COLOR_SLOTS - 1);
+            if (!shapes[slot]) {
+                shape = tvg_shape_new();
+                if (!shape) break;
+                tvg_shape_set_fill_color(shape, (uint8_t)(p->color >> 24), (uint8_t)(p->color >> 16),
+                                         (uint8_t)(p->color >> 8), (uint8_t)p->color);
+                tvg_scene_add(clipped, shape);
+                shapes[slot] = shape;
+                colors[slot] = p->color;
+                break;
+            }
+            if (colors[slot] == p->color) {
+                shape = shapes[slot];
+                break;
+            }
+        }
+        if (!shape) {   // la tabla está llena: una figura suelta
+            shape = tvg_shape_new();
+            if (!shape) continue;
+            tvg_shape_set_fill_color(shape, (uint8_t)(p->color >> 24), (uint8_t)(p->color >> 16),
+                                     (uint8_t)(p->color >> 8), (uint8_t)p->color);
+            tvg_scene_add(clipped, shape);
+        }
+        tvg_shape_append_circle(shape, box.x + p->x, box.y + p->y, r, r, true);
+    }
+}
+
+// Sombra de una caja (shadow="md"): la caja agrandada o encogida (spread),
+// bajada (offset_y) y difuminada con un desenfoque gaussiano (blur, como en
+// CSS: unas dos sigmas).
+static void render_shadow(Tvg_Paint parent, Clay_BoundingBox box, float radius, const TramaShadowDraw *shadow) {
+    if (shadow->color.a < 0.5f) return;
+    float width = box.width + 2.0f * shadow->spread;
+    float height = box.height + 2.0f * shadow->spread;
+    if (width <= 0.0f || height <= 0.0f) return;
+    Tvg_Paint scene = tvg_scene_new();
+    if (!scene) return;
+    float r = fminf(fmaxf(radius + shadow->spread, 0.0f), fminf(width, height) / 2.0f);
+    Tvg_Paint shape = tvg_shape_new();
+    if (!shape) {
+        tvg_paint_rel(scene);
+        return;
+    }
+    tvg_shape_append_rect(shape, box.x - shadow->spread, box.y + shadow->offset_y - shadow->spread,
+                          width, height, r, r, true);
+    set_fill(shape, shadow->color);
+    tvg_scene_add(scene, shape);
+    if (shadow->blur > 0.0f) tvg_scene_add_effect_gaussian_blur(scene, shadow->blur / 2.0f, 0, 0, 75);
+    tvg_scene_add(parent, scene);
+}
+
+// Una escena con la transformación del elemento (alrededor del centro de
+// su caja): mover, girar y escalar. NULL si no hace falta o no hay memoria.
+// Levantado (arrastrar y soltar): además se lleva su caja a (lift_x, lift_y).
+static Tvg_Paint push_transform(Tvg_Paint parent, uint32_t element_id, float out[6], bool lifted,
+                                float lift_x, float lift_y) {
+    TramaTransform t = TRAMA_TRANSFORM_IDENTITY;
+    if (!trama_ui_transform(element_id, &t) && !lifted) return NULL;
+    Clay_ElementData element = Clay_GetElementData((Clay_ElementId){ .id = element_id });
+    if (!element.found) return NULL;
+    Clay_BoundingBox box = element.boundingBox;
+    float cx = box.x + box.width / 2.0f;
+    float cy = box.y + box.height / 2.0f;
+    float tx = t.x + t.rel_x * box.width;
+    float ty = t.y + t.rel_y * box.height;
+    if (lifted) {
+        tx += lift_x - box.x;
+        ty += lift_y - box.y;
+    }
+    float radians = t.rotate * 3.14159265358979f / 180.0f;
+    float c = cosf(radians) * t.scale, s = sinf(radians) * t.scale;
+    // p' = R·S·(p - centro) + centro + movimiento
+    Tvg_Matrix m = {
+        c, -s, cx + tx - (c * cx - s * cy),
+        s, c, cy + ty - (s * cx + c * cy),
+        0.0f, 0.0f, 1.0f,
+    };
+    const float values[6] = { m.e11, m.e12, m.e13, m.e21, m.e22, m.e23 };
+    memcpy(out, values, sizeof values);
+    Tvg_Paint scene = tvg_scene_new();
+    if (!scene) return NULL;
+    tvg_paint_set_transform(scene, &m);
+    tvg_scene_add(parent, scene);
+    return scene;
+}
+
+// Lo abierto mientras se dibujan las órdenes: recortes (SCISSOR_START/END)
+// y transformaciones (OVERLAY_COLOR_START/END). Clay cierra la
+// transformación de un elemento que también recorta antes que su recorte:
+// se marca cerrada y sale cuando queda arriba.
+typedef struct {
+    Tvg_Paint paint;
+    bool transform;
+    bool closed;
+    MarkState marks;   // lo mismo para las huellas
+} Layer;
+
+// Huella de lo que hace verse así a una orden (sin su recorte ni su
+// transformación, que pone mark_rect).
+static uint64_t command_hash(const Clay_RenderCommand *command, bool own_clip) {
+    uint64_t h = hash_u64(HASH_SEED, (uint64_t)command->commandType);
+    h = hash_box(h, command->boundingBox);
+    switch (command->commandType) {
+        case CLAY_RENDER_COMMAND_TYPE_RECTANGLE: {
+            Clay_RectangleRenderData data = command->renderData.rectangle;
+            h = hash_color(h, data.backgroundColor);
+            h = hash_float(h, data.cornerRadius.topLeft);
+            const TramaShadowDraw *shadow = command->userData;
+            if (shadow && !own_clip) {
+                h = hash_float(hash_float(hash_float(h, shadow->offset_y), shadow->blur), shadow->spread);
+                h = hash_color(h, shadow->color);
+            }
+            break;
+        }
+        case CLAY_RENDER_COMMAND_TYPE_TEXT: {
+            Clay_TextRenderData data = command->renderData.text;
+            h = hash_bytes(h, data.stringContents.chars, (size_t)data.stringContents.length);
+            h = hash_color(h, data.textColor);
+            h = hash_u64(h, (uint64_t)data.fontSize << 32 | (uint64_t)data.fontId << 16 | data.letterSpacing);
+            const TramaTextRenderState *state = command->userData;
+            if (state) {
+                h = hash_u64(h, (uint64_t)state->underline | (uint64_t)state->selectable << 1 |
+                                (uint64_t)state->caret << 2 | (uint64_t)state->input << 3);
+                h = hash_u64(h, state->selection_start);
+                h = hash_u64(h, state->selection_end);
+                h = hash_u64(h, state->caret_offset);
+                h = hash_u64(h, state->source_offset + text_line_offset(&data, state));
+            }
+            break;
+        }
+        case CLAY_RENDER_COMMAND_TYPE_IMAGE: {
+            const TramaImageResource *image = command->renderData.image.imageData;
+            h = hash_color(h, command->renderData.image.backgroundColor);
+            if (image) {
+                // Un video publica cada cuadro nuevo en otra figura (video.c).
+                h = hash_u64(h, (uint64_t)(uintptr_t)image->picture);
+                h = hash_u64(h, (uint64_t)image->fit << 1 |
+                                (image->video && trama_video_has_controls(image->video) &&
+                                 !trama_video_playing(image->video)));
+            }
+            break;
+        }
+        case CLAY_RENDER_COMMAND_TYPE_BORDER: {
+            Clay_BorderRenderData data = command->renderData.border;
+            h = hash_color(h, data.color);
+            h = hash_float(h, data.cornerRadius.topLeft);
+            h = hash_u64(h, (uint64_t)data.width.left << 48 | (uint64_t)data.width.right << 32 |
+                            (uint64_t)data.width.top << 16 | data.width.bottom);
+            break;
+        }
+        case CLAY_RENDER_COMMAND_TYPE_CUSTOM: {
+            const TramaCanvasDraw *draw = command->renderData.custom.customData;
+            if (draw) {
+                h = hash_float(hash_u64(h, draw->count), draw->opacity);
+                if (draw->points) h = hash_bytes(h, draw->points, draw->count * sizeof(*draw->points));
+            }
+            break;
+        }
+        default:
+            break;
+    }
+    return h;
+}
+
+// La huella de una orden que dibuja: lo que pinta puede salirse de su caja
+// (sombras, letras que bajan o se inclinan, el cursor del texto).
+static void mark_command(TramaRenderer *renderer, const MarkState *state, const Clay_RenderCommand *command,
+                         bool own_clip) {
+    if (!renderer->damage) return;
+    Clay_BoundingBox box = command->boundingBox;
+    float grow = 1.0f, top = 0.0f, bottom = 0.0f;
+    bool blur = false;
+    if (command->commandType == CLAY_RENDER_COMMAND_TYPE_TEXT) {
+        grow = 2.0f + (float)command->renderData.text.fontSize * 0.3f;
+    } else if (command->commandType == CLAY_RENDER_COMMAND_TYPE_RECTANGLE && command->userData && !own_clip) {
+        const TramaShadowDraw *shadow = command->userData;
+        grow += fmaxf(0.0f, shadow->spread) + 1.5f * fmaxf(0.0f, shadow->blur);
+        top = fminf(0.0f, shadow->offset_y);
+        bottom = fmaxf(0.0f, shadow->offset_y);
+        blur = shadow->blur > 0.0f;
+    }
+    mark_rect(renderer, state, command_hash(command, own_clip), box.x - grow, box.y - grow + top,
+              box.x + box.width + grow, box.y + box.height + grow + bottom, blur);
+}
+
+// La sombra de un elemento que recorta lo suyo (va fuera del recorte).
+static void mark_own_clip_shadow(TramaRenderer *renderer, const MarkState *state, const Clay_RenderCommand *rect) {
+    if (!renderer->damage) return;
+    const TramaShadowDraw *shadow = rect->userData;
+    Clay_BoundingBox box = rect->boundingBox;
+    float grow = 1.0f + fmaxf(0.0f, shadow->spread) + 1.5f * fmaxf(0.0f, shadow->blur);
+    uint64_t h = hash_u64(command_hash(rect, false), 0x5348);   // "SH"
+    mark_rect(renderer, state, h, box.x - grow, box.y - grow + fminf(0.0f, shadow->offset_y),
+              box.x + box.width + grow, box.y + box.height + grow + fmaxf(0.0f, shadow->offset_y),
+              shadow->blur > 0.0f);
+}
+
+static void mul_matrix(const float a[6], const float b[6], float out[6]) {
+    // out = a · b (b se aplica primero)
+    float r[6] = {
+        a[0] * b[0] + a[1] * b[3], a[0] * b[1] + a[1] * b[4], a[0] * b[2] + a[1] * b[5] + a[2],
+        a[3] * b[0] + a[4] * b[3], a[3] * b[1] + a[4] * b[4], a[3] * b[2] + a[4] * b[5] + a[5],
+    };
+    memcpy(out, r, sizeof r);
+}
+
+// ---------------------------------------------------------------------------
+// Salidas (exit=)
+// ---------------------------------------------------------------------------
+//
+// De cada elemento con exit= se guarda (con una referencia de ThorVG) la
+// escena en la que se dibujó, con dónde estaba: la matriz y el recorte de
+// fuera y su caja. Si en el frame siguiente ya no está, se copia esa escena
+// (tvg_paint_duplicate: lo de antes se suelta al cambiar de frame) y la
+// copia, el "fantasma", se dibuja encima de todo mientras se va: se
+// desvanece, encoge o se desliza (trama_presence_sample) con la curva de su
+// salida. No depende del documento, que ya puede haberse liberado.
+
+#define TRAMA_MAX_GHOSTS 32
+
+typedef struct {
+    uint32_t id;
+    Tvg_Paint paint;          // con una referencia nuestra
+    float m[6];               // la matriz de fuera (local -> pantalla lógica)
+    float clip[4];            // el recorte de fuera (x0, y0, x1, y1 en pantalla)
+    Clay_BoundingBox box;     // su caja (en coordenadas locales)
+    TramaPresence presence;
+    TramaTransition transition;
+} Capture;
+
+typedef struct {
+    Capture where;            // dónde estaba y cómo se va (where.paint: la copia)
+    TramaMotion motion;       // 0 (en su sitio) -> 1 (se fue)
+} Ghost;
+
+struct TramaGhosts {
+    Capture *now, *before;    // las de este frame y las del anterior
+    size_t now_count, before_count, capacity;
+    Ghost ghosts[TRAMA_MAX_GHOSTS];
+    size_t ghost_count;
+};
+
+static void release_captures(Capture *captures, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        if (captures[i].paint) tvg_paint_unref(captures[i].paint, true);
+    }
+}
+
+static void release_ghost(Ghost *ghost) {
+    if (ghost->where.paint) tvg_paint_unref(ghost->where.paint, true);
+    ghost->where.paint = NULL;
+}
+
+void trama_renderer_forget_ghosts(TramaRenderer *renderer) {
+    struct TramaGhosts *g = renderer->ghosts;
+    if (!g) return;
+    release_captures(g->now, g->now_count);
+    release_captures(g->before, g->before_count);
+    for (size_t i = 0; i < g->ghost_count; i++) release_ghost(&g->ghosts[i]);
+    g->now_count = g->before_count = g->ghost_count = 0;
+}
+
+static void free_ghosts(TramaRenderer *renderer) {
+    trama_renderer_forget_ghosts(renderer);
+    if (renderer->ghosts) {
+        free(renderer->ghosts->now);
+        free(renderer->ghosts->before);
+        free(renderer->ghosts);
+        renderer->ghosts = NULL;
+    }
+}
+
+// Guarda la escena de un elemento con exit= (al abrirse su capa).
+static void capture_exit(TramaRenderer *renderer, uint32_t id, Tvg_Paint scene, const MarkState *outer,
+                         TramaPresence presence, const TramaTransition *transition) {
+    if (!renderer->ghosts) {
+        renderer->ghosts = calloc(1, sizeof *renderer->ghosts);
+        if (!renderer->ghosts) return;
+    }
+    struct TramaGhosts *g = renderer->ghosts;
+    if (g->now_count == g->capacity) {
+        size_t capacity = g->capacity ? g->capacity * 2 : 16;
+        Capture *now = realloc(g->now, capacity * sizeof *now);
+        Capture *before = now ? realloc(g->before, capacity * sizeof *before) : NULL;
+        if (now) g->now = now;
+        if (!now || !before) return;
+        g->before = before;
+        g->capacity = capacity;
+    }
+    Clay_ElementData element = Clay_GetElementData((Clay_ElementId){ .id = id });
+    if (!element.found) return;
+    tvg_paint_ref(scene);
+    Capture *c = &g->now[g->now_count++];
+    *c = (Capture){ .id = id, .paint = scene, .box = element.boundingBox, .presence = presence,
+                    .transition = *transition };
+    memcpy(c->m, outer->m, sizeof c->m);
+    memcpy(c->clip, outer->clip, sizeof c->clip);
+}
+
+static bool captured_now(const struct TramaGhosts *g, uint32_t id) {
+    for (size_t i = 0; i < g->now_count; i++) {
+        if (g->now[i].id == id) return true;
+    }
+    return false;
+}
+
+// Tras dibujar las órdenes: los que estaban y ya no están empiezan a irse;
+// los que vuelven dejan de irse.
+static void update_ghosts(struct TramaGhosts *g, double now) {
+    for (size_t i = 0; i < g->ghost_count;) {
+        if (captured_now(g, g->ghosts[i].where.id)) {
+            release_ghost(&g->ghosts[i]);
+            g->ghosts[i] = g->ghosts[--g->ghost_count];
+        } else {
+            i++;
+        }
+    }
+    for (size_t i = 0; i < g->before_count; i++) {
+        const Capture *gone = &g->before[i];
+        if (captured_now(g, gone->id) || g->ghost_count >= TRAMA_MAX_GHOSTS) continue;
+        Tvg_Paint copy = tvg_paint_duplicate(gone->paint);
+        if (!copy) continue;
+        tvg_paint_ref(copy);
+        Ghost *ghost = &g->ghosts[g->ghost_count++];
+        *ghost = (Ghost){ .where = *gone };
+        ghost->where.paint = copy;
+        trama_motion_to(&ghost->motion, 1.0f, now);
+    }
+    // Lo del frame anterior ya no hace falta: las de este pasan a ser las de antes.
+    release_captures(g->before, g->before_count);
+    Capture *swap = g->before;
+    g->before = g->now;
+    g->before_count = g->now_count;
+    g->now = swap;
+    g->now_count = 0;
+}
+
+static void render_ghosts(TramaRenderer *renderer, Tvg_Paint root) {
+    struct TramaGhosts *g = renderer->ghosts;
+    if (!g) return;
+    double now = trama_animation_frame_time();
+    update_ghosts(g, now);
+    for (size_t i = 0; i < g->ghost_count;) {
+        Ghost *ghost = &g->ghosts[i];
+        bool moving = trama_motion_step(&ghost->motion, &ghost->where.transition, now);
+        TramaTransform t = TRAMA_TRANSFORM_IDENTITY;
+        float opacity = 1.0f;
+        trama_presence_sample(ghost->where.presence, ghost->motion.value, &t, &opacity);
+        if (!moving || opacity <= 0.002f) {
+            release_ghost(ghost);
+            g->ghosts[i] = g->ghosts[--g->ghost_count];
+            continue;
+        }
+        i++;
+        trama_animation_keep_running();
+        const Capture *w = &ghost->where;
+        Tvg_Paint copy = tvg_paint_duplicate(w->paint);
+        Tvg_Paint clipped = copy ? push_clip(root, w->clip[0], w->clip[1], w->clip[2] - w->clip[0],
+                                             w->clip[3] - w->clip[1], 0.0f) : NULL;
+        Tvg_Paint moved = clipped ? tvg_scene_new() : NULL;
+        if (!moved) {
+            if (copy) tvg_paint_rel(copy);
+            continue;
+        }
+        // fuera · (escala alrededor del centro de su caja y desplazamiento)
+        float cx = w->box.x + w->box.width / 2.0f, cy = w->box.y + w->box.height / 2.0f;
+        float local[6] = { t.scale, 0.0f, cx + t.x - t.scale * cx, 0.0f, t.scale, cy + t.y - t.scale * cy };
+        float m[6];
+        mul_matrix(w->m, local, m);
+        Tvg_Matrix matrix = { m[0], m[1], m[2], m[3], m[4], m[5], 0.0f, 0.0f, 1.0f };
+        tvg_paint_set_transform(moved, &matrix);
+        tvg_paint_set_opacity(moved, (uint8_t)lroundf(fminf(1.0f, opacity) * 255.0f));
+        tvg_scene_add(moved, copy);
+        tvg_scene_add(clipped, moved);
+        // Su huella cambia cada frame (se repinta) y desaparece al terminar.
+        MarkState marks = { .clip = { w->clip[0], w->clip[1], w->clip[2], w->clip[3] }, .state = 0x47484f53 };   // "GHOS"
+        memcpy(marks.m, m, sizeof marks.m);
+        const float grow = 128.0f;   // sombras (shadow-2xl: 25 px abajo y 50 de desenfoque, ×1,5)
+        mark_rect(renderer, &marks, hash_float(hash_float(HASH_SEED, ghost->motion.value), (float)w->id),
+                  w->box.x - grow, w->box.y - grow, w->box.x + w->box.width + grow,
+                  w->box.y + w->box.height + grow, true);
+    }
+}
+
 static void render_commands(TramaRenderer *renderer, Tvg_Paint root, Clay_RenderCommandArray commands) {
-    Tvg_Paint stack[TRAMA_MAX_CLIP_DEPTH + 1] = { root };
+    // Lo levantado (arrastrar y soltar) se dibuja aquí, encima de todo.
+    Tvg_Paint top = tvg_scene_new();
+    Layer stack[TRAMA_MAX_CLIP_DEPTH + 1] = { {
+        .paint = root,
+        .marks = { .m = { 1, 0, 0, 0, 1, 0 }, .clip = { 0, 0, (float)renderer->width, (float)renderer->height },
+                   .state = HASH_SEED },
+    } };
     int depth = 0;
     int ignored_clips = 0;
+    int ignored_transforms = 0;
     for (int32_t i = 0; i < commands.length; i++) {
         Clay_RenderCommand *command = Clay_RenderCommandArray_Get(&commands, i);
         Clay_BoundingBox box = command->boundingBox;
-        Tvg_Paint parent = stack[depth];
+        Tvg_Paint parent = stack[depth].paint;
         switch (command->commandType) {
             case CLAY_RENDER_COMMAND_TYPE_RECTANGLE: {
                 Clay_RectangleRenderData data = command->renderData.rectangle;
+                // La sombra de un elemento que recorta lo suyo ya se dibujó
+                // al abrir su recorte (SCISSOR_START).
+                bool own_clip = i > 0 &&
+                    Clay_RenderCommandArray_Get(&commands, i - 1)->commandType == CLAY_RENDER_COMMAND_TYPE_SCISSOR_START &&
+                    Clay_RenderCommandArray_Get(&commands, i - 1)->id == command->id;
+                if (command->userData && !own_clip) {
+                    render_shadow(parent, box, data.cornerRadius.topLeft, command->userData);
+                }
+                mark_command(renderer, &stack[depth].marks, command, own_clip);
                 add_rect(
                     parent,
                     box.x,
@@ -457,19 +1384,108 @@ static void render_commands(TramaRenderer *renderer, Tvg_Paint root, Clay_Render
             }
             case CLAY_RENDER_COMMAND_TYPE_TEXT:
                 render_text_command(renderer, parent, command);
+                mark_command(renderer, &stack[depth].marks, command, false);
                 break;
             case CLAY_RENDER_COMMAND_TYPE_IMAGE:
                 render_image_command(parent, command);
+                mark_command(renderer, &stack[depth].marks, command, false);
                 break;
             case CLAY_RENDER_COMMAND_TYPE_BORDER:
                 render_border_command(parent, command);
+                mark_command(renderer, &stack[depth].marks, command, false);
+                break;
+            case CLAY_RENDER_COMMAND_TYPE_CUSTOM:
+                render_canvas_command(parent, command);
+                mark_command(renderer, &stack[depth].marks, command, false);
+                break;
+            case CLAY_RENDER_COMMAND_TYPE_OVERLAY_COLOR_START: {
+                // Lleno: se ignora (lo de dentro se dibuja sin moverse). Sin
+                // transformación, una capa que dibuja en la de abajo, para
+                // que su END cierre la suya y no otra.
+                if (depth >= TRAMA_MAX_CLIP_DEPTH) {
+                    ignored_transforms++;
+                    break;
+                }
+                float m[6] = { 1, 0, 0, 0, 1, 0 };
+                float lift_x = 0.0f, lift_y = 0.0f;
+                bool lifted = top && trama_ui_lifted(command->id, &lift_x, &lift_y);
+                Tvg_Paint moved = push_transform(lifted ? top : parent, command->id, m, lifted, lift_x, lift_y);
+                if (!moved) lifted = false;
+                // Con exit=: una escena propia (aunque no se mueva) que se guarda.
+                TramaPresence presence;
+                TramaTransition exit_transition;
+                if (trama_ui_exit(command->id, &presence, &exit_transition)) {
+                    if (!moved) {
+                        moved = tvg_scene_new();
+                        if (moved) tvg_scene_add(parent, moved);
+                    }
+                    if (moved) capture_exit(renderer, command->id, moved, &stack[depth].marks, presence, &exit_transition);
+                }
+                // Levantado: fuera de los recortes y transformaciones de fuera.
+                const MarkState *outer = lifted ? &stack[0].marks : &stack[depth].marks;
+                MarkState marks = *outer;
+                if (lifted) marks.state = hash_u64(marks.state, 0x4c494654);   // "LIFT"
+                if (moved) {
+                    mul_matrix(outer->m, m, marks.m);
+                    for (int k = 0; k < 6; k++) marks.state = hash_float(marks.state, m[k]);
+                }
+                stack[depth + 1] = (Layer){ .paint = moved ? moved : parent, .transform = true, .marks = marks };
+                depth++;
+                break;
+            }
+            case CLAY_RENDER_COMMAND_TYPE_OVERLAY_COLOR_END:
+                if (ignored_transforms > 0) {
+                    ignored_transforms--;
+                    break;
+                }
+                for (int d = depth; d > 0; d--) {
+                    if (stack[d].transform && !stack[d].closed) {
+                        stack[d].closed = true;
+                        break;
+                    }
+                }
+                while (depth > 0 && stack[depth].transform && stack[depth].closed) depth--;
                 break;
             case CLAY_RENDER_COMMAND_TYPE_SCISSOR_START: {
+                // Un elemento que recorta (un campo, un <scroll>) da su
+                // recorte antes que su fondo: su sombra va debajo, fuera.
+                if (i + 1 < commands.length) {
+                    Clay_RenderCommand *next = Clay_RenderCommandArray_Get(&commands, i + 1);
+                    if (next->commandType == CLAY_RENDER_COMMAND_TYPE_RECTANGLE && next->id == command->id &&
+                        next->userData) {
+                        render_shadow(parent, next->boundingBox, next->renderData.rectangle.cornerRadius.topLeft,
+                                      next->userData);
+                        mark_own_clip_shadow(renderer, &stack[depth].marks, next);
+                    }
+                }
+                // Recorta con las esquinas del elemento (las de su fondo).
+                float clip_radius = 0.0f;
+                if (i + 1 < commands.length) {
+                    Clay_RenderCommand *next = Clay_RenderCommandArray_Get(&commands, i + 1);
+                    if (next->commandType == CLAY_RENDER_COMMAND_TYPE_RECTANGLE && next->id == command->id) {
+                        clip_radius = next->renderData.rectangle.cornerRadius.topLeft;
+                    }
+                }
                 Tvg_Paint clipped = depth < TRAMA_MAX_CLIP_DEPTH
-                    ? push_clip(parent, box.x, box.y, box.width, box.height)
+                    ? push_clip(parent, box.x, box.y, box.width, box.height, clip_radius)
                     : NULL;
                 if (clipped) {
-                    stack[++depth] = clipped;
+                    // El recorte en pantalla: la caja transformada (su
+                    // contorno) dentro del recorte de fuera.
+                    MarkState marks = stack[depth].marks;
+                    const float *m = marks.m;
+                    float xs[4] = { box.x, box.x + box.width, box.x, box.x + box.width };
+                    float ys[4] = { box.y, box.y, box.y + box.height, box.y + box.height };
+                    float c[4] = { INFINITY, INFINITY, -INFINITY, -INFINITY };
+                    for (int k = 0; k < 4; k++) {
+                        float px = m[0] * xs[k] + m[1] * ys[k] + m[2], py = m[3] * xs[k] + m[4] * ys[k] + m[5];
+                        c[0] = fminf(c[0], px); c[1] = fminf(c[1], py);
+                        c[2] = fmaxf(c[2], px); c[3] = fmaxf(c[3], py);
+                    }
+                    marks.clip[0] = fmaxf(marks.clip[0], c[0]); marks.clip[1] = fmaxf(marks.clip[1], c[1]);
+                    marks.clip[2] = fminf(marks.clip[2], c[2]); marks.clip[3] = fminf(marks.clip[3], c[3]);
+                    marks.state = hash_box(hash_u64(marks.state, 0x434c4950), box);   // "CLIP"
+                    stack[++depth] = (Layer){ .paint = clipped, .marks = marks };
                 } else {
                     ignored_clips++;
                 }
@@ -478,22 +1494,33 @@ static void render_commands(TramaRenderer *renderer, Tvg_Paint root, Clay_Render
             case CLAY_RENDER_COMMAND_TYPE_SCISSOR_END:
                 if (ignored_clips > 0) {
                     ignored_clips--;
-                } else if (depth > 0) {
-                    depth--;
+                } else {
+                    while (depth > 0 && stack[depth].transform && stack[depth].closed) depth--;
+                    if (depth > 0 && !stack[depth].transform) depth--;
+                    while (depth > 0 && stack[depth].transform && stack[depth].closed) depth--;
                 }
                 break;
             default:
                 break;
         }
     }
+    if (top) tvg_scene_add(root, top);
 }
 
 // ---------------------------------------------------------------------------
-// Barras de desplazamiento, menú contextual e inspector
+// Barras de desplazamiento y menú contextual
 // ---------------------------------------------------------------------------
 
-static void render_scrollbars(Tvg_Paint root) {
-    TramaScrollbarInfo scrollbars[MARKUP_MAX_NODES];
+// Lo que se dibuja encima de todo (barras, menú, visor): sin recortes.
+static MarkState screen_marks(const TramaRenderer *renderer) {
+    return (MarkState){ .m = { 1, 0, 0, 0, 1, 0 },
+                        .clip = { 0, 0, (float)renderer->width, (float)renderer->height },
+                        .state = 0x4f564552 };   // "OVER"
+}
+
+static void render_scrollbars(TramaRenderer *renderer, Tvg_Paint root) {
+    MarkState marks = screen_marks(renderer);
+    TramaScrollbarInfo scrollbars[TRAMA_MAX_SCROLLS];
     size_t count = trama_ui_get_scrollbar_info(scrollbars, sizeof(scrollbars) / sizeof(scrollbars[0]));
     const TramaTheme *theme = trama_theme_get();
     for (size_t i = 0; i < count; i++) {
@@ -505,6 +1532,13 @@ static void render_scrollbars(Tvg_Paint root) {
                  3.0f, theme->scroll_track);
         add_rect(root, scroll.thumb.x, scroll.thumb.y, scroll.thumb.width, scroll.thumb.height,
                  3.0f, theme->scroll_thumb);
+        Area area = { 0 };
+        area_add(&area, scroll.track.x, scroll.track.y, scroll.track.x + scroll.track.width,
+                 scroll.track.y + scroll.track.height);
+        area_add(&area, scroll.thumb.x, scroll.thumb.y, scroll.thumb.x + scroll.thumb.width,
+                 scroll.thumb.y + scroll.thumb.height);
+        mark_rect(renderer, &marks, hash_box(hash_box(HASH_SEED, scroll.track), scroll.thumb),
+                  area.x0 - 1.0f, area.y0 - 1.0f, area.x1 + 1.0f, area.y1 + 1.0f, false);
     }
 }
 
@@ -512,97 +1546,111 @@ static void render_context_menu(TramaRenderer *renderer, Tvg_Paint root, const T
     if (!menu || !menu->visible) {
         return;
     }
+    if (renderer->damage) {
+        MarkState marks = screen_marks(renderer);
+        uint64_t h = hash_u64(HASH_SEED, (uint64_t)(uint32_t)menu->x << 32 | (uint32_t)menu->y);
+        h = hash_u64(h, (uint64_t)(uint32_t)menu->width << 32 | (uint32_t)menu->row_count);
+        h = hash_u64(h, (uint64_t)(int64_t)trama_context_menu_row_at(menu, menu->mouse_x, menu->mouse_y));
+        for (int i = 0; i < menu->row_count; i++) {
+            const TramaMenuRow *row = &menu->rows[i];
+            h = hash_u64(h, (uint64_t)row->separator | (uint64_t)row->disabled << 1);
+            h = hash_bytes(h, row->label, strlen(row->label));
+        }
+        mark_rect(renderer, &marks, h, (float)menu->x - 2.0f, (float)menu->y - 2.0f,
+                  (float)(menu->x + menu->width) + 2.0f, (float)(menu->y + trama_context_menu_height(menu)) + 2.0f,
+                  false);
+    }
     const TramaTheme *theme = trama_theme_get();
     const float x = (float)menu->x;
-    const float y = (float)menu->y;
-    add_rect(root, x, y, TRAMA_CONTEXT_MENU_WIDTH, TRAMA_CONTEXT_MENU_HEIGHT, 7.0f,
+    const float width = (float)menu->width;
+    add_rect(root, x, (float)menu->y, width, (float)trama_context_menu_height(menu), 7.0f,
              theme->context_background);
-
-    const char *items[] = {
-        menu->inspector_enabled ? "Inspector: on" : "Inspector: off",
-        "Lower opacity (-10%)",
-        "Raise opacity (+10%)",
-        "Reset opacity"
-    };
-    const int items_y = menu->y + TRAMA_CONTEXT_MENU_PADDING + TRAMA_CONTEXT_MENU_HEADER_HEIGHT;
-    int hovered_row = -1;
-    if (menu->mouse_x >= menu->x && menu->mouse_x < menu->x + TRAMA_CONTEXT_MENU_WIDTH &&
-        menu->mouse_y >= items_y) {
-        hovered_row = (menu->mouse_y - items_y) / TRAMA_CONTEXT_MENU_ROW_HEIGHT;
-        if (hovered_row >= TRAMA_CONTEXT_MENU_ROW_COUNT) {
-            hovered_row = -1;
+    const int hovered_row = trama_context_menu_row_at(menu, menu->mouse_x, menu->mouse_y);
+    float row_y = (float)(menu->y + TRAMA_CONTEXT_MENU_PADDING);
+    for (int i = 0; i < menu->row_count; i++) {
+        const TramaMenuRow *row = &menu->rows[i];
+        const float height = (float)trama_context_menu_row_height(row);
+        if (row->separator) {
+            Clay_Color line = theme->context_header;
+            line.a *= 0.35f;
+            add_rect(root, x + 8.0f, row_y + height * 0.5f - 0.5f, width - 16.0f, 1.0f, 0.0f, line);
+        } else {
+            if (i == hovered_row) {
+                add_rect(root, x + 4.0f, row_y, width - 8.0f, height, 4.0f, theme->context_highlight);
+            }
+            Clay_Color color = i == hovered_row ? theme->context_text_hover : theme->context_text;
+            if (row->disabled) color.a *= 0.45f;
+            add_text(renderer, root, row->label, strlen(row->label), theme->context_item_size,
+                     x + TRAMA_CONTEXT_MENU_PADDING, row_y + 19.0f, color);
         }
-    }
-
-    char opacity_label[40];
-    snprintf(opacity_label, sizeof(opacity_label), "Window opacity: %d%%",
-             (int)(menu->opacity * 100.0f + 0.5f));
-    add_text(renderer, root, opacity_label, strlen(opacity_label), theme->context_header_size,
-             x + TRAMA_CONTEXT_MENU_PADDING, y + TRAMA_CONTEXT_MENU_PADDING + 17.0f,
-             theme->context_header);
-
-    for (int i = 0; i < TRAMA_CONTEXT_MENU_ROW_COUNT; i++) {
-        float row_y = (float)(items_y + i * TRAMA_CONTEXT_MENU_ROW_HEIGHT);
-        if (i == hovered_row) {
-            add_rect(root, x + 4.0f, row_y, TRAMA_CONTEXT_MENU_WIDTH - 8.0f,
-                     TRAMA_CONTEXT_MENU_ROW_HEIGHT, 4.0f, theme->context_highlight);
-        }
-        add_text(renderer, root, items[i], strlen(items[i]), theme->context_item_size,
-                 x + TRAMA_CONTEXT_MENU_PADDING, row_y + 19.0f,
-                 i == hovered_row ? theme->context_text_hover : theme->context_text);
+        row_y += height;
     }
 }
 
-static void render_inspector_panel(
-    TramaRenderer *renderer,
-    Tvg_Paint root,
-    const TramaInspectorPanel *panel
-) {
-    if (!panel || !panel->visible || !panel->text || !panel->text[0]) {
-        return;
-    }
+// Visor de fotogramas, arriba a la izquierda: fps, tiempos y una barra por
+// frame (los últimos 120). La altura es lo que duró el frame; la parte clara
+// de abajo, lo que trabajó (el resto es esperar al vsync). Las barras van en
+// cuatro figuras (a tiempo, justo, tarde y el trabajo), no una por frame.
+static void render_frame_stats(TramaRenderer *renderer, Tvg_Paint root, const TramaFrameStats *stats) {
+    if (!stats || !stats->visible) return;
     const TramaTheme *theme = trama_theme_get();
-    const int margin = TRAMA_INSPECTOR_PANEL_MARGIN;
-    int x = renderer->width - TRAMA_INSPECTOR_PANEL_WIDTH - margin;
-    if (x < margin) {
-        x = margin;
+    const float bar = 1.5f, graph_h = 28.0f, x = 8.0f, y = 8.0f;
+    // Ancho: el de la gráfica o el de la línea de partes, si es más larga.
+    const float width = fmaxf(16.0f + bar * TRAMA_FRAME_STATS_HISTORY,
+                              16.0f + measure_width(renderer, stats->phases, 10.0f)), height = 88.0f;
+    const float limit_ms = 50.0f;   // la gráfica llega hasta 50 ms (20 fps)
+    if (renderer->width < (int)(width + x) || renderer->height < (int)(height + y)) return;
+    if (renderer->damage) {
+        // Cambia en cada frame (la gráfica): se repinta solo su recuadro.
+        MarkState marks = screen_marks(renderer);
+        uint64_t h = hash_u64(HASH_SEED, (uint64_t)stats->next << 32 | stats->count);
+        h = hash_bytes(h, stats->title, strlen(stats->title));
+        h = hash_bytes(h, stats->detail, strlen(stats->detail));
+        h = hash_bytes(h, stats->phases, strlen(stats->phases));
+        h = hash_bytes(h, stats->frame_ms, sizeof(stats->frame_ms));
+        mark_rect(renderer, &marks, h, x - 1.0f, y - 1.0f, x + width + 1.0f, y + height + 1.0f, false);
     }
-    int width = renderer->width - x - margin;
-    int available_height = renderer->height - 2 * margin;
-    if (width <= 0 || available_height <= 44) {
-        return;
-    }
-    size_t line_count = 1;
-    for (const char *cursor = panel->text; *cursor; cursor++) {
-        line_count += *cursor == '\n';
-    }
-    int desired_height = 42 + (int)line_count * TRAMA_INSPECTOR_PANEL_ROW_HEIGHT;
-    int height = desired_height < available_height ? desired_height : available_height;
-    add_rect(root, (float)x, (float)margin, (float)width, (float)height, 7.0f,
-             theme->inspector_background);
-    const char *title = "Inspector";
-    add_text(renderer, root, title, strlen(title), theme->inspector_title_size,
-             (float)(x + 12), (float)(margin + 22), theme->inspector_title);
+    add_rect(root, x, y, width, height, 6.0f, theme->inspector_background);
+    char title[48];
+    snprintf(title, sizeof title, "%s \xC2\xB7 %s", stats->title, renderer->gpu ? "GPU" : "CPU");
+    add_text(renderer, root, title, strlen(title), 15.0f, x + 8.0f, y + 19.0f, theme->inspector_title);
+    add_text(renderer, root, stats->detail, strlen(stats->detail), 10.0f, x + 8.0f, y + 34.0f,
+             theme->inspector_line);
+    add_text(renderer, root, stats->phases, strlen(stats->phases), 10.0f, x + 8.0f, y + 48.0f,
+             theme->inspector_line);
 
-    Tvg_Paint lines = push_clip(root, (float)(x + 8), (float)(margin + 30),
-                                (float)(width - 16), (float)(height - 34));
-    if (!lines) {
-        return;
-    }
-    int row = 0;
-    const char *line = panel->text;
-    while (*line && margin + 43 + row * TRAMA_INSPECTOR_PANEL_ROW_HEIGHT < margin + height) {
-        const char *end = strchr(line, '\n');
-        size_t length = end ? (size_t)(end - line) : strlen(line);
-        add_text(renderer, lines, line, length, theme->inspector_line_size, (float)(x + 12),
-                 (float)(margin + 45 + row * TRAMA_INSPECTOR_PANEL_ROW_HEIGHT),
-                 theme->inspector_line);
-        row++;
-        if (!end) {
-            break;
+    const float base = y + height - 6.0f;   // abajo de la gráfica
+    static const Clay_Color colors[4] = {
+        { 90, 200, 120, 255 },   // a tiempo para 60 Hz (<= 16.7 ms)
+        { 235, 190, 70, 255 },   // hasta 33.3 ms (30 fps)
+        { 235, 90, 80, 255 },    // más
+        { 255, 255, 255, 110 },  // el trabajo, encima
+    };
+    Tvg_Paint shapes[4] = { NULL, NULL, NULL, NULL };
+    for (unsigned i = 0; i < stats->count; i++) {
+        // De la más vieja (izquierda) a la más nueva (derecha).
+        unsigned at = (stats->next + TRAMA_FRAME_STATS_HISTORY - stats->count + i) % TRAMA_FRAME_STATS_HISTORY;
+        float ms = stats->frame_ms[at];
+        int kind = ms <= 16.7f ? 0 : (ms <= 33.4f ? 1 : 2);
+        if (!shapes[kind]) shapes[kind] = tvg_shape_new();
+        if (!shapes[kind]) continue;
+        float h = fminf(ms, limit_ms) / limit_ms * graph_h;
+        float bx = x + 8.0f + bar * (float)(TRAMA_FRAME_STATS_HISTORY - stats->count + i);
+        tvg_shape_append_rect(shapes[kind], bx, base - h, bar, fmaxf(h, 1.0f), 0.0f, 0.0f, true);
+        float w = fminf(stats->work_ms[at], limit_ms) / limit_ms * graph_h;
+        if (w >= 0.5f) {
+            if (!shapes[3]) shapes[3] = tvg_shape_new();
+            if (shapes[3]) tvg_shape_append_rect(shapes[3], bx, base - w, bar, w, 0.0f, 0.0f, true);
         }
-        line = end + 1;
     }
+    for (int k = 0; k < 4; k++) {
+        if (!shapes[k]) continue;
+        set_fill(shapes[k], colors[k]);
+        tvg_scene_add(root, shapes[k]);
+    }
+    // Línea de 16.7 ms (60 fps).
+    add_rect(root, x + 8.0f, base - 16.7f / limit_ms * graph_h, bar * TRAMA_FRAME_STATS_HISTORY, 1.0f, 0.0f,
+             (Clay_Color){ 255, 255, 255, 70 });
 }
 
 // ---------------------------------------------------------------------------
@@ -618,23 +1666,24 @@ bool trama_renderer_resize(TramaRenderer *renderer, int width, int height, float
     if (pixel_width <= 0 || pixel_height <= 0 || pixel_width > 16384 || pixel_height > 16384) {
         return false;
     }
+    if (renderer->gpu) {
+        // Pinta en la ventana (framebuffer 0 del contexto de OpenGL, que
+        // está activo); no hay `pixels`.
+        if (tvg_glcanvas_set_target(renderer->canvas, NULL, NULL, renderer->gl_context, 0, (uint32_t)pixel_width,
+                                    (uint32_t)pixel_height, TVG_COLORSPACE_ABGR8888S) != TVG_RESULT_SUCCESS) {
+            return false;
+        }
+        renderer->redraw_all = true;
+        renderer->width = width;
+        renderer->height = height;
+        renderer->pixel_width = pixel_width;
+        renderer->pixel_height = pixel_height;
+        renderer->scale = scale;
+        return true;
+    }
     uint32_t *pixels = calloc((size_t)pixel_width * (size_t)pixel_height, sizeof(*pixels));
     if (!pixels) {
         return false;
-    }
-    SDL_Texture *texture = NULL;
-    if (renderer->sdl) {
-        texture = SDL_CreateTexture(
-            renderer->sdl,
-            SDL_PIXELFORMAT_ARGB8888,
-            SDL_TEXTUREACCESS_STREAMING,
-            pixel_width,
-            pixel_height
-        );
-        if (!texture) {
-            free(pixels);
-            return false;
-        }
     }
     if (tvg_swcanvas_set_target(
             renderer->canvas,
@@ -645,17 +1694,11 @@ bool trama_renderer_resize(TramaRenderer *renderer, int width, int height, float
             TVG_COLORSPACE_ARGB8888
         ) != TVG_RESULT_SUCCESS) {
         free(pixels);
-        if (texture) {
-            SDL_DestroyTexture(texture);
-        }
         return false;
     }
     free(renderer->pixels);
-    if (renderer->texture) {
-        SDL_DestroyTexture(renderer->texture);
-    }
     renderer->pixels = pixels;
-    renderer->texture = texture;
+    renderer->redraw_all = true;
     renderer->width = width;
     renderer->height = height;
     renderer->pixel_width = pixel_width;
@@ -664,30 +1707,32 @@ bool trama_renderer_resize(TramaRenderer *renderer, int width, int height, float
     return true;
 }
 
-bool trama_renderer_initialize(
-    TramaRenderer *renderer,
-    SDL_Renderer *sdl,
-    const char *font_path,
-    int width,
-    int height,
-    float scale
-) {
+static bool renderer_start(TramaRenderer *renderer, const char *font_path, int width, int height, float scale,
+                           void *gl_context) {
     memset(renderer, 0, sizeof(*renderer));
-    renderer->sdl = sdl;
+    renderer->gpu = gl_context != NULL;
+    renderer->gl_context = gl_context;
     if (!trama_graphics_acquire()) {
         fprintf(stderr, "Could not start the ThorVG engine\n");
         return false;
     }
     renderer->graphics_acquired = true;
-    renderer->canvas = tvg_swcanvas_create(TVG_ENGINE_OPTION_DEFAULT);
+    // Pintar solo lo que cambia; TRAMA_REDRAW=full pinta siempre todo (para
+    // comparar o si algo se viera mal). Sin memoria para las huellas, todo.
+    const char *redraw = getenv("TRAMA_REDRAW");
+    renderer->partial = !(redraw && strcmp(redraw, "full") == 0);
+    renderer->damage = calloc(1, sizeof(*renderer->damage));
+    renderer->canvas = renderer->gpu ? tvg_glcanvas_create(TVG_ENGINE_OPTION_DEFAULT)
+                                     : tvg_swcanvas_create(TVG_ENGINE_OPTION_DEFAULT);
     if (!renderer->canvas) {
-        fprintf(stderr, "Could not create the ThorVG canvas\n");
+        fprintf(stderr, "Could not create the ThorVG %s canvas\n", renderer->gpu ? "OpenGL" : "CPU");
         return false;
     }
     if (!font_path || tvg_font_load(font_path) != TVG_RESULT_SUCCESS) {
         fprintf(stderr, "Could not load the configured font: %s\n", font_path ? font_path : "(none)");
         return false;
     }
+    snprintf(renderer->font_path, sizeof renderer->font_path, "%s", font_path);
     renderer->measure_left = tvg_text_new();
     renderer->measure_right = tvg_text_new();
     if (!renderer->measure_left || !renderer->measure_right ||
@@ -700,93 +1745,97 @@ bool trama_renderer_initialize(
     // solo recalcula la línea cuando cambia el texto o el tamaño.
     tvg_text_align(renderer->measure_right, 1.0f, 0.0f);
     if (!trama_renderer_resize(renderer, width, height, scale)) {
-        fprintf(stderr, "Could not create the %dx%d canvas: %s\n", width, height, SDL_GetError());
+        fprintf(stderr, "Could not create the %dx%d canvas\n", width, height);
         return false;
     }
     return true;
 }
 
-// Flecha del cursor propio: borde negro y relleno blanco, con la punta en
-// (cursor_x, cursor_y). La flecha (cóncava) son dos triángulos: la cabeza y
-// el rabo.
-static void render_cursor(TramaRenderer *renderer) {
-    int out_w = 0, out_h = 0;
-    if (SDL_GetRendererOutputSize(renderer->sdl, &out_w, &out_h) != 0 || renderer->width <= 0 ||
-        renderer->height <= 0) return;
-    float sx = (float)out_w / (float)renderer->width, sy = (float)out_h / (float)renderer->height;
-    float px = renderer->cursor_x * sx, py = renderer->cursor_y * sy;
-    float u = sx > 1.0f ? sx : 1.0f;   // tamaño en píxeles reales (más grande en HiDPI)
-    // cabeza: punta, abajo, derecha; rabo: un cuadrilátero en dos triángulos
-    static const float shape[] = {
-        0, 0,  0, 17,  12, 12,
-        4, 12,  7, 20,  10, 19,
-        4, 12,  10, 19,  7, 11,
-    };
-    // Borde: la silueta en negro, desplazada un poco en cuatro direcciones;
-    // encima, el relleno blanco.
-    static const float offsets[5][2] = { { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 }, { 0, 0 } };
-    SDL_Vertex v[9];
-    for (int pass = 0; pass < 5; pass++) {
-        SDL_Color color = pass < 4 ? (SDL_Color){ 0, 0, 0, 255 } : (SDL_Color){ 255, 255, 255, 255 };
-        for (int i = 0; i < 9; i++) {
-            v[i].position = (SDL_FPoint){ px + (shape[i * 2] + offsets[pass][0]) * u,
-                                          py + (shape[i * 2 + 1] + offsets[pass][1]) * u };
-            v[i].color = color;
-            v[i].tex_coord = (SDL_FPoint){ 0, 0 };
-        }
-        SDL_RenderGeometry(renderer->sdl, NULL, v, 9, NULL, 0);
+bool trama_renderer_initialize(TramaRenderer *renderer, const char *font_path, int width, int height, float scale) {
+    return renderer_start(renderer, font_path, width, height, scale, NULL);
+}
+
+bool trama_renderer_initialize_gl(TramaRenderer *renderer, const char *font_path, int width, int height, float scale,
+                                  void *gl_context) {
+    if (!gl_context) return false;
+    return renderer_start(renderer, font_path, width, height, scale, gl_context);
+}
+
+// Píxeles de `region` a cero.
+static void clear_region(TramaRenderer *renderer, TramaRegion region) {
+    for (int y = region.y; y < region.y + region.height; y++) {
+        memset(renderer->pixels + (size_t)y * (size_t)renderer->pixel_width + (size_t)region.x, 0,
+               (size_t)region.width * sizeof(*renderer->pixels));
     }
 }
 
 bool trama_renderer_draw(
     TramaRenderer *renderer,
     Clay_RenderCommandArray commands,
-    const TramaContextMenu *context_menu,
-    const TramaInspectorPanel *inspector_panel
+    const TramaContextMenu *context_menu
 ) {
-    // La escena del frame anterior se suelta entera (sus copias de imágenes
-    // y textos se liberan con ella).
-    if (renderer->frame) {
-        tvg_canvas_remove(renderer->canvas, renderer->frame);
-        renderer->frame = NULL;
-    }
+    double started = now_seconds();
+    TramaFrameStats *stats = renderer->frame_stats;
+    // La escena se arma aparte: si nada cambió, se tira y el canvas se
+    // queda con la del frame anterior (y `pixels` con sus píxeles).
     Tvg_Paint frame = tvg_scene_new();
     if (!frame) {
         return false;
     }
     tvg_paint_scale(frame, renderer->scale);
-    if (tvg_canvas_add(renderer->canvas, frame) != TVG_RESULT_SUCCESS) {
-        tvg_paint_rel(frame);
-        return false;
-    }
-    renderer->frame = frame;
-
+    damage_begin(renderer);
     add_rect(frame, 0.0f, 0.0f, (float)renderer->width, (float)renderer->height, 0.0f,
              trama_theme_get()->canvas);
     render_commands(renderer, frame, commands);
-    render_scrollbars(frame);
-    render_inspector_panel(renderer, frame, inspector_panel);
+    render_ghosts(renderer, frame);
+    render_scrollbars(renderer, frame);
     render_context_menu(renderer, frame, context_menu);
-
-    if (tvg_canvas_draw(renderer->canvas, true) != TVG_RESULT_SUCCESS ||
-        tvg_canvas_sync(renderer->canvas) != TVG_RESULT_SUCCESS) {
-        return false;
-    }
-    if (!renderer->sdl) {
+    render_frame_stats(renderer, frame, stats);
+    damage_finish(renderer);
+    double scene_done = now_seconds();
+    if (stats) trama_frame_stats_phase(stats, TRAMA_FRAME_PHASE_SCENE, scene_done - started);
+    if (renderer->region_count == 0) {
+        tvg_paint_rel(frame);
+        renderer->drawn_at = scene_done;
         return true;
     }
-    if (SDL_UpdateTexture(
-            renderer->texture,
-            NULL,
-            renderer->pixels,
-            renderer->pixel_width * (int)sizeof(uint32_t)
-        ) != 0 ||
-        SDL_RenderClear(renderer->sdl) != 0 ||
-        SDL_RenderCopy(renderer->sdl, renderer->texture, NULL, NULL) != 0) {
-        return false;
+
+    // Cada zona, con su viewport (se cambia con el canvas en reposo, antes
+    // de tocar la escena: ThorVG lo pide así).
+    for (int i = 0; i < renderer->region_count; i++) {
+        TramaRegion region = renderer->regions[i];
+        bool whole = region.width == renderer->pixel_width && region.height == renderer->pixel_height;
+        if (tvg_canvas_set_viewport(renderer->canvas, region.x, region.y, region.width, region.height) !=
+            TVG_RESULT_SUCCESS) {
+            if (i == 0) tvg_paint_rel(frame);
+            renderer->redraw_all = true;
+            return false;
+        }
+        if (i == 0) {
+            // La escena del frame anterior se suelta entera (sus copias de
+            // imágenes y textos se liberan con ella).
+            if (renderer->frame) {
+                tvg_canvas_remove(renderer->canvas, renderer->frame);
+                renderer->frame = NULL;
+            }
+            if (tvg_canvas_add(renderer->canvas, frame) != TVG_RESULT_SUCCESS) {
+                tvg_paint_rel(frame);
+                renderer->redraw_all = true;
+                return false;
+            }
+            renderer->frame = frame;
+        }
+        // ThorVG pinta encima de lo que hay y solo dentro del viewport (el
+        // clear de draw borraría todo el canvas).
+        if (!whole && renderer->pixels) clear_region(renderer, region);
+        if (tvg_canvas_draw(renderer->canvas, whole) != TVG_RESULT_SUCCESS ||
+            tvg_canvas_sync(renderer->canvas) != TVG_RESULT_SUCCESS) {
+            renderer->redraw_all = true;
+            return false;
+        }
     }
-    if (renderer->cursor_visible) render_cursor(renderer);
-    SDL_RenderPresent(renderer->sdl);
+    renderer->drawn_at = now_seconds();
+    if (stats) trama_frame_stats_phase(stats, TRAMA_FRAME_PHASE_RASTER, renderer->drawn_at - scene_done);
     return true;
 }
 
@@ -797,15 +1846,23 @@ void trama_renderer_destroy(TramaRenderer *renderer) {
     if (renderer->measure_left) {
         tvg_paint_rel(renderer->measure_left);
     }
+    for (size_t i = 0; i < TRAMA_FONT_COUNT - 1; i++) {
+        if (renderer->fonts[i].left) tvg_paint_rel(renderer->fonts[i].left);
+        if (renderer->fonts[i].right) tvg_paint_rel(renderer->fonts[i].right);
+    }
     if (renderer->measure_right) {
         tvg_paint_rel(renderer->measure_right);
+    }
+    free_ghosts(renderer);   // sus escenas llevan una referencia nuestra: siguen vivas sin el canvas
+    if (renderer->damage) {
+        free(renderer->damage->marks);
+        free(renderer->damage->previous);
+        free(renderer->damage->slots);
+        free(renderer->damage);
     }
     if (renderer->graphics_acquired) {
         trama_graphics_release();
     }
     free(renderer->pixels);
-    if (renderer->texture) {
-        SDL_DestroyTexture(renderer->texture);
-    }
     memset(renderer, 0, sizeof(*renderer));
 }

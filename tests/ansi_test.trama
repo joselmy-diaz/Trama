@@ -1,0 +1,5 @@
+<ui onkey="inc keys">
+    <context code="let a = 1" painted="" out="" keys="0"/>
+    <textarea id="editor" bind="code" colors="painted" height="120"/>
+    <text id="term" bind="out" ansi="true" selectable="true" font="mono"/>
+</ui>

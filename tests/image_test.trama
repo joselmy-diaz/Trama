@@ -4,7 +4,7 @@
     src="image.png"
     width="120"
     fit="cover"
-    onclick="inc count"/>
+    onClick="inc count"/>
   <image
     src="shark.jpeg"
     height="96"

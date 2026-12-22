@@ -1,0 +1,15 @@
+<!-- Capas, arrastrar y movimiento del layout (layers_test.c). -->
+<ui p-4 gap-4>
+  <row id="host" w-[300] h-[200] bg-surface>
+    <rect id="badge" absolute top-2 right-3 size-6 color="primary"/>
+  </row>
+  <column id="grow" w-[100] h-[40] bg-surface layout ease-spring duration-300/>
+  <column id="backdrop" fixed inset-0 bg-black/40 z-10/>
+  <column id="win" fixed anchor-center w-[200] h-[100] bg-surface z-20 drag>
+    <row id="bar" h-[30] drag-handle bg-primary/>
+    <button id="ok" w-[80] h-[30]>OK</button>
+  </column>
+  <column id="free" fixed top-[10] left-[10] w-[80] h-[60] bg-surface z-30 drag>
+    <button id="inside" w-[60] h-[30]>B</button>
+  </column>
+</ui>

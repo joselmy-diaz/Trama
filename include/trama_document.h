@@ -19,7 +19,10 @@ typedef enum {
     TRAMA_DOCUMENT_REBUILT,
     // Otro documento (navegación). Se reinicia el estado de la interfaz y no
     // se dibuja el frame, cuyos comandos apuntan al documento anterior.
-    TRAMA_DOCUMENT_REPLACED
+    TRAMA_DOCUMENT_REPLACED,
+    // El documento pide cerrar la ventana (p. ej. el script llamó a exit()):
+    // no se dibuja el frame y la app termina sin error.
+    TRAMA_DOCUMENT_CLOSE
 } TramaDocumentChange;
 
 typedef struct TramaDocumentSource {

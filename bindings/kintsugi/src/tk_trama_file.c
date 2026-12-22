@@ -40,6 +40,7 @@ int tk_trama_file_run(const char* path, const TkTramaFileOptions* options) {
         .capture_path = options->capture_path,
         .fullscreen = options->screen,
         .video_driver = options->screen ? trama_app_screen_driver() : NULL,
+        .max_fps = options->max_fps,
     };
     if (options->width > 0 && options->height > 0) {
         window.size_provided = true;

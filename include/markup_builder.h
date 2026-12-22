@@ -2,7 +2,7 @@
 #define TRAMA_MARKUP_BUILDER_H
 
 // Construcción de documentos desde código, sin texto de marcado. La usan los
-// lenguajes que alojan a Trama (p. ej. los scripts .pt de Kintsugi) para
+// lenguajes que alojan a Trama (p. ej. los scripts .pz de Kintsugi) para
 // convertir sus propios objetos en un MarkupDocument. Aplica las mismas reglas
 // que el parser: límites de tamaño, atributos duplicados y validación final.
 

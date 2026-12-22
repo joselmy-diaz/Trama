@@ -31,28 +31,6 @@ static bool grid_column_count(
     return true;
 }
 
-static bool node_index(
-    TramaBytecode *program,
-    const MarkupNode *node,
-    uint16_t *index,
-    char *error,
-    size_t error_size
-) {
-    for (size_t i = 0; i < program->node_count; i++) {
-        if (program->nodes[i] == node) {
-            *index = (uint16_t)i;
-            return true;
-        }
-    }
-    if (program->node_count >= MARKUP_MAX_NODES) {
-        snprintf(error, error_size, "too many nodes to compile to bytecode");
-        return false;
-    }
-    *index = (uint16_t)program->node_count;
-    program->nodes[program->node_count++] = node;
-    return true;
-}
-
 static bool emit_instruction(
     TramaBytecode *program,
     TramaBytecodeOpcode opcode,
@@ -60,21 +38,17 @@ static bool emit_instruction(
     char *error,
     size_t error_size
 ) {
-    uint16_t index = 0;
-    bool has_operand = node != NULL;
-    if (has_operand && !node_index(program, node, &index, error, error_size)) {
-        return false;
+    if (program->length == program->capacity) {
+        size_t capacity = program->capacity ? program->capacity * 2 : 64;
+        TramaBytecodeInstruction *grown = realloc(program->code, capacity * sizeof *grown);
+        if (!grown) {
+            snprintf(error, error_size, "out of memory for the layout");
+            return false;
+        }
+        program->code = grown;
+        program->capacity = capacity;
     }
-    size_t instruction_size = has_operand ? 3 : 1;
-    if (program->length + instruction_size > sizeof(program->bytes)) {
-        snprintf(error, error_size, "the bytecode program exceeds its capacity");
-        return false;
-    }
-    program->bytes[program->length++] = (uint8_t)opcode;
-    if (has_operand) {
-        program->bytes[program->length++] = (uint8_t)(index & 0xFF);
-        program->bytes[program->length++] = (uint8_t)(index >> 8);
-    }
+    program->code[program->length++] = (TramaBytecodeInstruction){ opcode, node };
     return true;
 }
 
@@ -175,10 +149,16 @@ bool trama_bytecode_compile_at_width(
         snprintf(error, error_size, "cannot compile an empty document");
         return false;
     }
-    memset(program, 0, sizeof(*program));
+    program->length = 0;
     if (!compile_node(program, root, viewport_width, error, error_size)) {
-        memset(program, 0, sizeof(*program));
+        program->length = 0;
         return false;
     }
     return true;
+}
+
+void trama_bytecode_free(TramaBytecode *program) {
+    if (!program) return;
+    free(program->code);
+    *program = (TramaBytecode){ 0 };
 }

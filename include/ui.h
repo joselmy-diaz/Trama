@@ -3,6 +3,7 @@
 
 #include "clay.h"
 #include "actions.h"
+#include "animation.h"
 #include "layout_bytecode.h"
 #include "markup.h"
 #include "text_render.h"
@@ -11,11 +12,15 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+// Lo más que se pega de una vez (Ctrl+V): un programa entero en un <textarea>.
+#define TRAMA_PASTE_MAX_LENGTH 65536
+// Zonas con desplazamiento a la vez en la ventana.
+#define TRAMA_MAX_SCROLLS 512
+
 typedef struct {
     bool mouse_pressed;
     bool mouse_released;
     bool mouse_clicked;
-    bool inspector_enabled;
     bool wheel_moved;
     bool key_pressed;
     bool key_released;
@@ -27,15 +32,23 @@ typedef struct {
     bool move_right;
     bool move_home;
     bool move_end;
+    bool move_up;
+    bool move_down;
+    bool newline;         // Enter (solo <textarea>)
+    bool tab;             // Tab (solo <textarea>)
     bool shift_down;
+    bool ctrl_down;
+    bool alt_down;
+    bool key_typed;       // una tecla bajó (también al mantenerla): onkey
     bool copy;
+    bool cut;
     bool paste;
     bool mouse_down;
     Clay_Vector2 mouse_position;
     Clay_Vector2 wheel_delta;
     char key_name[32];
     char text_input[TRAMA_CONTEXT_VALUE_LENGTH];
-    char paste_text[TRAMA_CONTEXT_VALUE_LENGTH];
+    char paste_text[TRAMA_PASTE_MAX_LENGTH];
     char input_error[128];
 } TramaEventState;
 
@@ -58,7 +71,7 @@ bool trama_ui_initialize(
 void trama_ui_destroy(void);
 void trama_ui_reset_page_state(void);
 // El árbol del documento se reconstruyó: olvida los punteros a nodos viejos
-// (selección de texto, inspector) pero conserva el foco del campo por bind.
+// (selección de texto) pero conserva el foco del campo por bind.
 void trama_ui_forget_nodes(void);
 // Ignora el clic que sigue pulsado tras cambiar de pagina hasta que se suelte.
 void trama_ui_filter_pointer_after_navigation(TramaEventState *events);
@@ -70,6 +83,39 @@ void trama_ui_update_scroll_containers(
 );
 bool trama_ui_validate_styles(const MarkupNode *root, char *error, size_t error_size);
 void trama_ui_begin_frame(int width, int height);
+// La etiqueta con `menu` más interior bajo el puntero en el último frame:
+// el valor del atributo, su id (NULL si no tiene) y el documento al que
+// pertenece. false si no hay ninguna (se usa el menú de la ventana).
+bool trama_ui_menu_target(const char **value, const char **element_id, TramaScope **scope);
+/** El cursor que pide la interfaz (resize: el de cambiar el tamaño). */
+typedef enum {
+    TRAMA_CURSOR_DEFAULT,
+    TRAMA_CURSOR_RESIZE_NWSE,   // esquina: ancho y alto
+    TRAMA_CURSOR_RESIZE_EW,     // borde derecho: ancho
+    TRAMA_CURSOR_RESIZE_NS,     // borde de abajo: alto
+    TRAMA_CURSOR_POINTER,       // la mano: botones y lo que tiene onClick
+    TRAMA_CURSOR_TEXT,
+    TRAMA_CURSOR_MOVE,
+    TRAMA_CURSOR_WAIT,
+    TRAMA_CURSOR_NOT_ALLOWED,   // disabled
+    TRAMA_CURSOR_COUNT
+} TramaCursor;
+/** El del último fotograma (lo pone trama_ui_build). */
+TramaCursor trama_ui_cursor(void);
+/** Un elemento con resize se soltó en este fotograma: lo que mide (para
+ *  el evento onresize). false si no. */
+bool trama_ui_resize_info(float *width, float *height);
+/** La tecla del fotograma (para onkey, onkeydown y onkeyup): su nombre de SDL
+ *  ("Return", "A", "Up"), el texto escrito, los modificadores y si un campo
+ *  (<input>, <textarea>) tiene el foco. false fuera de trama_ui_build. */
+typedef struct {
+    const char *key;
+    const char *text;
+    bool ctrl, shift, alt, field;
+} TramaKeyInfo;
+bool trama_ui_key_info(TramaKeyInfo *info);
+/** Lo que tiene el campo de onChange u onSubmit mientras se atiende; si no, NULL. */
+const char *trama_ui_field_value(void);
 bool trama_ui_build(
     const TramaBytecode *program,
     const TramaEventState *events,
@@ -82,8 +128,31 @@ bool trama_ui_copy_selection(
     char *text,
     size_t text_size
 );
-bool trama_ui_get_inspection_info(char *text, size_t text_size);
 Clay_RenderCommandArray trama_ui_end_frame(float delta_time);
 size_t trama_ui_get_scrollbar_info(TramaScrollbarInfo *items, size_t capacity);
+// La transformación (translate, scale, rotate, animate) del elemento con ese
+// id de Clay en el último fotograma. Los elementos que tienen una la
+// envuelven en OVERLAY_COLOR_START/END: el renderer la aplica a todo lo de
+// en medio. false si no tiene.
+bool trama_ui_transform(uint32_t element_id, TramaTransform *transform);
+/** ¿El elemento tiene exit= este frame? Su salida y la curva con la que se va. */
+bool trama_ui_exit(uint32_t element_id, TramaPresence *presence, TramaTransition *transition);
+/** ¿El elemento está levantado (se arrastra con draggable, o vuelve a su
+ *  sitio tras soltarlo)? Dónde va su esquina de arriba a la izquierda, en
+ *  pantalla: el renderer lo dibuja ahí, encima de todo y sin recortes. */
+bool trama_ui_lifted(uint32_t element_id, float *x, float *y);
+
+/** Lo que se arrastra (para los eventos ondragstart, ondragend, ondragenter,
+ *  ondragleave y ondrop). Los textos valen hasta el siguiente frame. */
+typedef struct {
+    const char *data;     // drag-data de lo arrastrado (o su id)
+    const char *source;   // id de lo arrastrado ("" si no tiene)
+    const char *type;     // su drag-type ("" si no tiene)
+    const char *target;   // id de la zona bajo el ratón ("" si no hay o no tiene)
+    bool dropped;         // se soltó sobre una zona (ondragend, ondrop)
+    float x, y;           // el ratón
+} TramaDragInfo;
+/** false si no se arrastra nada. */
+bool trama_ui_drag_info(TramaDragInfo *info);
 
 #endif

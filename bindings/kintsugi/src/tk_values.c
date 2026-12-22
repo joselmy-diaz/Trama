@@ -13,8 +13,74 @@ struct TkText {
     char* text;
 };
 
+static void retire(TkValues* values, char* text);
+
 void tk_values_init(TkValues* values, struct VM* vm) {
-    *values = (TkValues){ .vm = vm };
+    *values = (TkValues){ .vm = vm, .binds = KV_NULL };
+}
+
+void tk_values_bind_name(KValue object, const char* field, char* out, size_t size) {
+    unsigned char raw[sizeof object];
+    memcpy(raw, &object, sizeof object);
+    size_t at = 0;
+    out[at++] = TK_BIND_MARK;
+    for (size_t i = 0; i < sizeof raw; i++) at += (size_t)snprintf(out + at, size - at, "%02x", raw[i]);
+    snprintf(out + at, size - at, ".%s", field);
+}
+
+// Los objetos del documento de antes ya no se muestran: sus textos se sueltan
+// (si no, una lista que cambia los iría acumulando).
+void tk_values_set_binds(TkValues* values, KValue binds) {
+    values->binds = binds;
+    size_t kept = 0;
+    for (size_t i = 0; i < values->count; i++) {
+        struct TkText text = values->texts[i];
+        if (text.name[0] == TK_BIND_MARK) {
+            retire(values, text.text);
+            free(text.name);
+        } else {
+            values->texts[kept++] = text;
+        }
+    }
+    values->count = kept;
+}
+
+// Dónde está lo que nombra `name`: el objeto y el campo (el último trozo de la
+// ruta). false si es una variable suelta, sin puntos; *owner null si no está.
+static bool find_owner(TkValues* values, const char* name, KValue* owner, const char** field) {
+    const char* dot = strchr(name, '.');
+    if (!dot) return false;
+    *owner = KV_NULL;
+    *field = dot + 1;
+    if (name[0] == TK_BIND_MARK) {
+        uint32_t n = dc_is_array(values->binds) ? dc_array_len(values->binds) : 0;
+        for (uint32_t i = 0; i < n; i++) {
+            KValue object = dc_array_get(values->binds, i);
+            char known[2 * sizeof object + 3];
+            tk_values_bind_name(object, "", known, sizeof known);
+            if (strncmp(known, name, strlen(known)) == 0) {
+                *owner = object;
+                break;
+            }
+        }
+        return true;
+    }
+    char part[256];
+    size_t length = (size_t)(dot - name);
+    if (length >= sizeof part) return true;
+    memcpy(part, name, length);
+    part[length] = '\0';
+    KValue at = vm_global_get(values->vm, part);
+    while (dc_is_dict(at) && (dot = strchr(*field, '.'))) {
+        length = (size_t)(dot - *field);
+        if (length >= sizeof part) return true;
+        memcpy(part, *field, length);
+        part[length] = '\0';
+        at = dc_dict_get(at, part);
+        *field = dot + 1;
+    }
+    if (dc_is_dict(at)) *owner = at;
+    return true;
 }
 
 static void retire(TkValues* values, char* text) {
@@ -52,11 +118,22 @@ static struct TkText* find_text(TkValues* values, const char* name) {
 // viejo se retira hasta el frame siguiente (Clay lo dibuja después de construir).
 static const char* values_get(void* self, const char* name) {
     TkValues* values = self;
-    KValue value = vm_global_get(values->vm, name);
-    if (kv_is_null(value)) return NULL;
-    char text[TRAMA_CONTEXT_VALUE_LENGTH];
-    if (!tk_value_text(value, text, sizeof text)) {
-        snprintf(text, sizeof text, "[%s]", dc_kind_name(value));
+    KValue owner;
+    const char* field;
+    bool in_object = find_owner(values, name, &owner, &field);
+    if (in_object && kv_is_null(owner)) return NULL;
+    KValue value = in_object ? dc_dict_get(owner, field) : vm_global_get(values->vm, name);
+    if (kv_is_null(value) && !in_object) return NULL;
+    // Un texto se usa entero (sin límite: un <textarea> con un programa);
+    // los demás valores se escriben en un búfer.
+    char buffer[64];
+    const char* text = buffer;
+    if (kv_is_null(value)) {
+        text = "";   // un campo que el objeto aún no tiene
+    } else if (dc_is_string(value)) {
+        text = dc_string_chars(value);
+    } else if (!tk_value_text(value, buffer, sizeof buffer)) {
+        snprintf(buffer, sizeof buffer, "[%s]", dc_kind_name(value));
     }
     struct TkText* entry = find_text(values, name);
     if (!entry) return NULL;
@@ -69,8 +146,12 @@ static const char* values_get(void* self, const char* name) {
 
 static bool values_set(void* self, const char* name, const char* text, char* error, size_t error_size) {
     TkValues* values = self;
-    KValue current = vm_global_get(values->vm, name);
-    if (!vm_global_has(values->vm, name)) {
+    KValue owner;
+    const char* field;
+    bool in_object = find_owner(values, name, &owner, &field);
+    KValue current = !in_object ? vm_global_get(values->vm, name)
+                                : kv_is_null(owner) ? KV_NULL : dc_dict_get(owner, field);
+    if (in_object ? kv_is_null(owner) : !vm_global_has(values->vm, name)) {
         snprintf(error, error_size, "variable not declared in bind: '%s'", name);
         return false;
     }
@@ -83,7 +164,12 @@ static bool values_set(void* self, const char* name, const char* text, char* err
     } else {
         value = dc_string_new(text);
     }
-    vm_global_set(values->vm, name, value);
+    if (in_object) {
+        dc_dict_put(owner, field, value);
+        vm_state_changed(values->vm);
+    } else {
+        vm_global_set(values->vm, name, value);
+    }
     dc_release(value);
     return true;
 }

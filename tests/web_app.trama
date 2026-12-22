@@ -3,11 +3,11 @@
   <row gap="8" height="auto" valign="center">
     <text size="20" color="primary">Web & "Trama"</text>
     <spacer width="fill"/>
-    <button id="plus" onclick="inc count" background="success">+1</button>
-    <button id="next" onclick="render web_page2.trama">Next</button>
+    <button id="plus" onClick="inc count" background="success">+1</button>
+    <button id="next" onClick="render web_page2.trama">Next</button>
   </row>
-  <column height="auto" onclick="inc count" padding="8" radius="10" border="border">
-    <button id="nested" onclick="inc count" width="auto">Nested</button>
+  <column height="auto" onClick="inc count" padding="8" radius="10" border="border">
+    <button id="nested" onClick="inc count" width="auto">Nested</button>
   </column>
   <text bind="count" selectable="true"/>
   <input bind="name" placeholder="Your name" width="240"/>

@@ -483,7 +483,12 @@ bool trama_video_open(
     video->audio_stream = -1;
     snprintf(video->path, sizeof(video->path), "%s", path);
 
-    int result = avformat_open_input(&video->format, path, NULL, NULL);
+    // Solo archivos locales: sin la lista, una ruta del marcado podría abrir
+    // http, tcp, concat... (red o archivos que no son el que se nombra).
+    AVDictionary *open_options = NULL;
+    av_dict_set(&open_options, "protocol_whitelist", "file", 0);
+    int result = avformat_open_input(&video->format, path, NULL, &open_options);
+    av_dict_free(&open_options);
     if (result < 0) {
         set_error(error, error_size, "could not open the video", path, result);
         free_decoder(video);

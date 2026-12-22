@@ -1,0 +1,7 @@
+<ui>
+    <context code="let a = 1
+print(a)" name=""/>
+    <textarea id="editor" bind="code" height="120"/>
+    <textarea id="empty" bind="name" placeholder="Write here"/>
+    <text id="mirror" bind="code"/>
+</ui>

@@ -1,0 +1,8 @@
+/* Símbolos que exporta el plugin de Trama (ver CMakeLists.txt). */
+{
+    global:
+        kfn_*;
+        trama_host_api;
+    local:
+        *;
+};

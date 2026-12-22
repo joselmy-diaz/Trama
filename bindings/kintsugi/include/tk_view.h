@@ -20,7 +20,8 @@ typedef struct TkView TkView;
 TkView* tk_view_new(struct VM* vm, KValue view, const char* base_path, char* error, size_t error_size);
 void    tk_view_destroy(TkView* view);
 void    tk_view_source(TkView* view, TramaDocumentSource* source);
-/** Documento en pantalla (para pruebas e inspección). */
-const struct TkDocument* tk_view_document(const TkView* view);
+/** Menú del clic derecho de la ventana (lista u función que la devuelve; null: ninguno).
+ *  Una etiqueta con menu={...} bajo el ratón lo reemplaza. */
+void    tk_view_set_menu(TkView* view, KValue menu);
 
 #endif

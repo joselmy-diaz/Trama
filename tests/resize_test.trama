@@ -1,0 +1,9 @@
+<!-- Cambiar el tamaño con la esquina o un borde (resize; layers_test.c). -->
+<ui p-4 gap-4>
+  <context resized="0"/>
+  <column id="sizer" w-[100] h-[60] bg-surface resize onresize="inc resized">
+    <button id="inner" w-[40] h-[20]>B</button>
+  </column>
+  <column id="wide" w-[120] h-[40] bg-surface resize-x/>
+  <column id="win" fixed top-[300] left-[300] w-[100] h-[80] bg-surface z-10 drag resize/>
+</ui>

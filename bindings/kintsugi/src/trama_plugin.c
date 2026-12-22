@@ -3,7 +3,7 @@
 //   function Contador(props) {
 //       return <column gap="8">
 //           <text size="24">Contador: {contador}</text>
-//           <button onclick={sumar}>Sumar</button>
+//           <button onClick={sumar}>Sumar</button>
 //       </column>;
 //   }
 //   trama.window(Contador, {titulo: "Demo"});
@@ -15,14 +15,26 @@
 //   trama.each(lista, componente)              componente(item, indice) por cada item
 //   trama.markup(vista)                        el documento como texto .trama
 //   trama.check(vista)                         true si la vista es un documento válido
+//   trama.parse(texto)                         marcado .trama -> objeto de Trama (o {error, line})
+//   trama.load("pagina.trama", {n: 1})         una página .trama como vista del programa
+//   trama.components("ui.trama")               sus <component> como etiquetas: <ui.Card/>
+//   trama.replay("id")                         reinicia las animaciones de ese elemento
 
+#include "tk_error.h"
 #include "plugin_autoload.h"
 #include "kintsugi_plugin_api.h"
+#include "kintsugi_vm_api.h"
 #include "logging.h"
 #include "VMInstruction.h"
+#include "utils/num_cast.h"
 
+#include "animation.h"
 #include "app.h"
+#include "hyprland.h"
+#include "markup.h"
+#include "page.h"
 #include "theme.h"
+#include "tk_components.h"
 #include "tk_document.h"
 #include "tk_node.h"
 #include "tk_view.h"
@@ -36,14 +48,25 @@ KFN_PLUGIN_NAME("trama");
 KFN_PLUGIN_VERSION("0.1.0");
 KFN_PLUGIN_DESC("Declarative interfaces with Trama: markup in scripts, windows and state");
 
-static KValue arg(KValue args, uint32_t index) {
-    return dc_is_array(args) && index < dc_array_len(args) ? dc_array_get(args, index) : KV_NULL;
-}
-
 static const char* script_path(KContext* ctx) {
     VM* vm = kctx_vm(ctx);
     return vm && vm->file ? vm->file : "";
 }
+
+// En el demonio solo valen element, each y watch: las demás leen archivos
+// (una ruta, <import>, <image>, <video>, páginas) o abren ventanas, y un
+// script instalado leería lo que pueda leer el usuario del demonio (el estado
+// global entero) aunque sus permisos no lo cubran. Como fs y ffi.
+static bool outside_daemon(KContext* ctx, const char* function) {
+    KvmInfo info;
+    kvm_info(kctx_vm(ctx), &info);
+    if (!info.in_daemon) return true;
+    LOG_ERROR("trama.%s is not available to scripts installed in the daemon "
+              "(it reads files or opens windows)", function);
+    return false;
+}
+
+static const char* const DAEMON_ERROR = "not available to scripts installed in the daemon";
 
 // Ejecuta la vista una vez (si es una función) y construye su documento.
 static TkDocument* build_once(KContext* ctx, KValue view, char* error, size_t error_size) {
@@ -55,7 +78,7 @@ static TkDocument* build_once(KContext* ctx, KValue view, char* error, size_t er
     } else {
         dc_retain(node);
     }
-    TkDocument* document = tk_document_build(node, script_path(ctx), error, error_size);
+    TkDocument* document = tk_document_build(kctx_vm(ctx), node, script_path(ctx), error, error_size);
     dc_release(node);
     return document;
 }
@@ -64,8 +87,8 @@ KFN_DESC(trama_element) { return "Creates a Trama object: element(tag, attribute
 KFN_FUN(trama_element) {
     (void)self;
     char error[256] = { 0 };
-    KValue node = tk_element(kctx_vm(ctx), arg(args, 0), arg(args, 1), arg(args, 2), error, sizeof error);
-    if (error[0]) fprintf(stderr, "❌ trama.element: %s\n", error);
+    KValue node = tk_element(kctx_vm(ctx), kfn_arg(args, 0), kfn_arg(args, 1), kfn_arg(args, 2), error, sizeof error);
+    if (error[0]) TK_ERROR("trama.element: %s\n", error);
     return node;
 }
 
@@ -80,7 +103,7 @@ static KValue option(KValue options, const char* name, const char* alias) {
 
 static int option_int(KValue options, const char* name, const char* alias, int fallback) {
     KValue v = option(options, name, alias);
-    return kv_is_number(v) ? (int)kv_to_number(v) : fallback;
+    return kv_is_number(v) ? kv_value_to_int(v) : fallback;
 }
 
 static const char* option_text(KValue options, const char* name, const char* alias) {
@@ -88,26 +111,67 @@ static const char* option_text(KValue options, const char* name, const char* ali
     return dc_is_string(v) ? dc_string_chars(v) : NULL;
 }
 
+// onframe: una función del script a la que se llama en cada frame con la
+// posición de la ventana y el tiempo (animaciones, varias ventanas a la vez).
+typedef struct {
+    struct VM* vm;
+    KValue     fn;
+} FrameHook;
+
+static void put_number(KValue dict, const char* key, double value) {
+    KValue v = value == (double)(int64_t)value ? kv_int((int64_t)value) : kv_double(value);
+    dc_dict_put(dict, key, v);
+}
+
+static void frame_hook(void* self, const TramaFrameInfo* info) {
+    FrameHook* hook = self;
+    KValue frame = dc_tree_new();
+    put_number(frame, "time", info->time);
+    put_number(frame, "dt", info->dt);
+    put_number(frame, "frame", (double)info->frame);
+    put_number(frame, "x", info->x);
+    put_number(frame, "y", info->y);
+    put_number(frame, "width", info->width);
+    put_number(frame, "height", info->height);
+    put_number(frame, "screen_x", info->screen_x);
+    put_number(frame, "screen_y", info->screen_y);
+    put_number(frame, "screen_width", info->screen_width);
+    put_number(frame, "screen_height", info->screen_height);
+    dc_release(vm_call(hook->vm, hook->fn, &frame, 1));
+    dc_release(frame);
+}
+
 // Abre la vista: en una ventana (trama.window) o a pantalla completa
 // (trama.screen; sin escritorio, con KMS/DRM). `name` es para los mensajes.
 static KValue open_view(KContext* ctx, KValue args, bool screen, const char* name) {
-    KValue view = arg(args, 0);
-    KValue options = arg(args, 1);
+    KValue view = kfn_arg(args, 0);
+    KValue options = kfn_arg(args, 1);
 
     char error[512] = { 0 };
     // El tema que pide la app (un preset o un archivo); el del usuario va encima.
     if (!trama_theme_load_layers(option_text(options, "theme", "tema"), NULL, error, sizeof error)) {
-        fprintf(stderr, "❌ %s: %s\n", name, error);
+        TK_ERROR("%s: %s\n", name, error);
         return KV_FALSE;
     }
     const char* font = trama_app_find_font();
     if (!font) {
-        fprintf(stderr, "❌ %s: no font found; set TRAMA_FONT to the path of a TTF/OTF\n", name);
+        TK_ERROR("%s: no font found; set TRAMA_FONT to the path of a TTF/OTF\n", name);
         return KV_FALSE;
     }
+    // trama.window("app.trama"): una página .trama que usa lo del programa.
+    KValue page = KV_NULL;
+    if (dc_is_string(view)) {
+        page = tk_page_view(view, option(options, "values", NULL), script_path(ctx), error, sizeof error);
+        if (kv_is_null(page)) {
+            TK_ERROR("%s: %s\n", name, error);
+            return KV_FALSE;
+        }
+        view = page;
+    }
     TkView* tk_view = tk_view_new(kctx_vm(ctx), view, script_path(ctx), error, sizeof error);
+    dc_release(page);
     if (!tk_view) {
-        fprintf(stderr, "❌ %s: %s\n", name, error);
+        TK_ERROR("%s: %s\n", name, error);
         return KV_FALSE;
     }
 
@@ -116,7 +180,10 @@ static KValue open_view(KContext* ctx, KValue args, bool screen, const char* nam
         .max_frames = (unsigned long)option_int(options, "frames", NULL, 0),
         .capture_path = option_text(options, "capture", "captura"),
         .fullscreen = screen,
+        .show_fps = kv_is_true(option(options, "fps", NULL)),   // visor de fotogramas (también F3)
     };
+    KValue max_fps = option(options, "max_fps", NULL);   // límite de fotogramas por segundo
+    if (kv_is_number(max_fps)) window.max_fps = kv_to_number(max_fps);
     if (screen) {
         // driver: "auto" (o sin dar) elige KMS/DRM si no hay escritorio.
         const char* driver = option_text(options, "driver", NULL);
@@ -136,6 +203,46 @@ static KValue open_view(KContext* ctx, KValue args, bool screen, const char* nam
         window.width = width;
         window.height = height;
     }
+    KValue x = option(options, "x", NULL), y = option(options, "y", NULL);
+    if (!screen && kv_is_number(x) && kv_is_number(y)) {
+        window.position_provided = true;
+        window.x = kv_value_to_int(x);
+        window.y = kv_value_to_int(y);
+    }
+    FrameHook hook = { .vm = kctx_vm(ctx), .fn = option(options, "onframe", NULL) };
+    if (vm_is_callable(hook.fn)) {
+        window.on_frame = frame_hook;
+        window.on_frame_self = &hook;
+        window.needs_desktop_position = true;   // onframe da x, y: en Wayland, X11
+    }
+    if (window.position_provided) window.needs_desktop_position = true;
+    // widget: true, o {anchor: "top right", margin: 20}. class: la clase
+    // de la ventana (con widget, "kintsugi-widget" si no se da).
+    window.window_class = option_text(options, "class", NULL);
+    KValue widget = option(options, "widget", NULL);
+    if (!screen && (kv_is_true(widget) || dc_is_dict(widget))) {
+        window.widget = true;
+        window.widget_anchor = TRAMA_ANCHOR_TOP | TRAMA_ANCHOR_RIGHT;
+        window.widget_margin = 20;
+        if (dc_is_dict(widget)) {
+            const char* anchor = option_text(widget, "anchor", NULL);
+            if (anchor && !trama_hypr_parse_anchor(anchor, &window.widget_anchor)) {
+                TK_ERROR("%s: widget.anchor: '%s' (use top, bottom, left, right or center)\n", name, anchor);
+                tk_view_destroy(tk_view);
+                return KV_FALSE;
+            }
+            window.widget_margin = option_int(widget, "margin", NULL, 20);
+        }
+        if (!window.window_class) window.window_class = "kintsugi-widget";
+    }
+    // menu: opciones del clic derecho (lista o función que la devuelve).
+    KValue menu = option(options, "menu", NULL);
+    if (!kv_is_null(menu) && !dc_is_array(menu) && !vm_is_callable(menu)) {
+        TK_ERROR("%s: menu must be a list of options or a function that returns one\n", name);
+        tk_view_destroy(tk_view);
+        return KV_FALSE;
+    }
+    tk_view_set_menu(tk_view, menu);
     TramaDocumentSource source;
     tk_view_source(tk_view, &source);
     int result = trama_app_run(&source, &window, font);
@@ -144,11 +251,19 @@ static KValue open_view(KContext* ctx, KValue args, bool screen, const char* nam
 }
 
 KFN_DESC(trama_window) {
-    return "Opens a window with the view (component function or Trama object). "
-           "Options: title, width, height, theme, frames, capture (PNG of the last frame)";
+    return "Opens a window with the view (component function, Trama object, or the path of a .trama page that uses "
+           "the program's variables, functions and components). "
+           "Options: title, width, height, x, y (where on the desktop), theme, frames, capture (PNG of the last frame), "
+           "max_fps (frames per second limit, animations included), values ({name} of a .trama page), "
+           "onframe (function called every frame with {time, dt, frame, x, y, width, height, screen_*}), "
+           "class (window class for desktop rules), widget (true or {anchor: \"top right\", margin: 20}: "
+           "a desktop widget; for now on Hyprland: floating, on every workspace, without border or focus), "
+           "menu (right-click menu: a list of {label, onselect, enabled} and \"-\" for a line, or a function that "
+           "returns one; an element with menu={...} under the pointer replaces it)";
 }
 KFN_FUN(trama_window) {
     (void)self;
+    if (!outside_daemon(ctx, "window")) return KV_NULL;
     return open_view(ctx, args, false, "trama.window");
 }
 
@@ -158,26 +273,43 @@ KFN_DESC(trama_screen) {
 }
 KFN_FUN(trama_screen) {
     (void)self;
+    if (!outside_daemon(ctx, "screen")) return KV_NULL;
     return open_view(ctx, args, true, "trama.screen");
 }
 
 KFN_DESC(trama_watch) { return "Calls function(new, old) when the global variable changes"; }
 KFN_FUN(trama_watch) {
     (void)self;
-    KValue name = arg(args, 0), fn = arg(args, 1);
+    KValue name = kfn_arg(args, 0), fn = kfn_arg(args, 1);
     if (!dc_is_string(name) || !vm_is_callable(fn)) {
-        fprintf(stderr, "❌ trama.watch: uso: trama.watch(\"variable\", funcion)\n");
+        TK_ERROR("trama.watch: uso: trama.watch(\"variable\", funcion)\n");
         return KV_FALSE;
     }
     return tk_watch_add(kctx_vm(ctx), dc_string_chars(name), fn) ? KV_TRUE : KV_FALSE;
 }
 
+KFN_DESC(trama_replay) {
+    return "Restarts the animate-* and enter= animations of the element with that id and everything inside it, "
+           "as if it appeared again (next frame)";
+}
+KFN_FUN(trama_replay) {
+    (void)self;
+    (void)ctx;
+    KValue id = kfn_arg(args, 0);
+    if (!dc_is_string(id) || dc_string_chars(id)[0] == '\0') {
+        TK_ERROR("trama.replay: usage: trama.replay(\"id\")\n");
+        return KV_FALSE;
+    }
+    trama_animation_replay(dc_string_chars(id));
+    return KV_TRUE;
+}
+
 KFN_DESC(trama_each) { return "Calls component(item, index) for each item and returns the array of results"; }
 KFN_FUN(trama_each) {
     (void)self;
-    KValue list = arg(args, 0), component = arg(args, 1);
+    KValue list = kfn_arg(args, 0), component = kfn_arg(args, 1);
     if (!dc_is_array(list) || !vm_is_callable(component)) {
-        fprintf(stderr, "❌ trama.each: uso: trama.each(lista, componente)\n");
+        TK_ERROR("trama.each: uso: trama.each(lista, componente)\n");
         return KV_NULL;
     }
     uint32_t n = dc_array_len(list);
@@ -194,10 +326,11 @@ KFN_FUN(trama_each) {
 KFN_DESC(trama_markup) { return "Returns the view document as .trama text"; }
 KFN_FUN(trama_markup) {
     (void)self;
+    if (!outside_daemon(ctx, "markup")) return KV_NULL;
     char error[512] = { 0 };
-    TkDocument* document = build_once(ctx, arg(args, 0), error, sizeof error);
+    TkDocument* document = build_once(ctx, kfn_arg(args, 0), error, sizeof error);
     if (!document) {
-        fprintf(stderr, "❌ trama.markup: %s\n", error);
+        TK_ERROR("trama.markup: %s\n", error);
         return KV_NULL;
     }
     char* text = tk_document_markup(document);
@@ -207,13 +340,169 @@ KFN_FUN(trama_markup) {
     return result;
 }
 
+// ---------------------------------------------------------------------------
+// trama.parse(texto, ruta): el marcado de un .trama como objeto de Trama.
+// Se comprueba igual que un archivo (etiquetas, utilidades, <context>,
+// acciones y bind); las rutas (<image src>, <outlet>) son relativas a `ruta`
+// (relativa al script; por defecto, el propio script). Si no vale devuelve
+// {error: "...", line: N} (line 0 si el error no es de una línea).
+
+static KValue parsed_node(const MarkupNode* node) {
+    char error[8];
+    return tk_markup_value(NULL, node, error, sizeof error);
+}
+
+static KValue parse_error(const char* message, unsigned line) {
+    KValue result = dc_tree_new();
+    KValue text = dc_string_new(message);
+    dc_dict_put(result, "error", text);
+    dc_release(text);
+    dc_dict_put(result, "line", kv_int((int64_t)line));
+    return result;
+}
+
+// Error de trama_page_prepare: "ruta: detalle", "ruta:N: detalle" o
+// "ruta: etiqueta:N: detalle". Devuelve el detalle y deja la línea en *line.
+static const char* error_detail(const char* error, const char* path, unsigned* line) {
+    *line = 0;
+    size_t n = strlen(path);
+    const char* at = n && strncmp(error, path, n) == 0 ? error + n : error;
+    for (int round = 0; round < 2; round++) {
+        if (*at == ':' && at[1] >= '0' && at[1] <= '9') {
+            char* end = NULL;
+            unsigned long number = strtoul(at + 1, &end, 10);
+            if (end && *end == ':') {
+                *line = (unsigned)number;
+                at = end + 1;
+            }
+        }
+        while (*at == ':' || *at == ' ') at++;
+        // "etiqueta:N:" (errores de las acciones y de bind)
+        const char* word = at;
+        while ((*word >= 'a' && *word <= 'z') || *word == '-') word++;
+        if (word == at || *word != ':') break;
+        at = word;
+    }
+    return at;
+}
+
+KFN_DESC(trama_parse) { return "Parses .trama markup into a Trama object, or {error, line} if it is not valid"; }
+KFN_FUN(trama_parse) {
+    (void)self;
+    if (!outside_daemon(ctx, "parse")) return parse_error(DAEMON_ERROR, 0);
+    KValue text = kfn_arg(args, 0);
+    if (!dc_is_string(text)) return parse_error("trama.parse needs the markup text", 0);
+    // Ruta base: la del script, o la que se pida relativa a su carpeta.
+    char path[TRAMA_PAGE_PATH_LENGTH];
+    const char* script = script_path(ctx);
+    KValue base = kfn_arg(args, 1);
+    const char* slash = strrchr(script, '/');
+    if (dc_is_string(base) && dc_string_chars(base)[0] != '/' && slash) {
+        snprintf(path, sizeof path, "%.*s/%s", (int)(slash - script), script, dc_string_chars(base));
+    } else {
+        snprintf(path, sizeof path, "%s", dc_is_string(base) ? dc_string_chars(base) : script);
+    }
+    // Sin <ui> de raíz se envuelve (en la misma línea: los números no cambian)
+    // y se devuelve lo de dentro.
+    const char* source = dc_string_chars(text);
+    const char* start = source;
+    while (*start == ' ' || *start == '\t' || *start == '\n' || *start == '\r') start++;
+    bool wrapped = strncmp(start, "<ui", 3) != 0 ||
+                   (start[3] != '>' && start[3] != ' ' && start[3] != '\n' && start[3] != '/');
+    size_t length = strlen(source) + (wrapped ? 9 : 0);
+    TramaPage* page = calloc(1, sizeof *page);
+    if (!page || !(page->source = malloc(length + 1))) {
+        free(page);
+        return parse_error("out of memory parsing the markup", 0);
+    }
+    snprintf(page->source, length + 1, wrapped ? "<ui>%s</ui>" : "%s", source);
+    snprintf(page->path, sizeof page->path, "%s", path);
+    KValue result;
+    char error[512] = { 0 };
+    bool parsed = markup_parse(&page->document, page->source, length);
+    if (!parsed || !markup_validate(&page->document)) {
+        result = parse_error(page->document.error, page->document.error_line);
+    } else if (!trama_page_prepare(page, error, sizeof error)) {
+        unsigned line = 0;
+        const char* detail = error_detail(error, page->path, &line);
+        result = parse_error(detail, line);
+    } else if (!wrapped) {
+        result = parsed_node(page->document.root);
+    } else {
+        // Un solo elemento: ese; varios, un arreglo (se usa igual como hijos).
+        const MarkupNode* first = page->document.root->children;
+        if (first && !first->next) {
+            result = parsed_node(first);
+        } else {
+            result = dc_array_new(4);
+            for (const MarkupNode* child = first; child; child = child->next) {
+                KValue item = parsed_node(child);
+                dc_array_push(result, item);
+                dc_release(item);
+            }
+        }
+    }
+    trama_page_destroy(page);
+    free(page);
+    return result;
+}
+
+// trama.load(fuente) y trama.components(fuente): fuente es la ruta de un
+// .trama (relativa al script) o el marcado (si empieza por '<').
+
+KFN_DESC(trama_load) {
+    return "Loads a .trama page (path or markup) as a view of the program, with its components; trama.load(page, {name: value}) fills {name}; {error, line} if it fails";
+}
+KFN_FUN(trama_load) {
+    (void)self;
+    if (!outside_daemon(ctx, "load")) return parse_error(DAEMON_ERROR, 0);
+    char error[512] = { 0 };
+    unsigned line = 0;
+    KValue result = tk_load(kctx_vm(ctx), kfn_arg(args, 0), kfn_arg(args, 1), script_path(ctx), error, sizeof error, &line);
+    return kv_is_null(result) ? parse_error(error, line) : result;
+}
+
+KFN_DESC(trama_components) {
+    return "The <component> elements of a .trama file (path or markup) as tags for the program: {Name: component}";
+}
+KFN_FUN(trama_components) {
+    (void)self;
+    if (!outside_daemon(ctx, "components")) return parse_error(DAEMON_ERROR, 0);
+    char error[512] = { 0 };
+    unsigned line = 0;
+    KValue result = tk_components(kctx_vm(ctx), kfn_arg(args, 0), script_path(ctx), error, sizeof error, &line);
+    return kv_is_null(result) ? parse_error(error, line) : result;
+}
+
+KFN_DESC(trama_validate) {
+    return "Checks a view without printing: {ok: true}, or {ok: false, error} with where the element was written";
+}
+KFN_FUN(trama_validate) {
+    (void)self;
+    char error[512] = { 0 };
+    bool ok = outside_daemon(ctx, "validate");
+    TkDocument* document = ok ? build_once(ctx, kfn_arg(args, 0), error, sizeof error) : NULL;
+    if (!ok) snprintf(error, sizeof error, "%s", DAEMON_ERROR);
+    KValue result = dc_tree_new();
+    dc_dict_put(result, "ok", document ? KV_TRUE : KV_FALSE);
+    if (document) {
+        tk_document_destroy(document);
+    } else {
+        KValue text = dc_string_new(error[0] ? error : "the view could not be built");
+        dc_dict_put(result, "error", text);
+        dc_release(text);
+    }
+    return result;
+}
+
 KFN_DESC(trama_check) { return "true if the view is a valid Trama document (otherwise explains the error)"; }
 KFN_FUN(trama_check) {
     (void)self;
+    if (!outside_daemon(ctx, "check")) return KV_FALSE;
     char error[512] = { 0 };
-    TkDocument* document = build_once(ctx, arg(args, 0), error, sizeof error);
+    TkDocument* document = build_once(ctx, kfn_arg(args, 0), error, sizeof error);
     if (!document) {
-        fprintf(stderr, "❌ trama.check: %s\n", error);
+        TK_ERROR("trama.check: %s\n", error);
         return KV_FALSE;
     }
     tk_document_destroy(document);

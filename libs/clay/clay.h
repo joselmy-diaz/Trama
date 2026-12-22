@@ -4744,11 +4744,13 @@ Clay_RenderCommandArray Clay_EndLayout(float deltaTime) {
                 }
             }
 
+#ifndef CLAY_DISABLE_DEBUG_VIEW  // Trama: sin la vista de depuración, el enlazador la quita (~40 KB)
             if (context->debugModeEnabled) {
                 context->warningsEnabled = false;
                 Clay__RenderDebugView();
                 context->warningsEnabled = true;
             }
+#endif
 
             if (context->booleanWarnings.maxElementsExceeded) {
                 Clay_String message;
@@ -4763,11 +4765,13 @@ Clay_RenderCommandArray Clay_EndLayout(float deltaTime) {
                 Clay__CloneElementsWithExitTransition();
             }
         } else {
+#ifndef CLAY_DISABLE_DEBUG_VIEW  // Trama: sin la vista de depuración, el enlazador la quita (~40 KB)
             if (context->debugModeEnabled) {
                 context->warningsEnabled = false;
                 Clay__RenderDebugView();
                 context->warningsEnabled = true;
             }
+#endif
 
             if (context->booleanWarnings.maxElementsExceeded) {
                 Clay_String message;

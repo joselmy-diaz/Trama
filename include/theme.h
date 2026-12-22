@@ -8,6 +8,8 @@
 
 typedef struct {
     char font_path[4096];
+    char font_mono_path[4096];   // font_mono: la de font="mono" (se carga al usarla)
+    char font_bold_path[4096];   // font_bold: la de bold (si no, la negrita de `font`)
     Clay_Color canvas;
     Clay_Color text;
     Clay_Color muted;
@@ -91,5 +93,19 @@ bool trama_parse_hex_color(const char *text, Clay_Color *color);
 
 /** Color hexadecimal o del tema ("primary", "white"...), con opacidad opcional ("primary/50"). */
 bool trama_parse_color(const char *text, Clay_Color *color);
+
+/** Sombra de una caja (shadow="md"): hacia abajo `offset_y`, difuminada
+ *  `blur` (como en CSS: unas dos sigmas), `spread` (negativo: más pequeña que
+ *  la caja) y su opacidad sobre negro (o sobre shadow-color). */
+typedef struct {
+    float offset_y, blur, spread;
+    float alpha;   // de 0 a 1
+} TramaShadow;
+/** Las de Tailwind (sm, base, md, lg, xl, 2xl) y none (sin sombra), algo más
+ *  marcadas para que se vean también en los temas oscuros. */
+bool trama_shadow_preset(const char *name, TramaShadow *shadow);
+/** Color de la sombra: shadow-color si está (con su alfa), si no negro con
+ *  la opacidad de la sombra. */
+Clay_Color trama_shadow_color(const TramaShadow *shadow, const char *color_text);
 
 #endif

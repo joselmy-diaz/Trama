@@ -27,7 +27,11 @@ static unsigned graphics_thread_count(void) {
     if (cores <= 1) {
         return 0;
     }
-    return cores - 1 > 4 ? 4 : (unsigned)(cores - 1);
+    // Hasta 8: con una escena de ~2000 figuras el raster pasa de 2,0 ms con 4
+    // hilos a 1,55 con 8; con más ya no baja (cada figura es una tarea y el
+    // reparto cuesta más de lo que ahorra). La decodificación de imágenes
+    // también va en estos hilos (las tareas de los cargadores de ThorVG).
+    return cores - 1 > 8 ? 8 : (unsigned)(cores - 1);
 }
 
 bool trama_graphics_acquire(void) {
@@ -70,7 +74,16 @@ static bool extension_in(const char *path, const char *const *extensions, size_t
 }
 
 bool trama_media_is_image_path(const char *path) {
-    static const char *const extensions[] = { ".png", ".jpg", ".jpeg", ".webp", ".svg" };
+    // JPEG y WebP pueden no estar (TRAMA_IMAGE_JPG / TRAMA_IMAGE_WEBP al compilar).
+    static const char *const extensions[] = {
+        ".png", ".svg",
+#ifdef TRAMA_IMAGE_JPG
+        ".jpg", ".jpeg",
+#endif
+#ifdef TRAMA_IMAGE_WEBP
+        ".webp",
+#endif
+    };
     return path && extension_in(path, extensions, sizeof(extensions) / sizeof(extensions[0]));
 }
 
@@ -159,7 +172,14 @@ bool trama_media_supported(const MarkupNode *node, const char *path, char *error
         error_size,
         is_video
             ? "video format not supported (use MP4, WebM, MKV, MOV or OGV): %s"
-            : "image format not supported (use PNG, JPEG, WebP or SVG): %s",
+            : "image format not supported (use PNG"
+#ifdef TRAMA_IMAGE_JPG
+              ", JPEG"
+#endif
+#ifdef TRAMA_IMAGE_WEBP
+              ", WebP"
+#endif
+              " or SVG; this build has no other): %s",
         path
     );
     return false;

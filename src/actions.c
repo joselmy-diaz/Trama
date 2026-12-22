@@ -1,5 +1,7 @@
 #include "actions.h"
 
+#include "animation.h"
+
 #include <ctype.h>
 #include <math.h>
 #include <stdio.h>
@@ -562,6 +564,30 @@ static bool execute_action_sequence(
                 context->render_requested = true;
                 snprintf(context->render_path, sizeof(context->render_path), "%s", path);
             }
+        } else if (strcmp(command, "replay") == 0) {
+            // replay id (o "id"): reinicia las animaciones de ese elemento.
+            char id[MARKUP_MAX_VALUE_LENGTH];
+            skip_space(cursor);
+            if (**cursor == '"' || **cursor == '\'') {
+                if (!parse_string_literal(cursor, id, sizeof(id), error, error_size)) {
+                    return false;
+                }
+            } else {
+                size_t length = 0;
+                while (is_identifier_char(**cursor) || **cursor == '-') {
+                    if (length + 1 >= sizeof(id)) {
+                        snprintf(error, error_size, "id too long after 'replay'");
+                        return false;
+                    }
+                    id[length++] = *(*cursor)++;
+                }
+                id[length] = '\0';
+            }
+            if (!id[0]) {
+                snprintf(error, error_size, "expected an element id after 'replay'");
+                return false;
+            }
+            if (!dry_run) trama_animation_replay(id);
         } else if (strcmp(command, "navigate") == 0) {
             char view_id[MARKUP_MAX_NAME_LENGTH];
             char path[MARKUP_MAX_VALUE_LENGTH];
@@ -641,8 +667,8 @@ static bool validate_node_actions(
     size_t error_size
 ) {
     const char *binding = markup_get_attribute(node, "bind");
-    if (strcmp(node->name, "input") == 0 && !binding) {
-        snprintf(error, error_size, "input:%u: the 'bind' attribute is required", node->line);
+    if ((strcmp(node->name, "input") == 0 || strcmp(node->name, "textarea") == 0) && !binding) {
+        snprintf(error, error_size, "%s:%u: the 'bind' attribute is required", node->name, node->line);
         return false;
     }
     if (binding && !trama_context_get(context, binding)) {
@@ -650,8 +676,8 @@ static bool validate_node_actions(
         return false;
     }
     static const char *const event_attributes[] = {
-        "onclick", "onhover", "onwheel", "onmousedown", "onmouseup",
-        "onkeydown", "onkeyup", "onresize"
+        "onClick", "onhover", "onwheel", "onmousedown", "onmouseup",
+        "onkeydown", "onkeyup", "onkey", "onresize", "onChange", "onSubmit"
     };
     for (size_t i = 0; i < sizeof(event_attributes) / sizeof(event_attributes[0]); i++) {
         const char *source = markup_get_attribute(node, event_attributes[i]);

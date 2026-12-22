@@ -1,0 +1,15 @@
+<!-- Arrastrar y soltar (dnd en layers_test.c). -->
+<ui p-4 gap-4>
+  <context starts="0" ends="0" enters="0" leaves="0" drops="0" inner="0"/>
+  <column id="list" w-[200] h-auto gap-2>
+    <row id="a" w-[200] h-[40] bg-surface draggable drag-type="card" drag-data="alpha"
+         ondragstart="inc starts" ondragend="inc ends" dragging:scale-110 dragging:shadow-xl transition/>
+    <row id="b" w-[200] h-[40] bg-surface draggable>
+      <button id="bb" w-[60] h-[30]>B</button>
+    </row>
+  </column>
+  <column id="zone" w-[200] h-[100] bg-surface ondrop="inc drops" ondragenter="inc enters"
+          ondragleave="inc leaves" drop-accept="card task" drop:bg-primary transition-colors>
+    <row id="inner" w-[100] h-[40] ondrop="inc inner" drop-accept="other"/>
+  </column>
+</ui>

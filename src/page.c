@@ -107,6 +107,7 @@ void trama_page_destroy(TramaPage *page) {
         view = next_view;
     }
     markup_free(&page->document);
+    trama_bytecode_free(&page->program);
     free(page->source);
     memset(page, 0, sizeof(*page));
 }

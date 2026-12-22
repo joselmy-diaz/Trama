@@ -13,9 +13,11 @@
 //     de la VM como manejadores de eventos.
 
 #include "markup.h"
+#include "clay.h"
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 // Valores enlazados con `bind` (texto de <text>, contenido de <input>).
 typedef struct TramaValueStore {
@@ -32,7 +34,7 @@ typedef struct TramaValueStore {
     );
 } TramaValueStore;
 
-// Manejadores de eventos (`onclick`, `onkeydown`, ...). `handler` es el valor
+// Manejadores de eventos (`onClick`, `onkeydown`, ...). `handler` es el valor
 // del atributo tal como aparece en el nodo; cada implementación decide qué
 // significa (acciones de Trama, nombre de una función, referencia a un valor).
 typedef struct TramaEventSink {
@@ -47,12 +49,66 @@ typedef struct TramaEventSink {
     );
 } TramaEventSink;
 
+// Un punto de <canvas>: posición dentro del lienzo, radio y color 0xRRGGBBAA.
+typedef struct TramaPoint {
+    float x, y, radius;
+    uint32_t color;
+} TramaPoint;
+
+// Lo que dibuja un <canvas> (ui.c lo pasa al renderer como elemento propio de Clay).
+typedef struct TramaCanvasDraw {
+    const TramaPoint *points;
+    size_t count;
+    float opacity;   // del elemento y sus contenedores (opacity), de 0 a 1
+} TramaCanvasDraw;
+
+// La sombra de un elemento (shadow="md"): ui.c la pone en el userData de su
+// fondo y el renderer la dibuja debajo, fuera de su recorte.
+typedef struct TramaShadowDraw {
+    float offset_y, blur, spread;
+    Clay_Color color;   // ya con la opacidad del elemento
+} TramaShadowDraw;
+
+// Puntos de un <canvas points=...>. `value` es el atributo tal como está en el
+// nodo; cada implementación decide qué significa (en Kintsugi, una referencia
+// a un arreglo del script). Los puntos deben seguir válidos hasta que se
+// dibuje el frame. NULL (y count 0) si no hay.
+typedef struct TramaCanvasSource {
+    void *self;
+    const TramaPoint *(*points)(void *self, const char *value, size_t *count);
+} TramaCanvasSource;
+
+// Menú del clic derecho que pone la app. `menu` en una etiqueta (o en la
+// ventana) es un valor que interpreta quien aloja el documento (en Kintsugi,
+// una lista o una función del script).
+#define TRAMA_MENU_MAX_ITEMS 16
+#define TRAMA_MENU_LABEL_LENGTH 64
+
+typedef struct TramaMenuItem {
+    char label[TRAMA_MENU_LABEL_LENGTH];
+    bool separator;
+    bool disabled;
+} TramaMenuItem;
+
+typedef struct TramaMenuSource {
+    void *self;
+    // Opciones del menú `value` (el atributo menu de la etiqueta bajo el
+    // ratón; NULL: el de la ventana) para el elemento `element_id` (NULL si
+    // no tiene id). Devuelve cuántas puso en `items` (0: ninguna). Quien aloja
+    // recuerda el menú abierto hasta la siguiente llamada a open o a choose.
+    size_t (*open)(void *self, const char *value, const char *element_id, TramaMenuItem *items, size_t max);
+    // Se eligió la opción `index` del último menú abierto.
+    void (*choose)(void *self, size_t index);
+} TramaMenuSource;
+
 // Lo que ui.c necesita de un documento. La dirección del TramaScope identifica
 // al documento (p. ej. para saber a qué campo pertenece el foco), así que debe
 // mantenerse estable mientras el documento esté en pantalla.
 typedef struct TramaScope {
     TramaValueStore values;
     TramaEventSink events;
+    TramaCanvasSource canvas;   // opcional: sin él, <canvas> queda vacío
+    TramaMenuSource menu;       // opcional: sin él, el menú solo tiene lo de Trama
 } TramaScope;
 
 static inline const char *trama_values_get(const TramaValueStore *values, const char *name) {

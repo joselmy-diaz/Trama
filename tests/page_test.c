@@ -80,7 +80,7 @@ int main(void) {
     snprintf(
         image_page_path,
         sizeof(image_page_path),
-        "%s/image_test.trama",
+        "%s/image_basic_test.trama",   // PNG y SVG: están en cualquier compilación
         TRAMA_TEST_DIR
     );
     assert(trama_page_load(&page, image_page_path, error, sizeof(error)));

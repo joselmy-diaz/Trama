@@ -5,9 +5,6 @@
 
 #include <stdbool.h>
 #include <stddef.h>
-#include <stdint.h>
-
-#define TRAMA_BYTECODE_MAX_BYTES (MARKUP_MAX_NODES * 8)
 
 typedef enum {
     TRAMA_BYTECODE_OPEN_ELEMENT = 1,
@@ -17,11 +14,19 @@ typedef enum {
 } TramaBytecodeOpcode;
 
 typedef struct {
-    uint8_t bytes[TRAMA_BYTECODE_MAX_BYTES];
-    size_t length;
-    const MarkupNode *nodes[MARKUP_MAX_NODES];
-    size_t node_count;
+    TramaBytecodeOpcode opcode;
+    const MarkupNode *node;   // NULL en CLOSE_ELEMENT
+} TramaBytecodeInstruction;
+
+// El programa de un documento. Crece según haga falta: se empieza con
+// { 0 }, se puede volver a compilar encima (aprovecha la memoria) y se
+// suelta con trama_bytecode_free.
+typedef struct {
+    TramaBytecodeInstruction *code;
+    size_t length, capacity;
 } TramaBytecode;
+
+void trama_bytecode_free(TramaBytecode *program);
 
 bool trama_bytecode_compile(
     const MarkupNode *root,

@@ -1,0 +1,4 @@
+<!-- Salida (render_exit en render_test.c): el rojo se va con exit-fade. -->
+<ui background="#101010" p-0>
+  <rect id="leaving" width="100" height="60" color="#FF0000" exit-fade duration-400 ease-linear transition/>
+</ui>

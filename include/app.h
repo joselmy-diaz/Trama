@@ -5,6 +5,17 @@
 
 #include <stdbool.h>
 
+// Lo que recibe on_frame en cada frame, antes de construirlo.
+typedef struct {
+    double time;              // segundos de CLOCK_MONOTONIC: el mismo reloj en todos los procesos
+    double dt;                // segundos desde el frame anterior (0 en el primero)
+    unsigned long frame;      // 0, 1, 2...
+    int x, y;                 // posición de la ventana en el escritorio (0, 0 si el sistema no la da)
+    int width, height;        // tamaño de la ventana
+    int screen_x, screen_y;   // la pantalla en la que está la ventana
+    int screen_width, screen_height;
+} TramaFrameInfo;
+
 typedef struct {
     bool size_provided;
     int width;
@@ -14,6 +25,32 @@ typedef struct {
     const char *capture_path; // si no es NULL, al cerrar guarda el último frame (PNG, BMP, QOI)
     bool fullscreen;          // pantalla completa (trama.screen, --screen); Ctrl+Q la cierra
     const char *video_driver; // driver de vídeo de SDL ("kmsdrm"...); NULL: el de SDL
+    bool position_provided;   // x, y: dónde abrir la ventana (si no, centrada)
+    // La app necesita saber dónde está la ventana en el escritorio (onframe).
+    // En Wayland una ventana no puede saberlo (SDL da 0, 0): entonces se usa
+    // X11 (XWayland) si lo hay y nadie eligió otro driver.
+    bool needs_desktop_position;
+    int x;
+    int y;
+    // Opcional: se llama en cada frame tras leer los eventos y antes de
+    // construir la interfaz (fuera del layout: puede cambiar el estado).
+    void (*on_frame)(void *self, const TramaFrameInfo *info);
+    void *on_frame_self;
+    // Visor de fotogramas desde el principio (si no, TRAMA_FPS=1 o F3).
+    bool show_fps;
+    // Máximo de fotogramas por segundo (animaciones incluidas). 0: el de
+    // TRAMA_MAX_FPS, y si no está, sin límite (lo marca el vsync).
+    double max_fps;
+    // Clase de la ventana (app_id en Wayland, WM_CLASS en X11): la que usan
+    // las reglas del escritorio. NULL: la de SDL (el nombre del programa).
+    const char *window_class;
+    // Widget de escritorio: por ahora, en Hyprland (hyprland.h), flotante,
+    // en todos los escritorios, sin borde ni foco y anclado a widget_anchor
+    // (TRAMA_ANCHOR_*) a widget_margin de los bordes. En otro escritorio,
+    // una ventana normal.
+    bool widget;
+    unsigned widget_anchor;
+    int widget_margin;
 } TramaWindowOptions;
 
 // Driver para la pantalla completa: "kmsdrm" si no hay escritorio (ni

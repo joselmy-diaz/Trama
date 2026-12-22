@@ -65,18 +65,24 @@ static bool copy_entry(const char* key, KValue value, void* ud) {
     return true;
 }
 
+static bool copy_attribute(const char* key, KValue value, void* ud) {
+    if (strcmp(key, "children") != 0) dc_dict_put(*(KValue*)ud, key, value);
+    return true;
+}
+
 static KValue copy_dict(KValue dict) {
     KValue copy = dc_tree_new();
     if (dc_is_dict(dict)) dc_dict_foreach(dict, copy_entry, &copy);
     return copy;
 }
 
-// Añade `value` a `out` aplanando arrays y quitando null.
+// Añade `value` a `out` aplanando arrays y quitando null y los booleanos,
+// como en React: {lista.length > 0 && <Lista/>} no pinta nada si es false.
 static bool push_child(KValue out, KValue value, char* error, size_t error_size, int depth) {
-    if (kv_is_null(value)) return true;
+    if (kv_is_null(value) || kv_is_bool(value)) return true;
     if (dc_is_array(value)) {
         if (depth > 32) {
-            snprintf(error, error_size, "hijos anidados demasiado profundos");
+            snprintf(error, error_size, "children nested too deep (more than 32 arrays)");
             return false;
         }
         uint32_t n = dc_array_len(value);
@@ -90,8 +96,27 @@ static bool push_child(KValue out, KValue value, char* error, size_t error_size,
         dc_array_push(out, value);
         return true;
     }
-    snprintf(error, error_size, "a child of an element cannot be of type %s", dc_kind_name(value));
+    if (dc_is_dict(value)) {
+        snprintf(error, error_size, "an object cannot be shown as a child: show one of its fields "
+                 "({task.title}) or turn it into a tag ({tasks.map(t => <text>{t.title}</text>)})");
+    } else if (vm_is_callable(value)) {
+        snprintf(error, error_size, "a function cannot be shown as a child: call it ({f()}) "
+                 "or use it as a tag (<F/>)");
+    } else {
+        snprintf(error, error_size, "a child of an element cannot be of type %s", dc_kind_name(value));
+    }
     return false;
+}
+
+// Dónde se escribió el elemento (el pc de la llamada a trama.element), para
+// que los errores del documento digan su línea: tk_document_where.
+static void tk_node_mark(struct VM* vm, KValue node) {
+    if (vm && vm->pc > 0 && dc_is_dict(node)) dc_dict_put(node, "at", kv_int((int64_t)vm->pc));
+}
+
+size_t tk_node_at(KValue node) {
+    KValue at = dc_is_dict(node) ? dc_dict_get(node, "at") : KV_NULL;
+    return kv_is_int(at) && kv_to_int64(at) > 0 ? (size_t)kv_to_int64(at) : 0;
 }
 
 KValue tk_element(struct VM* vm, KValue tag, KValue attrs, KValue children,
@@ -108,7 +133,21 @@ KValue tk_element(struct VM* vm, KValue tag, KValue attrs, KValue children,
 
     KValue result = KV_NULL;
     if (dc_is_string(tag)) {
-        result = tk_node_new(dc_string_chars(tag), attrs, flat);
+        // <row {...props}>: los hijos que vengan en el objeto no son un
+        // atributo; se usan si la etiqueta no lleva otros.
+        KValue own = attrs;
+        KValue passed = dc_is_dict(attrs) ? dc_dict_get(attrs, "children") : KV_NULL;
+        if (!kv_is_null(passed)) {
+            if (dc_array_len(flat) == 0 && !push_child(flat, passed, error, error_size, 0)) {
+                dc_release(flat);
+                return KV_NULL;
+            }
+            own = dc_tree_new();
+            dc_dict_foreach(attrs, copy_attribute, &own);
+        }
+        result = tk_node_new(dc_string_chars(tag), own, flat);
+        tk_node_mark(vm, result);
+        if (!kv_is_null(passed)) dc_release(own);
     } else if (vm_is_callable(tag) && !tk_is_node(tag)) {
         // Componente, como en React: el primer argumento es props, un objeto
         // con los atributos y `children` (siempre un arreglo, vacío si no hay
@@ -125,11 +164,12 @@ KValue tk_element(struct VM* vm, KValue tag, KValue attrs, KValue children,
         } else {
             // <MiNodo color="x">más</MiNodo>: copia con atributos e hijos extra.
             KValue merged = copy_dict(tk_node_attrs(tag));
-            if (dc_is_dict(attrs)) dc_dict_foreach(attrs, copy_entry, &merged);
+            if (dc_is_dict(attrs)) dc_dict_foreach(attrs, copy_attribute, &merged);
             KValue all = dc_array_new(0);
             push_child(all, tk_node_children(tag), error, error_size, 0);
             push_child(all, flat, error, error_size, 0);
             result = tk_node_new(tk_node_tag(tag), merged, all);
+            tk_node_mark(vm, result);
             dc_release(merged);
             dc_release(all);
         }

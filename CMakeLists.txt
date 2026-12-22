@@ -1,7 +1,6 @@
 # Trama: interfaces declarativas de Kintsugi. Se compila solo como parte de
-# Kintsugi (CMakeLists.txt raíz); se usa desde los scripts .pt (plugin `trama`),
-# abriendo un documento .trama con kintsugiCli (bindings/kintsugi) o en el
-# navegador con el servidor TramaWeb (web/).
+# Kintsugi (CMakeLists.txt raíz); se usa desde los scripts .pz (plugin `trama`),
+# y abriendo un documento .trama con kintsugictl (bindings/kintsugi).
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -35,6 +34,11 @@ if(TRAMA_WITH_VIDEO)
     endif()
 endif()
 
+# Para el plugin (bindings/kintsugi): anuncia "video" en sus capacidades.
+if(NOT CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    set(TRAMA_HAVE_VIDEO ${TRAMA_HAVE_VIDEO} PARENT_SCOPE)
+endif()
+
 set(TRAMA_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR})
 set(TRAMA_INCLUDE_DIRS
     ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -54,7 +58,10 @@ set_source_files_properties(src/markup_parser.c PROPERTIES COMPILE_OPTIONS "-w")
 # trama_core: lenguaje de marcado (lexer, parser, validación), acciones,
 # bytecode de layout y tema.
 add_library(trama_core STATIC
+    src/animation.c
+    src/ansi.c
     src/markup.c
+    src/markup_components.c
     src/markup_builder.c
     src/markup_utilities.c
     src/markup_parser.c
@@ -104,22 +111,28 @@ trama_add_test(TramaActionsTests tests/actions_test.c trama_core)
 trama_add_test(TramaMarkupTests tests/markup_test.c trama_core)
 trama_add_test(TramaPageTests tests/page_test.c trama_ui)
 trama_add_test(TramaMediaTests tests/media_test.c trama_ui)
+trama_add_test(TramaAnimationTests tests/animation_test.c trama_ui)
+trama_add_test(TramaTextareaTests tests/textarea_test.c trama_ui)
+trama_add_test(TramaAnsiTests tests/ansi_test.c trama_ui)
+trama_add_test(TramaStyleTests tests/style_test.c trama_ui)
+# Capas, arrastrar y movimiento del layout (layers_test.trama).
+trama_add_test(TramaLayersTests tests/layers_test.c trama_ui)
 target_compile_definitions(TramaMediaTests PRIVATE TRAMA_HAVE_VIDEO=$<BOOL:${TRAMA_HAVE_VIDEO}>)
-
-# TramaWeb: los mismos documentos .trama servidos al navegador (no necesita
-# SDL ni la VM). Ver web/README.md.
-add_subdirectory(web)
 
 # trama_app: ventana SDL2 + renderizado con ThorVG.
 find_package(SDL2 QUIET)
 if(NOT SDL2_FOUND)
-    message(WARNING "Trama necesita SDL2 para abrir ventanas: solo se compila TramaWeb.")
+    message(WARNING "Trama necesita SDL2 para abrir ventanas: solo se compila el núcleo.")
     return()
 endif()
 
 add_library(trama_app STATIC
     src/app.c
+    src/audio_sdl.c
+    src/backend_sdl.c
+    src/hyprland.c
     src/renderer_thorvg.c
+    src/frame_stats.c
     src/png_writer.c
 )
 target_include_directories(trama_app PUBLIC ${SDL2_INCLUDE_DIRS})
@@ -127,9 +140,13 @@ target_link_libraries(trama_app PUBLIC trama_ui ${SDL2_LIBRARIES} ${CMAKE_DL_LIB
 trama_target_warnings(trama_app)
 
 trama_add_test(TramaRenderTests tests/render_test.c trama_app)
-# El puntero propio de KMS/DRM: incluye src/app.c (sus funciones son static),
-# así que se enlaza con lo demás de trama_app, no con trama_app.
+trama_add_test(TramaFrameStatsTests tests/frame_stats_test.c trama_app)
+# Widgets en Hyprland contra un Hyprland falso (socket).
+trama_add_test(TramaHyprlandTests tests/hyprland_test.c trama_app)
+# app.c con un backend falso: el bucle no depende de SDL (backend.h).
+trama_add_test(TramaAppBackendTests tests/app_backend_test.c trama_app)
+# El puntero propio de KMS/DRM: incluye src/backend_sdl.c (sus funciones son
+# static), así que no se enlaza con trama_app.
 trama_add_test(TramaPointerTests tests/pointer_test.c trama_ui)
-target_sources(TramaPointerTests PRIVATE src/renderer_thorvg.c src/png_writer.c)
 target_include_directories(TramaPointerTests PRIVATE ${SDL2_INCLUDE_DIRS})
 target_link_libraries(TramaPointerTests PRIVATE ${SDL2_LIBRARIES} ${CMAKE_DL_LIBS} pthread)

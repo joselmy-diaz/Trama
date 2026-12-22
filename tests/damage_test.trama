@@ -1,0 +1,18 @@
+<!-- Zonas que cambian: animaciones, sombras difuminadas, recortes, texto y
+     hover. render_test lo dibuja por zonas y entero y compara los píxeles. -->
+<ui background="#101010" padding="8" gap="70">
+  <row gap="90" height="60">
+    <rect size-10 rounded-md bg-[#ffcc00] animate-spin/>
+    <rect size-10 rounded-full bg-[#ff4040] animate-ping/>
+    <rect size-10 rounded-md bg-[#40a0ff] animate-bounce shadow-lg/>
+    <column w-24 h-12 rounded-lg bg-[#303030] shadow-xl hover:-translate-y-2 transition duration-200>
+      <text text-sm text-white>hover</text>
+    </column>
+    <rect size-10 rounded-md bg-[#80ff80] animate-wiggle border-2 border-white/>
+  </row>
+  <scroll width="140" height="50">
+    <rect size-10 bg-[#ff00ff] animate-spin/>
+    <text text-white animate-pulse>Texto que late dentro de un recorte</text>
+  </scroll>
+  <text text-lg text-white animate-float>Una línea que flota</text>
+</ui>

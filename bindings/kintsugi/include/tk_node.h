@@ -30,10 +30,13 @@ KValue      tk_node_children(KValue node);   // prestado (array)
  *   - un objeto de Trama: se usa tal cual, o una copia con los atributos
  *     sobrescritos y los hijos añadidos si se pasan.
  * Los hijos se aplanan (un array de nodos cuenta como varios hijos) y los null
- * se descartan. Devuelve una referencia nueva, o KV_NULL con `error`.
+ * y los booleanos se descartan (como en React: {ok && <Panel/>}). Devuelve una referencia nueva, o KV_NULL con `error`.
  */
 KValue tk_element(struct VM* vm, KValue tag, KValue attrs, KValue children,
                   char* error, size_t error_size);
+
+/** El pc de la VM cuando se creó el nodo (campo "at"; su línea con vm_where(vm, at - 1)), o 0. */
+size_t tk_node_at(KValue node);
 
 /** Texto de un valor simple (string, número, bool). false si no lo es. */
 bool tk_value_text(KValue value, char* out, size_t size);

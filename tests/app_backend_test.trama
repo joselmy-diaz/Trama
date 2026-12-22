@@ -1,0 +1,7 @@
+<ui padding="10" gap="8">
+  <context counter="0" name=""/>
+  <button id="add" width="100" height="40" onClick="inc counter">Add</button>
+  <input id="field" bind="name" width="180" height="40"/>
+  <text id="shown" bind="counter"/>
+  <row id="card" menu="card" width="200" height="30" background="#334455"><text>Card</text></row>
+</ui>

@@ -1,5 +1,5 @@
 <ui>
   <context clicks="0"/>
-  <video id="clip" src="video.webm" width="192" loop="true" onclick="inc clicks"/>
+  <video id="clip" src="video.webm" width="192" loop="true" onClick="inc clicks"/>
   <image src="vector.svg" height="64"/>
 </ui>

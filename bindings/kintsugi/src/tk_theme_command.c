@@ -1,4 +1,4 @@
-// `kintsugiCli theme`: ver y cambiar el tema del usuario
+// `kintsugictl theme`: ver y cambiar el tema del usuario
 // (~/.config/trama/theme.conf). Las ventanas abiertas lo recargan solas.
 #include "tk_theme_command.h"
 
@@ -21,12 +21,12 @@ typedef struct {
 
 static void help(void) {
     printf("usage:\n"
-           "  kintsugiCli theme \t\t\t Show the user theme and the presets.\n"
-           "  kintsugiCli theme set PRESET \t\t Use a preset (nord, light...).\n"
-           "  kintsugiCli theme set KEY VALUE \t Change one color or size (primary \"#ff8800\").\n"
-           "  kintsugiCli theme unset KEY \t\t Back to the value of the preset.\n"
-           "  kintsugiCli theme reset \t\t Remove the user theme.\n"
-           "  kintsugiCli theme path \t\t Path of the theme file.\n\n"
+           "  kintsugictl theme \t\t\t Show the user theme and the presets.\n"
+           "  kintsugictl theme set PRESET \t\t Use a preset (nord, light...).\n"
+           "  kintsugictl theme set KEY VALUE \t Change one color or size (primary \"#ff8800\").\n"
+           "  kintsugictl theme unset KEY \t\t Back to the value of the preset.\n"
+           "  kintsugictl theme reset \t\t Remove the user theme.\n"
+           "  kintsugictl theme path \t\t Path of the theme file.\n\n"
            "Open windows apply the changes at once.\n");
 }
 

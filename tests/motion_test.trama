@@ -1,0 +1,4 @@
+<ui background="#101010" padding="0">
+  <row width="100" height="100" bg-[#000000] hover:bg-[#ff0000] transition-colors duration-1000 ease-linear/>
+  <rect width="100" height="40" bg-[#00ff00] opacity-50/>
+</ui>

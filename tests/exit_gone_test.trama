@@ -1,0 +1,3 @@
+<!-- La misma página sin el elemento que se va (render_exit). -->
+<ui background="#101010" p-0>
+</ui>

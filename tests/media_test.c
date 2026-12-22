@@ -35,7 +35,11 @@ static MarkupNode *child_named(MarkupNode *root, const char *name) {
 static void test_formats(void) {
     assert(trama_media_is_image_path("a/b.PNG"));
     assert(trama_media_is_image_path("x.svg"));
+#ifdef TRAMA_IMAGE_WEBP
     assert(trama_media_is_image_path("x.webp"));
+#else
+    assert(!trama_media_is_image_path("x.webp"));   // compilado sin WebP
+#endif
     assert(!trama_media_is_image_path("x.gif"));
     assert(!trama_media_is_image_path("dir.png/x"));
     assert(trama_media_is_video_path("clip.MP4"));
@@ -48,6 +52,12 @@ static void test_image_page(void) {
     char error[512] = { 0 };
     snprintf(path, sizeof(path), "%s/image_test.trama", TRAMA_TEST_DIR);
     TramaPage page = { 0 };
+#ifndef TRAMA_IMAGE_JPG
+    // Compilado sin JPEG: shark.jpeg se rechaza con un mensaje.
+    assert(!trama_page_load(&page, path, error, sizeof(error)));
+    assert(strstr(error, "image format not supported"));
+    return;
+#endif
     assert(trama_page_load(&page, path, error, sizeof(error)));
     // image.png, shark.jpeg e image.png con su tamaño real.
     MarkupNode *first = page.document.root->children->next;
@@ -128,7 +138,7 @@ static void test_video_page(void) {
     assert(video->picture);
     assert(audible);
 
-    // Un clic con controls pausa; otro reanuda. El onclick también corre.
+    // Un clic con controls pausa; otro reanuda. El onClick también corre.
     assert(trama_ui_initialize(640, 480, measure_nothing, NULL));
     TramaEventState events = { 0 };
     char layout_error[192] = { 0 };

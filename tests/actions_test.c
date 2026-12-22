@@ -1,4 +1,5 @@
 #include "actions.h"
+#include "animation.h"
 
 #include <assert.h>
 #include <stdio.h>
@@ -98,8 +99,8 @@ static void test_render_action_requests_relative_page(void) {
 static void test_click_actions_are_valid_on_spacers_and_separators(void) {
     const char source[] =
         "<ui><context clicks=\"0\"/>"
-        "<spacer width=\"20\" height=\"20\" onclick=\"inc clicks\"/>"
-        "<separator width=\"20\" thickness=\"2\" onclick=\"inc clicks\"/>"
+        "<spacer width=\"20\" height=\"20\" onClick=\"inc clicks\"/>"
+        "<separator width=\"20\" thickness=\"2\" onClick=\"inc clicks\"/>"
         "</ui>";
     MarkupDocument document = { 0 };
     TramaContext context = { 0 };
@@ -113,11 +114,27 @@ static void test_click_actions_are_valid_on_spacers_and_separators(void) {
     markup_free(&document);
 }
 
+// replay id / replay "id": pide reiniciar las animaciones de ese elemento.
+static void test_replay_action(void) {
+    TramaContext context = { 0 };
+    char error[192] = { 0 };
+    assert(trama_action_execute(&context, "replay preview-box; replay \"other\"", error, sizeof(error)));
+    trama_animation_begin_frame();
+    assert(trama_animation_replay_wanted(trama_animation_id_key("preview-box")));
+    assert(trama_animation_replay_wanted(trama_animation_id_key("other")));
+    assert(!trama_action_execute(&context, "replay", error, sizeof(error)));
+    assert(!trama_action_execute(&context, "replay ;", error, sizeof(error)));
+    trama_animation_begin_frame();
+    assert(!trama_animation_replay_wanted(trama_animation_id_key("preview-box")));
+    trama_animation_free();
+}
+
 int main(void) {
     test_if_else_comparisons();
     test_boolean_and_nested_conditionals();
     test_invalid_inactive_branch_is_reported();
     test_render_action_requests_relative_page();
     test_click_actions_are_valid_on_spacers_and_separators();
+    test_replay_action();
     return 0;
 }

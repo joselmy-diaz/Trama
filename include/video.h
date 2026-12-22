@@ -7,7 +7,7 @@
 // formato del canvas) y el audio a PCM estéreo de 16 bits a 48 kHz. El hilo
 // de la interfaz llama a trama_videos_update() una vez por frame: elige el
 // cuadro que toca según el reloj del video y lo deja en resource->picture.
-// El dispositivo de audio (SDL, en app.c) pide las muestras con
+// El dispositivo de audio (SDL, en audio_sdl.c) pide las muestras con
 // trama_videos_mix_audio() desde su propio hilo.
 //
 // Sin FFmpeg (TRAMA_HAVE_VIDEO no definido) trama_video_open falla con un

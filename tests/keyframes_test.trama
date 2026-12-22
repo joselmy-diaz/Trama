@@ -1,0 +1,4 @@
+<ui background="#101010" padding="0" gap="0">
+  <rect width="40" height="40" bg-[#ffff00] animate-spin/>
+  <rect width="40" height="40" bg-[#ffffff] animate-fade-in duration-1000/>
+</ui>

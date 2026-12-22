@@ -1,14 +1,14 @@
 # Trama en los scripts de Kintsugi
 
 El plugin `trama` (`plugins/libtrama.so`) convierte a Trama en la forma de
-diseñar interfaces desde un script `.pt`. El marcado se escribe dentro del
+diseñar interfaces desde un script `.pz`. El marcado se escribe dentro del
 código, como una expresión más.
 
 Ejemplos:
-- [`ejemplos/interfaces/tablero.pt`](../../../../ejemplos/interfaces/tablero.pt):
+- [`ejemplos/interfaces/tablero.pz`](../../../../ejemplos/interfaces/tablero.pz):
   tablero de tareas con barra lateral, tarjetas, filtros y formulario
-  (`kintsugiCli ejemplos/interfaces/tablero.pt`).
-- [`ejemplos/interfaces/tareas.pt`](../../../../ejemplos/interfaces/tareas.pt): lista de tareas mínima.
+  (`kintsugictl ejemplos/interfaces/tablero.pz`).
+- [`ejemplos/interfaces/tareas.pz`](../../../../ejemplos/interfaces/tareas.pz): lista de tareas mínima.
 
 ![Tablero de tareas](../../../../ejemplos/interfaces/tablero.png)
 
@@ -23,11 +23,22 @@ var saludo = <text size="24" color="accent">Hola, {nombre}!</text>;
 - Los atributos son texto (`size="24"`) o código (`gap={espacio * 2}`). Un
   atributo sin valor vale `true` (`<text selectable>`).
 - Dentro del contenido, `{expresión}` inserta un valor: texto, número, otro
-  objeto de Trama, un arreglo de ellos o `null` (no genera nada).
+  objeto de Trama o un arreglo de ellos. `null`, `true` y `false` no generan
+  nada, como en React: `{done && <text>✓</text>}`, `{error || <Ok/>}`
+  (`&&` y `||` dan uno de los operandos).
+- El texto suelto en un contenedor (`<column>Total: {n}</column>`) va dentro
+  de un `<text>`, como si se hubiera escrito. `<text>` y `<button>` solo
+  llevan texto: los estilos van en ellos, no en un `<text>` de dentro.
+- Un objeto o una función como hijo es un error que dice qué escribir
+  (`{task.title}`, `<F/>`). Los errores del documento dicen dónde se
+  escribió el elemento que falla (`app.pz:12 (in Card): ...`): cada objeto de
+  Trama guarda ese sitio en su campo `at`.
   `{/* comentario */}` tampoco genera nada.
 - El texto sigue las reglas de JSX: los saltos de línea y la sangría se
   juntan en un espacio, y las líneas vacías se descartan.
-- `<!-- comentario -->` se ignora.
+- `<!-- comentario -->` se ignora, y entre los atributos de una etiqueta
+  `/* comentario */` y `// comentario` (como en JSX). Los `.trama` aceptan
+  los mismos.
 
 Cada elemento se compila a `trama.element(etiqueta, {atributos}, [hijos])`
 y devuelve un **objeto de Trama**: un objeto normal del lenguaje que se puede
@@ -91,7 +102,7 @@ Los componentes pueden vivir en su propio archivo e importarse como módulo;
 se usan como etiqueta con el nombre del módulo delante:
 
 ```js
-// componentes.pt
+// componentes.pz
 function Tarjeta({titulo, children}) {
     return <column padding="12">
         <text size="18">{titulo}</text>
@@ -99,8 +110,8 @@ function Tarjeta({titulo, children}) {
     </column>;
 }
 
-// app.pt
-!# import "./componentes.pt" in ui
+// app.pz
+!# import "./componentes.pz" in ui
 function App() {
     return <ui.Tarjeta titulo="Hola"><text>dentro</text></ui.Tarjeta>;
 }
@@ -110,6 +121,63 @@ Dentro del módulo, sus componentes se usan sin prefijo (`<Tarjeta/>`) y no
 chocan con los del programa. Con `!# include` quedan globales. Si el archivo
 tiene `!# export`, solo se pueden usar los componentes que exporta
 (`<ui.Interno/>` es un error al compilar).
+
+### Un programa que ejecuta archivos `.trama`
+
+La interfaz puede estar en archivos `.trama` y el programa poner el estado y
+lo que hace:
+
+```js
+// app.pz
+!# import "trama"
+var ui = trama.components("parts/ui.trama");   // {Card, Badge, ...}
+var user = "Ana";
+var page = "home";
+function save() { ... }
+function Page() { return trama.load("pages/" + page + ".trama", {count: 3}); }
+trama.window("app.trama");
+```
+
+```xml
+<!-- app.trama -->
+<ui p-4 gap-2>
+  <ui.Card title="Hola"><text bind="user"/></ui.Card>
+  <button onClick="save">Save</button>
+  <Page/>
+</ui>
+```
+
+- `trama.window(ruta, opciones)` y `trama.screen(ruta, opciones)` abren la
+  página. En ella `bind` y `onClick` nombran variables y funciones del
+  programa, una etiqueta con mayúscula que la página no define (`<Page/>`)
+  es una función suya y `<ui.Card>` un campo de una global suya (las piezas
+  de `trama.components`). Se vuelve a leer cada vez que cambia una global,
+  así que lo que dan esas funciones va al día. Su `<context>` no se usa (el
+  estado es del programa). La opción `values` cambia `{nombre}`.
+
+- `trama.components(fuente)` da `{Nombre: componente}` con las definiciones
+  del archivo. Se usan en el código (`<ui.Card/>`) y en las páginas que abre
+  el programa (`<ui.Card>`). Al usarlo: `{prop}` dentro de un texto es
+  su texto y como valor entero es el valor tal cual (una función, un número,
+  otro elemento); `<slot/>` son los hijos; los atributos que no son props
+  pasan a la raíz (también las utilidades); otra etiqueta con mayúscula es
+  otro componente del archivo o una función del programa.
+- `trama.load(fuente, valores)` carga una página como parte de la vista
+  (así cada página va en su archivo). Su `<ui>` pasa a `<column>` (sin `onresize`) y su `<context>` no
+  se usa: el estado es del programa, así que `bind="user"` y
+  `onClick="save"` nombran variables y funciones suyas, como con
+  `trama.window`.
+  `valores` cambia `{nombre}` como las props de un componente. Con varios
+  nodos arriba da un arreglo.
+- `fuente` es una ruta relativa al script o el marcado mismo (si empieza por
+  `<`). Si falla, `{error, line}`.
+- Un programa que llama a `trama.load`, `trama.components` o
+  `trama.window("...")` (con un texto) deja con nombre
+  todas sus funciones (`piece_prescan`): la página las nombra sin que el
+  código lo sepa.
+
+Ejemplo completo: `ejemplos/interfaces/notes.pz` (`trama.window("notes/app.trama")`,
+una página por archivo en `notes/pages/` y sus piezas en `notes/parts/ui.trama`).
 
 `trama.watch("nombre", f)` vigila una variable global por su nombre: dentro
 de un módulo importado sus variables tienen un nombre oculto, así que vigila
@@ -126,18 +194,29 @@ variables del programa principal o usa `include`.
 - Si `vista` es un objeto de Trama, el documento es fijo (los `bind` siguen
   mostrando el valor actual de su variable).
 
-Eventos: `onclick={funcion}`, `onclick="nombreDeFuncion"` o una flecha que
-recuerda los valores del componente: `onclick={() => global.borrar(indice)}`,
-`onclick={() => { filtro = valor; }}` (un closure: ver
+Eventos: `onClick={funcion}`, `onClick="nombreDeFuncion"` o una flecha que
+recuerda los valores del componente: `onClick={() => global.borrar(indice)}`,
+`onClick={() => { filtro = valor; }}` (un closure: ver
 [docs/lenguaje.md](../../../../docs/lenguaje.md)). La función recibe
-`{evento: "onclick", id: "..."}`, que puede ignorar.
+`{evento: "onClick", id: "..."}`, que puede ignorar.
+
+Un manejador puede usar `await` (`await wait(1)`, `await open_file(...)`)
+sin congelar la ventana: se llama con `vm_call_task`, que lo para en el
+`await` y se lleva su parte de la pila; `tk_events_resume` (desde
+`view_update`, fuera del layout) lo sigue cuando la espera termina, y la
+vista se reconstruye si cambió el estado. Ejemplo:
+`ejemplos/interfaces/loading.pz`; prueba: `TramaScriptView`.
 
 `bind={variable}` enlaza con una **variable global**: `<text bind={x}/>` la
 muestra y `<input bind={x}/>` la cambia (si era un número y se escribe un
 número, sigue siendo un número). Aquí las llaves pasan la variable, no su
-valor, así que solo admiten un nombre (`bind={a + 1}` es un error al
-compilar). La forma antigua `bind="x"` se sigue aceptando; en los documentos
-`.trama` es la única.
+valor, así que solo admiten un nombre o un campo (`bind={a + 1}` es un error al
+compilar). `bind={form.name}` escribe en el campo del objeto; si el objeto es
+una local (`tasks.map(t => <input bind={t.title}/>)`), el compilador pasa
+`{object, field}` y el foco sigue al objeto aunque la lista cambie
+(`tk_values.h`). En un script, `bind="x"` también es un error al compilar (`bind
+expects a variable or a field: bind={name} or bind={form.name}`); en los documentos `.trama` (y en las
+páginas que abren `trama.window` y `trama.load`) es la única forma.
 
 `trama.watch("variable", funcion)` llama a `funcion(nuevo, anterior)` cuando la
 variable cambia. Los observadores se comprueban en cada frame, así que solo
@@ -150,8 +229,65 @@ un PNG). Si el script no las indica, `TRAMA_FRAMES` y `TRAMA_CAPTURE` del
 entorno hacen lo mismo:
 
 ```sh
-SDL_VIDEODRIVER=dummy TRAMA_FRAMES=3 TRAMA_CAPTURE=tablero.png kintsugiCli ejemplos/interfaces/tablero.pt
+SDL_VIDEODRIVER=dummy TRAMA_FRAMES=3 TRAMA_CAPTURE=tablero.png kintsugictl ejemplos/interfaces/tablero.pz
 ```
+
+Más opciones: `x` e `y` (dónde abrir la ventana en el escritorio) y
+`onframe`, una función a la que se llama en cada frame, antes de construirlo,
+con `{time, dt, frame, x, y, width, height, screen_x, screen_y, screen_width,
+screen_height}`. `x`/`y` es la posición de la ventana en el escritorio. En
+Wayland una ventana no puede saberla (SDL da 0, 0): con `onframe` o `x`/`y`,
+Trama abre la ventana con X11 (XWayland) si lo hay y no se eligió otro driver
+(`SDL_VIDEODRIVER`); si no, avisa y sigue con Wayland. `time` es `CLOCK_MONOTONIC`, el
+mismo reloj en todos los procesos (`now()`): varias ventanas pueden
+animarse a la vez. Lo que cambie del estado se ve en ese mismo frame o el
+siguiente. No uses `await` dentro de `onframe`.
+
+**Menú del clic derecho**: `menu` en `trama.window` (el de la ventana) o
+`menu={...}` en cualquier etiqueta (el de lo que hay dentro). Es una lista
+de `{label, onselect, enabled}`, con `"-"` para una línea, o una función
+que la devuelve. La función se llama al abrir el menú con `{id}` (el de la
+etiqueta), así las opciones dependen del estado de ese momento. Gana la
+etiqueta más interior bajo el ratón; si no hay opciones, no se abre nada.
+`onselect` recibe `{label, id}` y puede hacer `await`. Una opción mal
+escrita se avisa con ❌ y ese menú no se abre. Ejemplo:
+`ejemplos/interfaces/context-menu.pz`.
+
+**Widgets de escritorio**: `widget: true` o `widget: {anchor: "top right",
+margin: 20}` (`anchor`: `top`, `bottom`, `left`, `right` o `center`,
+combinadas). Por ahora solo en Hyprland (`src/hyprland.c`): antes de abrir la
+ventana Trama añade por el socket de Hyprland reglas para su clase
+(flotante, fija, sin borde, sombra, foco ni animación): en 0.55+ con
+`hyprctl eval 'hl.window_rule({...})'` (también tamaño y posición, así nace
+en su sitio), en 0.53-0.54 con `windowrule ... match:class` y antes con
+`windowrulev2`. Cuando la ventana aparece (la busca por el PID en
+`j/clients`), la hace flotante, le da su tamaño, la ancla en su monitor
+(fuera de las barras) y la fija en todos los escritorios, con los
+dispatchers de Lua (`hl.dsp.window.*`) o los de antes. Las reglas viven
+hasta que se recarga Hyprland (en 0.55+ con nombre: no se repiten).
+Probado contra un Hyprland falso; la posición final con 0.57, pendiente. En otro
+escritorio avisa y abre una ventana normal. `class` fija la clase de la
+ventana (`app_id`/`WM_CLASS`; con `widget`, `kintsugi-widget`). Ejemplo:
+`ejemplos/interfaces/system-widget.pz`. El plan para widgets de verdad
+(layer-shell, fondo transparente): `docs/implementation/widgets-wayland.md`.
+
+**Visor de fotogramas**: `fps: true` (o `TRAMA_FPS=1`, o **F3** en cualquier
+ventana, también en un `.trama`) muestra arriba a la izquierda los fps, los
+ms por frame, cuánto de eso trabajó (lo demás es esperar al vsync), el peor
+frame y una barra por cada uno de los últimos 120 (verde: a tiempo para
+60 Hz; amarilla: hasta 30 fps; roja: más lento; la parte clara es el
+trabajo). Lo dibuja Trama en C (`frame_stats.c`, `render_frame_stats` en
+`renderer_thorvg.c`): no cuesta nada al script, el texto cambia dos veces por
+segundo y las barras son cuatro figuras.
+
+`<canvas points={arr}/>` dibuja puntos: `arr` son grupos de 5 números
+`x, y, radio, color 0xRRGGBB, opacidad 0..1` (posición dentro del lienzo, que
+crece como un contenedor). Los números se pasan a C una vez por documento
+(`tk_document_points`); los puntos del mismo color se dibujan como una sola
+figura, así que conviene usar pocos niveles de opacidad. Ejemplo con
+`onframe` y `math`: `ejemplos/interfaces/particles.pz` (nubes de partículas
+que comparten el escritorio entre ventanas a través del módulo `space.pz`
+del demonio).
 
 Las rutas relativas (`<image src="...">`, `<outlet src="...">`) se resuelven
 desde la carpeta del script.
@@ -165,12 +301,13 @@ misma interfaz, con ratón y teclado, desde una consola de texto (Ctrl+Alt+F3),
 en un kiosco o en un instalador.
 
 ```js
+!# import "trama"
 function App() { return <ui padding="24"><text size="32">Instalando…</text></ui>; }
 trama.screen(App, {title: "Instalador"});   // Ctrl+Q la cierra
 ```
 
 - Opciones: `title`, `theme` (un preset como `"nord"` o un archivo; el tema
-  del usuario, `kintsugiCli theme`, manda sobre él), `frames`, `capture` y `driver` (`"auto"` por
+  del usuario, `kintsugictl theme`, manda sobre él), `frames`, `capture` y `driver` (`"auto"` por
   defecto; también `"kmsdrm"`, `"wayland"`, `"x11"`...). Con escritorio,
   `"auto"` abre la pantalla completa en el escritorio; `SDL_VIDEODRIVER`, si
   está, manda. `width` y `height` no se usan: ocupa toda la pantalla.
@@ -218,6 +355,11 @@ evento de entrada en stderr, para ver qué manda un dispositivo). Prueba:
 |---|---|
 | `trama.markup(vista)` | El documento como texto `.trama` (útil para depurar y en pruebas). |
 | `trama.check(vista)` | `true` si es un documento válido; si no, `false` y el motivo en stderr. |
+| `trama.validate(vista)` | Lo mismo sin escribir nada: `{ok: true}` o `{ok: false, error}`; el error dice el archivo, la línea y el componente del elemento que falla. |
+| `trama.components(fuente)` | Los `<component>` de un `.trama` (ruta o marcado) como etiquetas: `{Nombre: componente}`; si falla, `{error, line}`. |
+| `trama.window("app.trama")` | Abre una página `.trama` que usa las variables, funciones y piezas del programa (ver arriba). |
+| `trama.load(fuente, valores)` | Una página `.trama` como vista del programa (ver arriba); si falla, `{error, line}`. |
+| `trama.parse(texto, ruta)` | Marcado `.trama` → objeto de Trama (sin `<ui>`, lo de dentro: uno o un arreglo), comprobado como un documento; si no vale, `{error, line}`. `ruta` (relativa al script) es la base de sus rutas relativas. |
 
 ## Diseño interno
 
@@ -231,6 +373,7 @@ Cada módulo cumple una interfaz pequeña de Trama (`trama_scope.h`,
 | `tk_values` | `TramaValueStore` sobre las globales del script (`bind`). |
 | `tk_events` | `TramaEventSink` que llama a funciones del script. |
 | `tk_watch` | Observadores de variables. |
+| `tk_components` | `trama.load` y `trama.components`: marcado → objetos de Trama, componentes llamables. |
 | `tk_view` | `TramaDocumentSource` reactivo (reconstruye al cambiar `VM.state_version`). |
 | `trama_plugin.c` | Las funciones `kfn_trama_*` del plugin. |
 
@@ -238,6 +381,6 @@ La ventana (`trama_app_run`) solo conoce `TramaDocumentSource`, así que el
 ejecutable `Trama` (archivos `.trama`) y los scripts comparten el mismo bucle.
 
 Pruebas (en `tests/trama-scripts` de la raíz, porque usan la VM): `TramaScriptView` (clics y
-escritura simulados sobre una vista reactiva), `TramaScripts` (scripts `.pt`
+escritura simulados sobre una vista reactiva), `TramaScripts` (scripts `.pz`
 comparados con su `.esperado`), `TramaEjemplos` (abre los ejemplos sin
 pantalla) y `TramaDocumento` (un `.trama` sin la VM).

@@ -1,19 +1,21 @@
 #include "app.h"
 
+#include "animation.h"
+#include "audio.h"
+#include "backend.h"
+#include "hyprland.h"
 #include "png_writer.h"
 #include "renderer.h"
 #include "theme.h"
 #include "ui.h"
 #include "video.h"
 
-#include <SDL2/SDL.h>
-#include <dirent.h>
-#include <ctype.h>
 #include <math.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 const char *trama_app_find_font(void) {
@@ -46,7 +48,6 @@ static void reset_frame_events(TramaEventState *events) {
     events->mouse_pressed = false;
     events->mouse_released = false;
     events->mouse_clicked = false;
-    events->inspector_enabled = false;
     events->wheel_moved = false;
     events->key_pressed = false;
     events->key_released = false;
@@ -58,8 +59,17 @@ static void reset_frame_events(TramaEventState *events) {
     events->move_right = false;
     events->move_home = false;
     events->move_end = false;
+    events->move_up = false;
+    events->move_down = false;
+    events->newline = false;
+    events->tab = false;
     events->shift_down = false;
+    events->ctrl_down = false;
+    events->alt_down = false;
+    events->key_typed = false;
+    events->key_name[0] = '\0';   // cada fotograma, la suya (onkey no repite una vieja)
     events->copy = false;
+    events->cut = false;
     events->paste = false;
     events->mouse_down = false;
     events->wheel_delta = (Clay_Vector2){ 0.0f, 0.0f };
@@ -75,86 +85,56 @@ static void position_context_menu(
     int window_width,
     int window_height
 ) {
-    int max_x = window_width - TRAMA_CONTEXT_MENU_WIDTH;
-    int max_y = window_height - TRAMA_CONTEXT_MENU_HEIGHT;
+    int max_x = window_width - menu->width;
+    int max_y = window_height - trama_context_menu_height(menu);
     menu->x = x < 0 ? 0 : (x > max_x ? (max_x > 0 ? max_x : 0) : x);
     menu->y = y < 0 ? 0 : (y > max_y ? (max_y > 0 ? max_y : 0) : y);
 }
 
-static int context_menu_item_at(const TramaContextMenu *menu, int x, int y) {
-    int items_y = menu->y + TRAMA_CONTEXT_MENU_PADDING +
-        TRAMA_CONTEXT_MENU_HEADER_HEIGHT;
-    if (x < menu->x || x >= menu->x + TRAMA_CONTEXT_MENU_WIDTH ||
-        y < items_y || y >= items_y +
-            TRAMA_CONTEXT_MENU_ROW_COUNT * TRAMA_CONTEXT_MENU_ROW_HEIGHT) {
-        return -1;
+// Rellena el menú con las opciones que pone la app: las de la etiqueta con
+// `menu` más interior bajo el ratón o, si no hay, las de la ventana.
+// Devuelve el documento que las atenderá (NULL si no hay ninguna: no se abre).
+static TramaScope *fill_context_menu(TramaContextMenu *menu, TramaScope *window_scope, TramaRenderer *renderer) {
+    menu->row_count = 0;
+    TramaMenuItem items[TRAMA_MENU_MAX_ITEMS];
+    size_t count = 0;
+    TramaScope *scope = NULL;
+    const char *value = NULL, *element_id = NULL;
+    if (trama_ui_menu_target(&value, &element_id, &scope) && scope && scope->menu.open) {
+        count = scope->menu.open(scope->menu.self, value, element_id, items, TRAMA_MENU_MAX_ITEMS);
     }
-    return (y - items_y) / TRAMA_CONTEXT_MENU_ROW_HEIGHT;
+    if (count == 0) {   // ninguna etiqueta con menú (o vacío): el de la ventana
+        scope = window_scope;
+        count = scope && scope->menu.open ? scope->menu.open(scope->menu.self, NULL, NULL, items,
+                                                             TRAMA_MENU_MAX_ITEMS) : 0;
+    }
+    if (count > TRAMA_MENU_MAX_ITEMS) count = TRAMA_MENU_MAX_ITEMS;
+    menu->width = TRAMA_CONTEXT_MENU_WIDTH;
+    Clay_TextElementConfig config = { .fontSize = (uint16_t)trama_theme_get()->context_item_size };
+    for (size_t i = 0; i < count; i++) {
+        TramaMenuRow *row = &menu->rows[menu->row_count++];
+        *row = (TramaMenuRow){ .separator = items[i].separator, .disabled = items[i].disabled };
+        snprintf(row->label, sizeof row->label, "%s", items[i].label);
+        // Ancho: el mínimo o lo que ocupe la opción más larga.
+        size_t length = strlen(row->label);
+        if (row->separator || !length || !renderer) continue;
+        Clay_StringSlice text = { .length = (int32_t)length, .chars = row->label, .baseChars = row->label };
+        int needed = (int)trama_renderer_measure_text(text, &config, renderer).width + 3 * TRAMA_CONTEXT_MENU_PADDING;
+        if (needed > menu->width) menu->width = needed;
+    }
+    if (menu->width > TRAMA_CONTEXT_MENU_MAX_WIDTH) menu->width = TRAMA_CONTEXT_MENU_MAX_WIDTH;
+    return count > 0 ? scope : NULL;
 }
 
-static bool point_in_inspector_panel(
-    const TramaInspectorPanel *panel,
-    int x,
-    int y,
-    int window_width,
-    int window_height
-) {
-    if (!panel->visible || !panel->text || !panel->text[0]) {
-        return false;
-    }
-    size_t lines = 1;
-    for (const char *cursor = panel->text; *cursor; cursor++) {
-        if (*cursor == '\n') {
-            lines++;
-        }
-    }
-    int margin = TRAMA_INSPECTOR_PANEL_MARGIN;
-    int panel_x = window_width - TRAMA_INSPECTOR_PANEL_WIDTH - margin;
-    if (panel_x < margin) {
-        panel_x = margin;
-    }
-    int available_height = window_height - 2 * margin;
-    int desired_height = 42 + (int)lines * TRAMA_INSPECTOR_PANEL_ROW_HEIGHT;
-    int panel_height = desired_height < available_height
-        ? desired_height
-        : available_height;
-    int panel_width = window_width - panel_x - margin;
-    return x >= panel_x && x < panel_x + panel_width &&
-        y >= margin && y < margin + panel_height;
-}
-
-static void activate_context_menu_item(
-    SDL_Window *window,
-    TramaContextMenu *menu
-) {
-    int item = context_menu_item_at(menu, menu->mouse_x, menu->mouse_y);
-    if (item == 0) {
-        menu->inspector_enabled = !menu->inspector_enabled;
-    } else if (item >= 1 && item <= 3) {
-        float requested_opacity = menu->opacity;
-        if (item == 1) {
-            requested_opacity = requested_opacity > 0.2f
-                ? requested_opacity - 0.1f
-                : 0.2f;
-        } else if (item == 2) {
-            requested_opacity = requested_opacity < 0.9f
-                ? requested_opacity + 0.1f
-                : 1.0f;
-        } else {
-            requested_opacity = 1.0f;
-        }
-        if (SDL_SetWindowOpacity(window, requested_opacity) != 0) {
-            fprintf(stderr, "Could not change the window opacity: %s\n", SDL_GetError());
-        } else {
-            menu->opacity = requested_opacity;
-        }
-    }
+static void activate_context_menu_item(TramaContextMenu *menu, TramaScope *menu_scope) {
+    int row = trama_context_menu_row_at(menu, menu->mouse_x, menu->mouse_y);
     menu->visible = false;
+    if (row >= 0 && menu_scope && menu_scope->menu.choose) menu_scope->menu.choose(menu_scope->menu.self, (size_t)row);
 }
 
-// Densidad de la pantalla: píxeles reales por unidad del layout. TRAMA_SCALE
-// la fija a mano (p. ej. en X11, donde SDL no la informa).
-static float display_scale(SDL_Window *window, SDL_Renderer *renderer) {
+// Densidad de la pantalla: píxeles reales por unidad del layout, la que da
+// el backend. TRAMA_SCALE la fija a mano (p. ej. en X11, donde SDL no la informa).
+static float display_scale(float measured) {
     const char *configured = getenv("TRAMA_SCALE");
     if (configured && configured[0]) {
         char *end = NULL;
@@ -163,67 +143,7 @@ static float display_scale(SDL_Window *window, SDL_Renderer *renderer) {
             return value;
         }
     }
-    int window_width = 0;
-    int window_height = 0;
-    int pixel_width = 0;
-    int pixel_height = 0;
-    SDL_GetWindowSize(window, &window_width, &window_height);
-    if (window_width <= 0 ||
-        SDL_GetRendererOutputSize(renderer, &pixel_width, &pixel_height) != 0 ||
-        pixel_width <= 0) {
-        return 1.0f;
-    }
-    float scale = (float)pixel_width / (float)window_width;
-    return scale >= 0.5f && scale <= 4.0f ? scale : 1.0f;
-}
-
-// Sonido de los <video>: un dispositivo de SDL que mezcla todos los videos.
-// Se abre al aparecer el primer video con audio; si falla, siguen sin sonido.
-typedef struct {
-    SDL_AudioDeviceID device;
-    bool failed;
-} TramaAudio;
-
-static void audio_callback(void *user_data, Uint8 *stream, int length) {
-    (void)user_data;
-    trama_videos_mix_audio(
-        (int16_t *)stream,
-        (size_t)length / (TRAMA_AUDIO_CHANNELS * sizeof(int16_t))
-    );
-}
-
-static void ensure_audio(TramaAudio *audio) {
-    if (audio->device || audio->failed || !trama_videos_need_audio()) {
-        return;
-    }
-    if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) {
-        fprintf(stderr, "Video sound disabled: %s\n", SDL_GetError());
-        audio->failed = true;
-        return;
-    }
-    SDL_AudioSpec wanted = {
-        .freq = TRAMA_AUDIO_RATE,
-        .format = AUDIO_S16SYS,
-        .channels = TRAMA_AUDIO_CHANNELS,
-        .samples = 1024,
-        .callback = audio_callback
-    };
-    audio->device = SDL_OpenAudioDevice(NULL, 0, &wanted, NULL, 0);
-    if (!audio->device) {
-        fprintf(stderr, "Video sound disabled: %s\n", SDL_GetError());
-        SDL_QuitSubSystem(SDL_INIT_AUDIO);
-        audio->failed = true;
-        return;
-    }
-    SDL_PauseAudioDevice(audio->device, 0);
-}
-
-static void close_audio(TramaAudio *audio) {
-    if (audio->device) {
-        SDL_CloseAudioDevice(audio->device);
-        SDL_QuitSubSystem(SDL_INIT_AUDIO);
-        audio->device = 0;
-    }
+    return measured;
 }
 
 // ============================================================================
@@ -231,366 +151,101 @@ static void close_audio(TramaAudio *audio) {
 // ============================================================================
 
 typedef struct {
-    SDL_Window *window;
-    SDL_Renderer *sdl_renderer;
+    TramaBackend *backend;        // la ventana (backend.h)
     TramaRenderer renderer;
     TramaAudio audio;
     TramaContextMenu context_menu;
-    TramaInspectorPanel inspector_panel;
-    char inspection_info[4096];
+    bool menu_requested;          // clic derecho: el menú se abre tras construir el frame
+    int menu_request_x, menu_request_y;
+    TramaScope *menu_scope;       // quien atiende las opciones de la app del menú abierto
+    TramaFrameStats frame_stats;  // visor de fotogramas (fps, TRAMA_FPS, F3)
     TramaEventState events;
     Clay_Vector2 scroll_delta;
     bool suppress_left_release;   // el clic que cerró el menú no llega a la interfaz
-    bool menu_blocks_ui;          // en este frame el menú o el inspector se quedan el ratón
+    bool menu_blocks_ui;          // en este frame el menú se queda el ratón
     int window_width;
     int window_height;
+    float window_scale;
     bool fullscreen;              // Ctrl+Q cierra (no hay botón de cerrar)
-    // Puntero propio (KMS/DRM): SDL trata el touchpad como una pantalla
-    // táctil y mueve el ratón a la posición absoluta del dedo. Aquí el dedo
-    // mueve el cursor desde donde estaba (como en un escritorio), un toque
-    // corto es un clic y dos dedos desplazan. Una pantalla táctil de verdad
-    // (SDL_TOUCH_DEVICE_DIRECT) sigue siendo absoluta.
+    bool idle;                    // el último frame no cambió nada en pantalla
+    bool capture_now;             // GPU: leer este frame para la captura
+    uint32_t *captured;           // lo leído (GPU); con la CPU, renderer.pixels
+    TramaCursor cursor;           // el que tiene puesto la ventana
+    // TRAMA_INPUT: ratón grabado para las pruebas (ver load_input_script).
     struct {
-        bool active;
-        float x, y;               // posición del cursor, en píxeles de la ventana
-        float speed;              // TRAMA_POINTER_SPEED (1 = el ancho del touchpad cruza la pantalla)
-        int fingers;              // dedos sobre un touchpad
-        Uint32 touch_start;       // cuándo empezó el toque (para distinguir un clic)
-        float touch_moved;        // cuánto se movió el dedo desde entonces (píxeles)
-        bool two_fingers;         // el toque llegó a tener dos dedos: no es un clic
-        Uint32 last_touch;        // último evento del touchpad: el ratón se ignora un momento
-        Uint32 last_motion;       // último movimiento de ratón (0 = ninguno todavía)
-        int touch_mode;           // TRAMA_TOUCH: 0 = según el dispositivo, 1 = absoluto, 2 = relativo
-        bool holding;             // un clic hecho con el dedo (botón "pulsado" este frame)
-        bool release_next;        // soltarlo en el frame siguiente
-        bool debug;               // TRAMA_INPUT_DEBUG: escribe los eventos de entrada
-    } pointer;
+        struct InputStep { unsigned long frame; char action; float x, y; char text[64]; } *steps;
+        size_t count, next;
+        bool active, down;
+        int x, y;
+    } script;
 } TramaApp;
 
-const char *trama_app_screen_driver(void) {
-    const char *forced = getenv("SDL_VIDEODRIVER");
-    if (forced && *forced) return NULL;
-    const char *x11 = getenv("DISPLAY"), *wayland = getenv("WAYLAND_DISPLAY");
-    if ((x11 && *x11) || (wayland && *wayland)) return NULL;
-    return "kmsdrm";
-}
-
-// ¿Se puede leer algún dispositivo de entrada? Con KMS/DRM, SDL lee el
-// teclado y el ratón de /dev/input: sin acceso, nadie podría cerrar la
-// pantalla (ni con Ctrl+Q ni con Ctrl+C, que no llegan a la terminal).
-static bool input_readable(void) {
-    DIR *dir = opendir("/dev/input");
-    if (!dir) return false;
-    bool found = false;
-    struct dirent *entry;
-    while (!found && (entry = readdir(dir))) {
-        if (strncmp(entry->d_name, "event", 5) != 0) continue;
-        char path[300];
-        snprintf(path, sizeof path, "/dev/input/%s", entry->d_name);
-        found = access(path, R_OK) == 0;
-    }
-    closedir(dir);
-    return found;
-}
-
-// Por qué no se pudo abrir la pantalla con KMS/DRM, y qué hacer.
-static void explain_kmsdrm(void) {
-    fprintf(stderr,
-        "   KMS/DRM draws directly on the graphics card, without X or Wayland. It needs:\n"
-        "   - access to /dev/dri/card* (the video group, or a seat: run it from a text console, Ctrl+Alt+F3)\n"
-        "   - access to /dev/input/* for the keyboard and mouse (the input group)\n"
-        "   - the driver of the card loaded, and no other program using the screen\n"
-        "     (a running X or Wayland session on that console holds it)\n");
-}
-
 static void app_close(TramaApp *app) {
+    free(app->script.steps);
     trama_ui_destroy();
     trama_renderer_destroy(&app->renderer);
-    if (app->sdl_renderer) SDL_DestroyRenderer(app->sdl_renderer);
-    if (app->window) SDL_DestroyWindow(app->window);
-    SDL_Quit();
+    if (app->backend) app->backend->ops->close(app->backend);
+    app->backend = NULL;
 }
 
-// Crea la ventana, el renderer y la interfaz. false (con el motivo) si falla.
-// ---------------------------------------------------------------- puntero propio
-
-// Enciende el puntero propio. Trama dibuja el cursor: el de SDL no se mueve
-// con warps (con un touchpad que SDL ve como ratón absoluto, cada warp hacía
-// que el desplazamiento siguiente llevara el cursor a la posición del dedo).
-static void pointer_start(TramaApp *app) {
-    app->pointer.active = true;
-    SDL_ShowCursor(SDL_DISABLE);
-    app->renderer.cursor_visible = true;
-    app->renderer.cursor_x = app->pointer.x;
-    app->renderer.cursor_y = app->pointer.y;
+// Tamaño y escala de la ventana ahora.
+static void read_window_size(TramaApp *app) {
+    float scale = 1.0f;
+    app->backend->ops->size(app->backend, &app->window_width, &app->window_height, &scale);
+    app->window_scale = display_scale(scale);
 }
 
-static bool app_open(TramaApp *app, const TramaWindowOptions *options, const char *font_path) {
-    const char *driver = options->video_driver;
-    bool kmsdrm = driver && strcmp(driver, "kmsdrm") == 0;
-    if (kmsdrm && !options->max_frames && !input_readable()) {
-        fprintf(stderr, "Not opening the screen with KMS/DRM: no keyboard can be read (/dev/input), so it "
-                        "could not be closed.\n"
-                        "   Add your user to the input group (sudo usermod -aG input $USER, then log in again) "
-                        "or run it as root.\n");
-        return false;
-    }
-    if (driver) SDL_SetHint(SDL_HINT_VIDEODRIVER, driver);
-    // Con KMS/DRM, los toques no se convierten en ratón (lo hace el puntero propio).
-    if (kmsdrm) SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
-    if (SDL_Init(SDL_INIT_VIDEO) != 0) {
-        fprintf(stderr, "Could not start SDL%s%s: %s\n", driver ? " with the video driver " : "",
-                driver ? driver : "", SDL_GetError());
-        if (kmsdrm) explain_kmsdrm();
-        return false;
-    }
+// Abre la ventana (con el backend: el de SDL si no se da otro), el renderer
+// y la interfaz. false (con el motivo) si falla; el backend queda cerrado.
+static bool app_open(TramaApp *app, const TramaWindowOptions *options, const char *font_path,
+                     TramaBackend *backend) {
+    app->backend = backend ? backend : trama_backend_sdl_open(options);
+    if (!app->backend) return false;
     app->fullscreen = options->fullscreen;
-    Uint32 flags = SDL_WINDOW_SHOWN | SDL_WINDOW_ALLOW_HIGHDPI;
-    int width = options->size_provided ? options->width : 1;
-    int height = options->size_provided ? options->height : 1;
-    if (options->fullscreen) {
-        // Toda la pantalla: con KMS/DRM no hay escritorio ni ventanas.
-        SDL_DisplayMode mode;
-        if (SDL_GetDesktopDisplayMode(0, &mode) == 0) {
-            width = mode.w;
-            height = mode.h;
+    trama_frame_stats_init(&app->frame_stats, options->show_fps);
+    read_window_size(app);
+    // Con la GPU si el backend dio un contexto de OpenGL; si ThorVG no puede
+    // usarlo, con la CPU en la misma ventana.
+    TramaBackend *b = app->backend;
+    void *gl = b->ops->gl_context ? b->ops->gl_context(b) : NULL;
+    bool ready = gl && trama_renderer_initialize_gl(&app->renderer, font_path, app->window_width,
+                                                    app->window_height, app->window_scale, gl);
+    if (gl && !ready) {
+        trama_renderer_destroy(&app->renderer);
+        fprintf(stderr, "Trama: the GPU renderer could not start; drawing with the CPU\n");
+        if (!b->ops->gl_fallback || !b->ops->gl_fallback(b)) {
+            fprintf(stderr, "Could not draw with the CPU either: %s\n", b->ops->error(b));
+            app_close(app);
+            return false;
         }
-        flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
-    } else {
-        flags |= SDL_WINDOW_RESIZABLE;
-        if (!options->size_provided) flags |= SDL_WINDOW_MAXIMIZED;
+        read_window_size(app);
     }
-    app->window = SDL_CreateWindow(
-        options->title ? options->title : "Trama",
-        SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-        width, height, flags
-    );
-    if (!app->window) {
-        if (kmsdrm) {
-            fprintf(stderr, "Could not open the screen with KMS/DRM: %s\n", SDL_GetError());
-            explain_kmsdrm();
-        } else {
-            fprintf(stderr, "Could not create the window. Check that there is a graphical session "
-                            "(DISPLAY or WAYLAND_DISPLAY), or use trama.screen to draw without one: %s\n",
-                    SDL_GetError());
-        }
-        app_close(app);
-        return false;
-    }
-    if (options->fullscreen) SDL_ShowCursor(SDL_ENABLE);
-    // TRAMA_POINTER=relative|absolute fuerza el modo; por defecto, el puntero
-    // propio solo con KMS/DRM (en un escritorio lo hace el sistema).
-    const char *mode = getenv("TRAMA_POINTER");
-    const char *current = SDL_GetCurrentVideoDriver();
-    app->pointer.active = mode ? strcmp(mode, "relative") == 0
-                               : (current && strcmp(current, "kmsdrm") == 0);
-    const char *speed = getenv("TRAMA_POINTER_SPEED");
-    app->pointer.speed = speed && atof(speed) > 0 ? (float)atof(speed) : 1.0f;
-    const char *debug = getenv("TRAMA_INPUT_DEBUG");
-    app->pointer.debug = debug && *debug && strcmp(debug, "0") != 0;
-    const char *touch = getenv("TRAMA_TOUCH");
-    app->pointer.touch_mode = !touch ? 0 : strcmp(touch, "absolute") == 0 ? 1 : strcmp(touch, "relative") == 0 ? 2 : 0;
-    app->sdl_renderer = SDL_CreateRenderer(app->window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
-    if (!app->sdl_renderer) app->sdl_renderer = SDL_CreateRenderer(app->window, -1, SDL_RENDERER_SOFTWARE);
-    if (!app->sdl_renderer) {
-        fprintf(stderr, "Could not create the SDL renderer: %s\n", SDL_GetError());
-        app_close(app);
-        return false;
-    }
-    SDL_GetWindowSize(app->window, &width, &height);
-    if (!trama_renderer_initialize(&app->renderer, app->sdl_renderer, font_path, width, height,
-                                   display_scale(app->window, app->sdl_renderer))) {
+    if (!ready && !trama_renderer_initialize(&app->renderer, font_path, app->window_width, app->window_height,
+                                             app->window_scale)) {
         fprintf(stderr, "Could not load the graphics resources or the font: %s\n", font_path);
         app_close(app);
         return false;
     }
-    if (!trama_ui_initialize(width, height, trama_renderer_measure_text, &app->renderer)) {
-        fprintf(stderr, "Could not start the interface system: %s\n", SDL_GetError());
+    if (app->frame_stats.log) {
+        fprintf(stderr, "Trama: drawing with the %s\n", app->renderer.gpu ? "GPU (OpenGL)" : "CPU");
+    }
+    app->renderer.frame_stats = &app->frame_stats;
+    if (!trama_ui_initialize(app->window_width, app->window_height, trama_renderer_measure_text, &app->renderer)) {
+        fprintf(stderr, "Could not start the interface system\n");
         app_close(app);
         return false;
     }
-    app->context_menu.opacity = 1.0f;
-    app->window_width = width;
-    app->window_height = height;
-    app->pointer.x = width / 2.0f;
-    app->pointer.y = height / 2.0f;
-    if (app->pointer.active) pointer_start(app);
-    return true;
-}
-
-
-static void pointer_move_to(TramaApp *app, float x, float y) {
-    if (x < 0) x = 0;
-    if (y < 0) y = 0;
-    if (x > app->window_width - 1) x = (float)(app->window_width - 1);
-    if (y > app->window_height - 1) y = (float)(app->window_height - 1);
-    app->pointer.x = x;
-    app->pointer.y = y;
-    app->renderer.cursor_x = x;   // el cursor que se ve lo dibuja Trama
-    app->renderer.cursor_y = y;
-}
-
-// ¿Este dispositivo táctil es una pantalla (el dedo está donde toca) o un
-// touchpad (movimiento relativo)? Algunos touchpads I2C tienen un segundo
-// nodo "... Mouse" que el kernel marca como directo: si el nombre dice
-// mouse o touchpad, es un touchpad. TRAMA_TOUCH=absolute|relative lo fuerza.
-static bool touch_is_screen(TramaApp *app, SDL_TouchID id) {
-    if (app->pointer.touch_mode) return app->pointer.touch_mode == 1;
-    if (SDL_GetTouchDeviceType(id) != SDL_TOUCH_DEVICE_DIRECT) return false;
-    for (int i = 0, n = SDL_GetNumTouchDevices(); i < n; i++) {
-        if (SDL_GetTouchDevice(i) != id) continue;
-        const char *name = SDL_GetTouchName(i);
-        if (!name) break;
-        char lower[128];
-        size_t k = 0;
-        for (; name[k] && k < sizeof lower - 1; k++) lower[k] = (char)tolower((unsigned char)name[k]);
-        lower[k] = '\0';
-        if (strstr(lower, "mouse") || strstr(lower, "touchpad") || strstr(lower, "trackpad")) return false;
-        break;
-    }
-    return true;
-}
-
-// Un clic en la posición del cursor: pulsado este frame, suelto en el siguiente.
-static void pointer_click(TramaApp *app) {
-    if (app->context_menu.visible) {
-        app->context_menu.mouse_x = (int)app->pointer.x;
-        app->context_menu.mouse_y = (int)app->pointer.y;
-        activate_context_menu_item(app->window, &app->context_menu);
-        return;
-    }
-    app->events.mouse_pressed = true;
-    app->events.mouse_clicked = true;
-    app->pointer.holding = true;
-    app->pointer.release_next = true;
-}
-
-static void pointer_debug(TramaApp *app, const char *what, const SDL_Event *event) {
-    if (!app->pointer.debug) return;
-    if (event->type == SDL_FINGERDOWN || event->type == SDL_FINGERUP || event->type == SDL_FINGERMOTION) {
-        fprintf(stderr, "[input] %s touch=%lld type=%d finger=%lld x=%.3f y=%.3f dx=%.4f dy=%.4f fingers=%d\n",
-                what, (long long)event->tfinger.touchId, (int)SDL_GetTouchDeviceType(event->tfinger.touchId),
-                (long long)event->tfinger.fingerId, event->tfinger.x, event->tfinger.y,
-                event->tfinger.dx, event->tfinger.dy, app->pointer.fingers);
-    } else if (event->type == SDL_MOUSEMOTION) {
-        fprintf(stderr, "[input] %s mouse=%u x=%d y=%d xrel=%d yrel=%d\n", what, event->motion.which,
-                event->motion.x, event->motion.y, event->motion.xrel, event->motion.yrel);
-    } else if (event->type == SDL_MOUSEBUTTONDOWN || event->type == SDL_MOUSEBUTTONUP) {
-        fprintf(stderr, "[input] %s mouse=%u button=%d\n", what, event->button.which, event->button.button);
-    }
-}
-
-#define TAP_MS 250          // un toque más corto que esto...
-#define TAP_MOVE_PX 12.0f   // ...y que se mueve menos que esto es un clic
-#define MOUSE_QUIET_MS 80   // tras tocar el touchpad, su "ratón" absoluto se ignora
-#define MOTION_GAP_MS 100   // un movimiento tras esta pausa empieza un contacto nuevo
-#define MOTION_JUMP_GAP_MS 30
-#define MOTION_JUMP_PX 60   // ...y tras una pausa corta, un salto así también
-
-// Eventos del tacto con el puntero propio. true si el evento ya se usó.
-static bool pointer_touch(TramaApp *app, const SDL_Event *event) {
-    if (event->type != SDL_FINGERDOWN && event->type != SDL_FINGERUP && event->type != SDL_FINGERMOTION)
-        return false;
-    pointer_debug(app, "touch", event);
-    const SDL_TouchFingerEvent *f = &event->tfinger;
-    float w = (float)app->window_width, h = (float)app->window_height;
-    if (touch_is_screen(app, f->touchId)) {
-        // Pantalla táctil: el dedo está donde toca.
-        pointer_move_to(app, f->x * w, f->y * h);
-        if (event->type == SDL_FINGERDOWN) {
-            app->events.mouse_pressed = true;
-            app->events.mouse_clicked = true;
-            app->pointer.holding = true;
-        } else if (event->type == SDL_FINGERUP) {
-            app->events.mouse_released = true;
-            app->pointer.holding = false;
-        }
-        return true;
-    }
-    // Touchpad: movimiento relativo.
-    app->pointer.last_touch = f->timestamp;
-    switch (event->type) {
-        case SDL_FINGERDOWN:
-            if (app->pointer.fingers++ == 0) {
-                app->pointer.touch_start = f->timestamp;
-                app->pointer.touch_moved = 0;
-                app->pointer.two_fingers = false;
-            } else {
-                app->pointer.two_fingers = true;
-            }
-            break;
-        case SDL_FINGERMOTION:
-            if (app->pointer.fingers >= 2) {
-                // Dos dedos: desplazar (el contenido sigue a los dedos).
-                app->scroll_delta.y += f->dy * h / 25.0f;
-                app->scroll_delta.x += f->dx * w / 25.0f;
-                app->events.wheel_moved = true;
-                app->events.wheel_delta = app->scroll_delta;
-            } else {
-                float mx = f->dx * w * app->pointer.speed, my = f->dy * h * app->pointer.speed;
-                app->pointer.touch_moved += fabsf(mx) + fabsf(my);
-                pointer_move_to(app, app->pointer.x + mx, app->pointer.y + my);
-            }
-            break;
-        case SDL_FINGERUP:
-            if (app->pointer.fingers > 0) app->pointer.fingers--;
-            if (app->pointer.fingers == 0 && !app->pointer.two_fingers &&
-                f->timestamp - app->pointer.touch_start <= TAP_MS && app->pointer.touch_moved < TAP_MOVE_PX) {
-                pointer_click(app);
-            }
-            break;
-    }
-    return true;
-}
-
-// Ratón con el puntero propio: los eventos que SDL inventa a partir del tacto
-// (o del touchpad como ratón absoluto) no mueven el cursor; un ratón de
-// verdad lo mueve con su desplazamiento.
-static bool pointer_mouse(TramaApp *app, const SDL_Event *event) {
-    if (event->type != SDL_MOUSEMOTION && event->type != SDL_MOUSEBUTTONDOWN && event->type != SDL_MOUSEBUTTONUP)
-        return false;
-    Uint32 which = event->type == SDL_MOUSEMOTION ? event->motion.which : event->button.which;
-    Uint32 when = event->type == SDL_MOUSEMOTION ? event->motion.timestamp : event->button.timestamp;
-    bool from_touch = which == SDL_TOUCH_MOUSEID;
-    if (event->type != SDL_MOUSEMOTION) {
-        pointer_debug(app, from_touch ? "mouse-from-touch (ignored)" : "mouse", event);
-        return from_touch;   // los botones de verdad (también los del touchpad) siguen su camino
-    }
-    bool touchpad_busy = app->pointer.fingers > 0 ||
-                         (app->pointer.last_touch && when - app->pointer.last_touch < MOUSE_QUIET_MS);
-    if (from_touch || touchpad_busy) {
-        pointer_debug(app, "mouse-from-touch (ignored)", event);
-        return true;
-    }
-    // Un touchpad que SDL entrega como ratón absoluto: al levantar el dedo y
-    // ponerlo en otro sitio, el primer desplazamiento es el salto entre las
-    // dos posiciones. Tras una pausa (o un salto grande tras una pausa
-    // corta) ese movimiento no se suma: es un contacto nuevo. A un ratón de
-    // verdad solo le cuesta un paso pequeño al volver a moverse.
-    Uint32 gap = app->pointer.last_motion ? when - app->pointer.last_motion : MOTION_GAP_MS + 1;
-    app->pointer.last_motion = when ? when : 1;
-    int jump = abs(event->motion.xrel) + abs(event->motion.yrel);
-    if (gap > MOTION_GAP_MS || (gap > MOTION_JUMP_GAP_MS && jump > MOTION_JUMP_PX)) {
-        pointer_debug(app, "mouse (new contact: not added)", event);
-        return true;
-    }
-    pointer_debug(app, "mouse", event);
-    pointer_move_to(app, app->pointer.x + (float)event->motion.xrel * app->pointer.speed,
-                    app->pointer.y + (float)event->motion.yrel * app->pointer.speed);
     return true;
 }
 
 // ---------------------------------------------------------------- eventos
 
-static void on_left_button_down(TramaApp *app, const SDL_MouseButtonEvent *button) {
+static void on_left_button_down(TramaApp *app, int x, int y) {
     if (app->context_menu.visible) {
-        app->context_menu.mouse_x = button->x;
-        app->context_menu.mouse_y = button->y;
-        activate_context_menu_item(app->window, &app->context_menu);
-        app->menu_blocks_ui = true;
-        app->suppress_left_release = true;
-    } else if (point_in_inspector_panel(&app->inspector_panel, button->x, button->y,
-                                        app->window_width, app->window_height)) {
+        app->context_menu.mouse_x = x;
+        app->context_menu.mouse_y = y;
+        activate_context_menu_item(&app->context_menu, app->menu_scope);
+        app->menu_scope = NULL;
         app->menu_blocks_ui = true;
         app->suppress_left_release = true;
     } else if (!app->menu_blocks_ui) {
@@ -608,49 +263,68 @@ static void on_left_button_up(TramaApp *app) {
     }
 }
 
-static void open_context_menu(TramaApp *app, const SDL_MouseButtonEvent *button) {
-    app->context_menu.visible = true;
-    app->context_menu.x = button->x;
-    app->context_menu.y = button->y;
-    app->context_menu.mouse_x = button->x;
-    app->context_menu.mouse_y = button->y;
-    app->menu_blocks_ui = true;
+// Clic derecho: se pide el menú. Se abre después de construir el frame
+// (open_requested_menu), cuando ya se sabe qué etiqueta hay bajo el clic.
+static void request_context_menu(TramaApp *app, int x, int y) {
+    app->context_menu.visible = false;   // otro clic derecho con el menú abierto: uno nuevo
+    app->menu_scope = NULL;
+    app->menu_requested = true;
+    app->menu_request_x = x;
+    app->menu_request_y = y;
+}
+
+static void open_requested_menu(TramaApp *app, TramaScope *window_scope) {
+    if (!app->menu_requested) return;
+    app->menu_requested = false;
+    app->menu_scope = fill_context_menu(&app->context_menu, window_scope, &app->renderer);
+    if (!app->menu_scope) return;   // la app no puso opciones: no hay menú
+    TramaContextMenu *menu = &app->context_menu;
+    menu->visible = true;
+    position_context_menu(menu, app->menu_request_x, app->menu_request_y, app->window_width, app->window_height);
 }
 
 // Ctrl+V: el texto del portapapeles (o el motivo por el que no se pudo).
-static void paste_clipboard(TramaEventState *events) {
-    char *clipboard_text = SDL_GetClipboardText();
+static void paste_clipboard(TramaBackend *backend, TramaEventState *events) {
+    char *clipboard_text = backend->ops->clipboard_get(backend);
     if (!clipboard_text) {
-        snprintf(events->input_error, sizeof(events->input_error), "could not read the clipboard: %s", SDL_GetError());
+        snprintf(events->input_error, sizeof(events->input_error), "could not read the clipboard: %s",
+                 backend->ops->error(backend));
     } else if (strlen(clipboard_text) >= sizeof(events->paste_text)) {
         snprintf(events->input_error, sizeof(events->input_error), "the pasted text exceeds the field limit");
     } else {
         snprintf(events->paste_text, sizeof(events->paste_text), "%s", clipboard_text);
         events->paste = true;
     }
-    SDL_free(clipboard_text);
+    free(clipboard_text);
 }
 
-static void on_key_down(TramaEventState *events, const SDL_KeyboardEvent *key) {
-    SDL_Keycode sym = key->keysym.sym;
-    bool initial_press = key->repeat == 0;
+static void on_key_down(TramaApp *app, const TramaInput *key) {
+    TramaEventState *events = &app->events;
+    bool initial_press = !key->repeat;
     events->key_pressed |= initial_press;
-    if (initial_press) snprintf(events->key_name, sizeof(events->key_name), "%s", SDL_GetKeyName(sym));
-    switch (sym) {
-        case SDLK_BACKSPACE: events->backspace = true; break;
-        case SDLK_DELETE:    events->delete_forward = true; break;
-        case SDLK_LEFT:      events->move_left = true; break;
-        case SDLK_RIGHT:     events->move_right = true; break;
-        case SDLK_HOME:      events->move_home = true; break;
-        case SDLK_END:       events->move_end = true; break;
+    events->key_typed = true;
+    snprintf(events->key_name, sizeof(events->key_name), "%s", key->name);
+    switch (key->key) {
+        case TRAMA_KEY_BACKSPACE: events->backspace = true; break;
+        case TRAMA_KEY_DELETE:    events->delete_forward = true; break;
+        case TRAMA_KEY_LEFT:      events->move_left = true; break;
+        case TRAMA_KEY_RIGHT:     events->move_right = true; break;
+        case TRAMA_KEY_HOME:      events->move_home = true; break;
+        case TRAMA_KEY_END:       events->move_end = true; break;
+        case TRAMA_KEY_UP:        events->move_up = true; break;
+        case TRAMA_KEY_DOWN:      events->move_down = true; break;
+        case TRAMA_KEY_ENTER:     events->newline = true; break;
+        case TRAMA_KEY_TAB:       events->tab = true; break;
         default: break;
     }
-    SDL_Keymod modifiers = SDL_GetModState();
-    events->shift_down = (modifiers & KMOD_SHIFT) != 0;
-    if (!initial_press || !(modifiers & KMOD_CTRL)) return;
-    if (sym == SDLK_a) events->select_all = true;
-    else if (sym == SDLK_c) events->copy = true;
-    else if (sym == SDLK_v) paste_clipboard(events);
+    events->shift_down = key->shift;
+    events->ctrl_down = key->ctrl;
+    events->alt_down = key->alt;
+    if (!initial_press || !key->ctrl) return;
+    if (key->key == TRAMA_KEY_A) events->select_all = true;
+    else if (key->key == TRAMA_KEY_C) events->copy = true;
+    else if (key->key == TRAMA_KEY_X) events->cut = true;
+    else if (key->key == TRAMA_KEY_V) paste_clipboard(app->backend, events);
 }
 
 static void on_text_input(TramaEventState *events, const char *text) {
@@ -663,66 +337,169 @@ static void on_text_input(TramaEventState *events, const char *text) {
     }
 }
 
-// Lee los eventos de SDL del frame. false si se cerró la ventana.
+// TRAMA_INPUT=archivo: el ratón de las pruebas, sin ratón de verdad. Cada
+// línea, «fotograma acción x y»: move (mover), down y up (botón izquierdo
+// en x, y) o wheel (rueda: x, y es cuánto). Y el teclado: «fotograma key
+// NOMBRE» (el nombre de SDL: Tab, Return, Space, Backspace; Shift+Tab) y
+// «fotograma type texto». # empieza un comentario.
+//   10 move 120 80
+//   12 down 120 80
+//   15 move 200 80
+//   18 up 200 80
+//   20 type hello
+static void load_input_script(TramaApp *app) {
+    const char *path = getenv("TRAMA_INPUT");
+    if (!path || !*path) return;
+    FILE *file = fopen(path, "r");
+    if (!file) {
+        fprintf(stderr, "TRAMA_INPUT: could not open %s\n", path);
+        return;
+    }
+    char line[256];
+    unsigned number = 0;
+    while (fgets(line, sizeof line, file)) {
+        number++;
+        char *hash = strchr(line, '#');
+        if (hash) *hash = '\0';
+        unsigned long frame;
+        char action[16];
+        float x = 0.0f, y = 0.0f;
+        int read = sscanf(line, "%lu %15s %f %f", &frame, action, &x, &y);
+        if (read <= 0) continue;
+        struct InputStep typed = { .frame = frame };
+        if (read >= 2 && (strcmp(action, "key") == 0 || strcmp(action, "type") == 0) &&
+            sscanf(line, "%*u %*s %63[^\n]", typed.text) == 1) {
+            typed.action = action[0];
+            struct InputStep *more = realloc(app->script.steps, (app->script.count + 1) * sizeof *more);
+            if (!more) break;
+            app->script.steps = more;
+            app->script.steps[app->script.count++] = typed;
+            continue;
+        }
+        char kind = strcmp(action, "move") == 0 ? 'm' : strcmp(action, "down") == 0 ? 'd' :
+                    strcmp(action, "up") == 0 ? 'u' : strcmp(action, "wheel") == 0 ? 'w' : 0;
+        if (read < 4 || !kind) {
+            fprintf(stderr, "TRAMA_INPUT: %s:%u: expected 'frame move|down|up|wheel x y', 'frame key NAME' or 'frame type TEXT'\n", path, number);
+            continue;
+        }
+        struct InputStep *grown = realloc(app->script.steps, (app->script.count + 1) * sizeof *grown);
+        if (!grown) break;
+        app->script.steps = grown;
+        app->script.steps[app->script.count++] = (struct InputStep){ frame, kind, x, y, "" };
+    }
+    fclose(file);
+    app->script.active = app->script.count > 0;
+}
+
+static void play_key(TramaApp *app, const char *name) {
+    TramaInput key = { .type = TRAMA_INPUT_KEY_DOWN };
+    if (strncmp(name, "Shift+", 6) == 0) {
+        key.shift = true;
+        name += 6;
+    }
+    static const struct { const char *name; TramaKey key; } keys[] = {
+        { "Tab", TRAMA_KEY_TAB }, { "Return", TRAMA_KEY_ENTER }, { "Backspace", TRAMA_KEY_BACKSPACE },
+        { "Delete", TRAMA_KEY_DELETE }, { "Left", TRAMA_KEY_LEFT }, { "Right", TRAMA_KEY_RIGHT },
+        { "Up", TRAMA_KEY_UP }, { "Down", TRAMA_KEY_DOWN }, { "Home", TRAMA_KEY_HOME }, { "End", TRAMA_KEY_END },
+    };
+    for (size_t i = 0; i < sizeof keys / sizeof keys[0]; i++) {
+        if (strcmp(name, keys[i].name) == 0) key.key = keys[i].key;
+    }
+    snprintf(key.name, sizeof key.name, "%s", name);
+    on_key_down(app, &key);
+    if (strcmp(name, "Space") == 0) on_text_input(&app->events, " ");
+}
+
+// Lo que toca en este fotograma del ratón y el teclado grabados.
+static void play_input_script(TramaApp *app, unsigned long frame) {
+    while (app->script.next < app->script.count && app->script.steps[app->script.next].frame <= frame) {
+        const struct InputStep *step = &app->script.steps[app->script.next++];
+        if (step->action == 'w') {
+            app->scroll_delta = (Clay_Vector2){ step->x, step->y };
+            app->events.wheel_moved = true;
+            app->events.wheel_delta = app->scroll_delta;
+            continue;
+        }
+        if (step->action == 'k' || step->action == 't') {
+            if (step->action == 'k') play_key(app, step->text);
+            else on_text_input(&app->events, step->text);
+            continue;
+        }
+        app->script.x = (int)step->x;
+        app->script.y = (int)step->y;
+        if (step->action == 'd') {
+            app->script.down = true;
+            on_left_button_down(app, app->script.x, app->script.y);
+        } else if (step->action == 'u') {
+            app->script.down = false;
+            on_left_button_up(app);
+        }
+    }
+}
+
+// Un evento de entrada del backend. false si hay que cerrar.
+static bool on_input(TramaApp *app, const TramaInput *input) {
+    bool ui_free = !app->context_menu.visible && !app->menu_blocks_ui;
+    switch (input->type) {
+        case TRAMA_INPUT_QUIT:
+            return false;
+        case TRAMA_INPUT_RESIZED:
+            app->events.window_resized = true;
+            break;
+        case TRAMA_INPUT_EXPOSED:
+            app->renderer.redraw_all = true;
+            break;
+        case TRAMA_INPUT_WHEEL:
+            if (!app->context_menu.visible) {
+                Clay_Vector2 delta = { input->dx, input->dy };
+                if (input->add) {   // dos dedos: se suma lo de todo el frame
+                    delta.x += app->scroll_delta.x;
+                    delta.y += app->scroll_delta.y;
+                }
+                app->scroll_delta = delta;
+                app->events.wheel_moved = true;
+                app->events.wheel_delta = app->scroll_delta;
+            }
+            break;
+        case TRAMA_INPUT_BUTTON_DOWN:
+            if (input->button == TRAMA_BUTTON_LEFT) on_left_button_down(app, input->x, input->y);
+            else if (input->button == TRAMA_BUTTON_RIGHT) request_context_menu(app, input->x, input->y);
+            break;
+        case TRAMA_INPUT_BUTTON_UP:
+            if (input->button == TRAMA_BUTTON_LEFT) on_left_button_up(app);
+            break;
+        case TRAMA_INPUT_KEY_DOWN:
+            if (input->key == TRAMA_KEY_F3 && !input->repeat) {
+                app->frame_stats.visible = !app->frame_stats.visible;   // visor de fotogramas
+            } else if (app->fullscreen && input->key == TRAMA_KEY_Q && input->ctrl) {
+                return false;   // a pantalla completa no hay botón de cerrar
+            } else if (input->key == TRAMA_KEY_ESCAPE && app->context_menu.visible) {
+                app->context_menu.visible = false;
+                app->menu_scope = NULL;
+                app->menu_blocks_ui = true;
+            } else if (ui_free) {
+                on_key_down(app, input);
+            }
+            break;
+        case TRAMA_INPUT_KEY_UP:
+            if (ui_free) {
+                app->events.key_released = true;
+                snprintf(app->events.key_name, sizeof(app->events.key_name), "%s", input->name);
+            }
+            break;
+        case TRAMA_INPUT_TEXT:
+            if (ui_free) on_text_input(&app->events, input->text);
+            break;
+    }
+    return true;
+}
+
+// Lee los eventos del frame. false si se cerró la ventana.
 static bool poll_events(TramaApp *app) {
     bool running = true;
-    if (app->pointer.release_next && !app->events.mouse_pressed) {
-        // El clic hecho con el dedo se suelta un frame después de pulsarlo.
-        app->events.mouse_released = true;
-        app->pointer.holding = false;
-        app->pointer.release_next = false;
-    }
-    SDL_Event event;
-    while (SDL_PollEvent(&event)) {
-        bool ui_free = !app->context_menu.visible && !app->menu_blocks_ui;
-        if (app->pointer.active && (pointer_touch(app, &event) || pointer_mouse(app, &event))) continue;
-        switch (event.type) {
-            case SDL_QUIT:
-                running = false;
-                break;
-            case SDL_WINDOWEVENT:
-                if (event.window.event == SDL_WINDOWEVENT_SIZE_CHANGED ||
-                    event.window.event == SDL_WINDOWEVENT_RESIZED) {
-                    app->events.window_resized = true;
-                }
-                break;
-            case SDL_MOUSEWHEEL:
-                if (!app->context_menu.visible) {
-                    app->scroll_delta = (Clay_Vector2){ (float)event.wheel.x, (float)event.wheel.y };
-                    app->events.wheel_moved = true;
-                    app->events.wheel_delta = app->scroll_delta;
-                }
-                break;
-            case SDL_MOUSEBUTTONDOWN:
-                if (event.button.button == SDL_BUTTON_LEFT) on_left_button_down(app, &event.button);
-                else if (event.button.button == SDL_BUTTON_RIGHT) open_context_menu(app, &event.button);
-                break;
-            case SDL_MOUSEBUTTONUP:
-                if (event.button.button == SDL_BUTTON_LEFT) on_left_button_up(app);
-                break;
-            case SDL_KEYDOWN:
-                if (app->fullscreen && event.key.keysym.sym == SDLK_q && (event.key.keysym.mod & KMOD_CTRL)) {
-                    running = false;   // a pantalla completa no hay botón de cerrar
-                } else if (event.key.keysym.sym == SDLK_ESCAPE && app->context_menu.visible) {
-                    app->context_menu.visible = false;
-                    app->menu_blocks_ui = true;
-                } else if (ui_free) {
-                    on_key_down(&app->events, &event.key);
-                }
-                break;
-            case SDL_KEYUP:
-                if (ui_free) {
-                    app->events.key_released = true;
-                    snprintf(app->events.key_name, sizeof(app->events.key_name), "%s",
-                             SDL_GetKeyName(event.key.keysym.sym));
-                }
-                break;
-            case SDL_TEXTINPUT:
-                if (ui_free) on_text_input(&app->events, event.text.text);
-                break;
-            default:
-                break;
-        }
+    TramaInput input;
+    while (app->backend->ops->next_input(app->backend, &input)) {
+        if (!on_input(app, &input)) running = false;
     }
     return running;
 }
@@ -731,13 +508,14 @@ static bool poll_events(TramaApp *app) {
 
 // Ajusta el renderer si cambió el tamaño de la ventana o la escala (HiDPI).
 static bool follow_window_size(TramaApp *app) {
-    SDL_GetWindowSize(app->window, &app->window_width, &app->window_height);
-    float scale = display_scale(app->window, app->sdl_renderer);
+    read_window_size(app);
     if (app->window_width == app->renderer.width && app->window_height == app->renderer.height &&
-        fabsf(scale - app->renderer.scale) <= 0.001f) {
+        fabsf(app->window_scale - app->renderer.scale) <= 0.001f) {
         return true;
     }
-    if (trama_renderer_resize(&app->renderer, app->window_width, app->window_height, scale)) return true;
+    if (trama_renderer_resize(&app->renderer, app->window_width, app->window_height, app->window_scale)) {
+        return true;
+    }
     fprintf(stderr, "Could not adapt rendering to the window size.\n");
     return false;
 }
@@ -746,15 +524,15 @@ static bool follow_window_size(TramaApp *app) {
 static void update_pointer(TramaApp *app, int *mouse_x, int *mouse_y) {
     TramaEventState *events = &app->events;
     TramaContextMenu *menu = &app->context_menu;
-    Uint32 mouse_state = SDL_GetMouseState(mouse_x, mouse_y);
-    if (app->pointer.active) {   // la posición la lleva el puntero propio
-        *mouse_x = (int)app->pointer.x;
-        *mouse_y = (int)app->pointer.y;
-        if (app->pointer.holding) mouse_state |= SDL_BUTTON_LMASK;
+    TramaPointerState pointer_state = { 0 };
+    app->backend->ops->pointer(app->backend, &pointer_state);
+    if (app->script.active) {   // TRAMA_INPUT: el ratón grabado manda
+        pointer_state = (TramaPointerState){ app->script.x, app->script.y, app->script.down };
     }
-    events->mouse_down = !menu->visible && !app->menu_blocks_ui && (mouse_state & SDL_BUTTON_LMASK) != 0;
+    *mouse_x = pointer_state.x;
+    *mouse_y = pointer_state.y;
+    events->mouse_down = !menu->visible && !app->menu_blocks_ui && pointer_state.left_down;
     trama_ui_filter_pointer_after_navigation(events);
-    events->inspector_enabled = menu->inspector_enabled;
     events->mouse_position = (Clay_Vector2){ (float)*mouse_x, (float)*mouse_y };
     position_context_menu(menu, menu->x, menu->y, app->window_width, app->window_height);
     menu->mouse_x = *mouse_x;
@@ -775,74 +553,116 @@ static void update_pointer(TramaApp *app, int *mouse_x, int *mouse_y) {
     app->scroll_delta = (Clay_Vector2){ 0.0f, 0.0f };
 }
 
-static void update_inspector(TramaApp *app) {
-    if (app->events.mouse_clicked && app->context_menu.inspector_enabled) {
-        app->inspector_panel.visible = trama_ui_get_inspection_info(app->inspection_info,
-                                                                    sizeof(app->inspection_info));
-        app->inspector_panel.text = app->inspection_info;
-    } else if (!app->context_menu.inspector_enabled) {
-        app->inspector_panel.visible = false;
+static void copy_selection(TramaBackend *backend, const TramaDocumentSource *source) {
+    char *selected_text = malloc(TRAMA_PASTE_MAX_LENGTH);
+    if (!selected_text) return;
+    if (trama_ui_copy_selection(source->scope(source->self), selected_text, TRAMA_PASTE_MAX_LENGTH) &&
+        !backend->ops->clipboard_set(backend, selected_text)) {
+        fprintf(stderr, "Could not copy to the clipboard: %s\n", backend->ops->error(backend));
     }
+    free(selected_text);
 }
 
-static void copy_selection(const TramaDocumentSource *source) {
-    char selected_text[MARKUP_MAX_VALUE_LENGTH];
-    if (trama_ui_copy_selection(source->scope(source->self), selected_text, sizeof(selected_text)) &&
-        SDL_SetClipboardText(selected_text) != 0) {
-        fprintf(stderr, "Could not copy to the clipboard: %s\n", SDL_GetError());
-    }
-}
+typedef enum { FRAME_DRAWN, FRAME_SKIPPED, FRAME_FAILED, FRAME_CLOSE } FrameResult;
 
-typedef enum { FRAME_DRAWN, FRAME_SKIPPED, FRAME_FAILED } FrameResult;
+static double monotonic_seconds(void);
 
 // Construye la interfaz, deja que el documento se actualice y dibuja.
 static FrameResult run_frame(TramaApp *app, const TramaDocumentSource *source) {
     if (!follow_window_size(app)) return FRAME_FAILED;
     int mouse_x = 0, mouse_y = 0;
+    double phase_start = monotonic_seconds();
     update_pointer(app, &mouse_x, &mouse_y);
 
     trama_ui_begin_frame(app->window_width, app->window_height);
+    // Ctrl+X: se copia antes de construir (al construir se borra la selección).
+    if (app->events.cut) copy_selection(app->backend, source);
     char error[192] = { 0 };
     if (!trama_ui_build(source->program(source->self), &app->events, source->scope(source->self),
                         error, sizeof(error))) {
         fprintf(stderr, "%s\n", error);
         return FRAME_FAILED;
     }
-    update_inspector(app);
-    if (app->events.copy) copy_selection(source);
-    Clay_RenderCommandArray commands = trama_ui_end_frame(1.0f / 60.0f);
+    open_requested_menu(app, source->scope(source->self));
+    if (app->events.copy) copy_selection(app->backend, source);
+    // resize: con el ratón en una esquina, las flechas de cambiar el tamaño.
+    TramaCursor cursor = trama_ui_cursor();
+    if (cursor != app->cursor && app->backend->ops->cursor) {
+        app->backend->ops->cursor(app->backend, cursor);
+        app->cursor = cursor;
+    }
+    // El tiempo de verdad desde el fotograma anterior (las transiciones de
+    // Clay: a 144 Hz no van más rápido que a 60).
+    Clay_RenderCommandArray commands = trama_ui_end_frame(trama_animation_frame_delta());
     if (app->renderer.text_measure_failed) {
         fprintf(stderr, "ThorVG could not measure text.\n");
         return FRAME_FAILED;
     }
+    double now = monotonic_seconds();
+    trama_frame_stats_phase(&app->frame_stats, TRAMA_FRAME_PHASE_LAYOUT, now - phase_start);
+    phase_start = now;
     TramaDocumentChange change = TRAMA_DOCUMENT_UNCHANGED;
     if (!source->update(source->self, &change, error, sizeof(error))) {
         fprintf(stderr, "%s\n", error);
         return FRAME_FAILED;
     }
+    if (change == TRAMA_DOCUMENT_CLOSE) return FRAME_CLOSE;
     if (change == TRAMA_DOCUMENT_REPLACED) {   // otra página: se dibuja en el frame siguiente
         trama_ui_reset_page_state();
-        app->inspector_panel.visible = false;
+        trama_renderer_forget_ghosts(&app->renderer);   // lo que se iba era de la página de antes
+        app->context_menu.visible = false;     // sus opciones eran de la página de antes
+        app->menu_scope = NULL;
+        app->menu_requested = false;
         return FRAME_SKIPPED;
     }
     if (change == TRAMA_DOCUMENT_REBUILT) {
         trama_ui_forget_nodes();
-        app->inspector_panel.visible = false;
     }
     app->context_menu.mouse_x = mouse_x;
     app->context_menu.mouse_y = mouse_y;
     trama_videos_update();
-    ensure_audio(&app->audio);
-    if (!trama_renderer_draw(&app->renderer, commands, &app->context_menu, &app->inspector_panel)) {
-        fprintf(stderr, "Could not render the frame: %s\n", SDL_GetError());
+    trama_audio_update(&app->audio);
+    trama_frame_stats_phase(&app->frame_stats, TRAMA_FRAME_PHASE_UPDATE, monotonic_seconds() - phase_start);
+    if (app->capture_now) app->renderer.redraw_all = true;   // la ventana entera, ahora
+    if (!trama_renderer_draw(&app->renderer, commands, &app->context_menu)) {
+        fprintf(stderr, "Could not render the frame.\n");
         return FRAME_FAILED;
     }
+    if (app->capture_now) {
+        // Con la GPU lo pintado está en la ventana: se lee antes de mostrarlo.
+        app->capture_now = false;
+        TramaBackend *b = app->backend;
+        size_t count = (size_t)app->renderer.pixel_width * (size_t)app->renderer.pixel_height;
+        uint32_t *pixels = malloc(count * sizeof(*pixels));
+        if (pixels && b->ops->read_pixels &&
+            b->ops->read_pixels(b, pixels, app->renderer.pixel_width, app->renderer.pixel_height)) {
+            free(app->captured);
+            app->captured = pixels;
+        } else {
+            free(pixels);
+        }
+    }
+    phase_start = monotonic_seconds();
+    const TramaRegion *changed = &app->renderer.changed;
+    app->idle = changed->width <= 0 || changed->height <= 0;
+    if (!app->backend->ops->present(app->backend, app->renderer.pixels, app->renderer.pixel_width,
+                                    app->renderer.pixel_height, changed)) {
+        fprintf(stderr, "Could not show the frame: %s\n", app->backend->ops->error(app->backend));
+        return FRAME_FAILED;
+    }
+    trama_frame_stats_phase(&app->frame_stats, TRAMA_FRAME_PHASE_PRESENT, monotonic_seconds() - phase_start);
     return FRAME_DRAWN;
 }
 
 // PNG, BMP o QOI según la extensión, con los píxeles reales (HiDPI).
 static bool save_capture(const TramaApp *app, const char *path) {
-    if (trama_write_image(path, app->renderer.pixels, app->renderer.pixel_width,
+    const uint32_t *pixels = app->renderer.gpu ? app->captured : app->renderer.pixels;
+    if (!pixels) {
+        fprintf(stderr, "Could not read the frame from the GPU for the capture %s (TRAMA_RENDERER=cpu captures "
+                        "without it)\n", path);
+        return false;
+    }
+    if (trama_write_image(path, pixels, app->renderer.pixel_width,
                           app->renderer.pixel_height, (size_t)app->renderer.pixel_width)) {
         return true;
     }
@@ -850,35 +670,106 @@ static bool save_capture(const TramaApp *app, const char *path) {
     return false;
 }
 
+static double monotonic_seconds(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
+}
+
+// on_frame: dónde está la ventana y cuánto tiempo pasó.
+static void report_frame(TramaApp *app, const TramaWindowOptions *options, unsigned long frame,
+                         double *last_time) {
+    if (!options->on_frame) return;
+    TramaFrameInfo info = { 0 };
+    info.time = monotonic_seconds();
+    info.dt = *last_time > 0.0 ? info.time - *last_time : 0.0;
+    *last_time = info.time;
+    info.frame = frame;
+    app->backend->ops->geometry(app->backend, &info);
+    info.width = app->window_width;
+    info.height = app->window_height;
+    options->on_frame(options->on_frame_self, &info);
+}
+
 int trama_app_run(
     const TramaDocumentSource *source,
     const TramaWindowOptions *window_options,
     const char *font_path
 ) {
-    TramaApp app = { 0 };
-    if (!app_open(&app, window_options, font_path)) return 1;
+    return trama_app_run_with_backend(source, window_options, font_path, NULL);
+}
 
-    SDL_StartTextInput();
+int trama_app_run_with_backend(
+    const TramaDocumentSource *source,
+    const TramaWindowOptions *window_options,
+    const char *font_path,
+    TramaBackend *backend
+) {
+    TramaApp app = { 0 };
+    // Widget: las reglas de Hyprland van antes de que exista la ventana.
+    TramaHyprWidget widget = { 0 };
+    if (window_options->widget && !backend) {
+        trama_hypr_widget_begin(&widget, window_options->window_class, window_options->widget_anchor,
+                                window_options->widget_margin,
+                                window_options->size_provided ? window_options->width : 0,
+                                window_options->size_provided ? window_options->height : 0);
+    }
+    if (!app_open(&app, window_options, font_path, backend)) return 1;
+    load_input_script(&app);
+
+    // Límite de fotogramas: lo lleva el motor de animaciones (animation.c).
+    double max_fps = window_options->max_fps;
+    const char *env_max_fps = getenv("TRAMA_MAX_FPS");
+    if (max_fps <= 0.0 && env_max_fps) max_fps = strtod(env_max_fps, NULL);
+    trama_animation_set_max_fps(max_fps);
+
     unsigned long frame_count = 0;
-    Uint32 theme_checked = SDL_GetTicks();
+    double theme_checked = monotonic_seconds();
+    double last_frame_time = 0.0;
+    unsigned long frames_reported = 0;
+    double frame_started = 0.0;
     while (!window_options->max_frames || frame_count++ < window_options->max_frames) {
+        // Visor de fotogramas: el frame anterior duró hasta aquí; trabajó
+        // hasta que terminó de dibujar (después esperó al vsync).
+        double started = monotonic_seconds();
+        if (frame_started > 0.0) {
+            trama_frame_stats_add(&app.frame_stats, started, started - frame_started,
+                                  app.renderer.drawn_at - frame_started);
+        }
+        frame_started = started;
         reset_frame_events(&app.events);
-        SDL_GetWindowSize(app.window, &app.window_width, &app.window_height);
+        read_window_size(&app);
         app.menu_blocks_ui = false;
         if (!poll_events(&app)) break;
+        if (app.script.active) play_input_script(&app, frames_reported);
         // Si el usuario cambia ~/.config/trama/theme.conf, se ve al momento.
-        Uint32 now = SDL_GetTicks();
-        if (now - theme_checked >= 500) {
-            theme_checked = now;
+        if (started - theme_checked >= 0.5) {
+            theme_checked = started;
             trama_theme_reload_if_changed();
         }
-        if (run_frame(&app, source) == FRAME_FAILED) break;
+        report_frame(&app, window_options, frames_reported++, &last_frame_time);
+        // Con la GPU, la captura se lee del último frame antes de mostrarlo.
+        app.capture_now = window_options->capture_path && app.renderer.gpu && window_options->max_frames &&
+                          frame_count == window_options->max_frames;
+        FrameResult frame = run_frame(&app, source);
+        if (frame == FRAME_FAILED || frame == FRAME_CLOSE) break;
+        if (widget.active && !widget.placed) {
+            trama_hypr_widget_frame(&widget, app.window_width, app.window_height);
+        }
+        // Nada cambió: no hubo vsync que marque el paso. Se espera a un
+        // evento, como mucho un frame (los scripts y temporizadores siguen
+        // a su ritmo).
+        if (frame == FRAME_DRAWN && app.idle && app.backend->ops->wait) {
+            double max = trama_animation_max_fps();
+            app.backend->ops->wait(app.backend, max > 0.0 && max < 60.0 ? 1.0 / max : 1.0 / 60.0);
+        }
+        trama_animation_pace();   // espera si va más rápido que max_fps
     }
-    SDL_StopTextInput();
-    close_audio(&app.audio);
+    trama_audio_close(&app.audio);
 
     int status = 0;
     if (window_options->capture_path && !save_capture(&app, window_options->capture_path)) status = 1;
+    free(app.captured);
     app_close(&app);
     return status;
 }

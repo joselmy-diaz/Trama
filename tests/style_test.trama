@@ -1,0 +1,10 @@
+<ui p-4 gap-4>
+    <context a="" b="" c=""/>
+    <input id="plain" bind="a" w-40/>
+    <input id="bare" bind="b" w-40 border-0 bg-transparent/>
+    <input id="custom" bind="c" w-40 border-0 focus:border-4 focus:border-[#ff0000] px-6/>
+    <row id="hover" w-40 h-10 hover:border-2/>
+    <row id="shadow" w-40 h-10 shadow-lg/>
+    <scroll id="clipped" w-40 h-10 bg-surface shadow-md/>
+    <text id="tag" bg-surface p-2 border>tag</text>
+</ui>

@@ -1,0 +1,53 @@
+// Las llamadas clave (trama_host.h) de esta Trama: lo que kintsugictl usa
+// para abrir documentos .trama y para `kintsugictl theme`, sin enlazar Trama.
+
+#include "trama_host.h"
+
+#include "tk_theme_command.h"
+#include "tk_trama_file.h"
+
+#ifndef TRAMA_VERSION
+#define TRAMA_VERSION "0.0.0"
+#endif
+#ifndef TRAMA_NAME
+#define TRAMA_NAME "trama"
+#endif
+#ifndef TRAMA_FEATURES
+#define TRAMA_FEATURES "window,screen,svg"
+#endif
+
+static int open_file(const char* path, const TramaHostOpenOptions* options) {
+    TkTramaFileOptions o = { 0 };
+    // Un anfitrión más viejo manda una estructura más corta: los campos que
+    // no conoce quedan en cero.
+    TramaHostOpenOptions in = { 0 };
+    if (options) {
+        size_t n = options->size < sizeof in ? options->size : sizeof in;
+        const unsigned char* from = (const unsigned char*)options;
+        unsigned char* to = (unsigned char*)&in;
+        for (size_t i = 0; i < n; i++) to[i] = from[i];
+    }
+    o.theme_path = in.theme;
+    o.check_only = in.check_only;
+    o.width = in.width;
+    o.height = in.height;
+    o.max_frames = in.max_frames;
+    o.capture_path = in.capture_path;
+    o.screen = in.screen;
+    o.max_fps = in.max_fps;
+    return tk_trama_file_run(path, &o);
+}
+
+static const TramaHostApi API = {
+    .api_version = TRAMA_HOST_API_VERSION,
+    .size = sizeof(TramaHostApi),
+    .name = TRAMA_NAME,
+    .version = TRAMA_VERSION,
+    .features = TRAMA_FEATURES,
+    .open_file = open_file,
+    .theme_command = tk_theme_command,
+};
+
+__attribute__((visibility("default"))) const TramaHostApi* trama_host_api(void) {
+    return &API;
+}

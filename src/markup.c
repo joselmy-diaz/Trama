@@ -20,17 +20,110 @@ void markup_set_error(MarkupDocument *document, unsigned line, const char *messa
     snprintf(document->error, sizeof(document->error), "%s", message);
 }
 
+// ---------------------------------------------------------------- textos
+
+// Trozos donde se copian los textos del documento, uno tras otro. Se liberan
+// todos juntos en markup_free.
+#define MARKUP_STRINGS_CHUNK 8192
+struct MarkupStrings {
+    MarkupStrings *next;
+    size_t used, capacity;
+    _Alignas(MarkupAttribute) char data[];
+};
+
+// `size` bytes del documento, a un múltiplo de `align` (potencia de 2).
+static void *document_alloc(MarkupDocument *document, size_t size, size_t align) {
+    MarkupStrings *chunk = document->strings;
+    size_t start = chunk ? (chunk->used + align - 1) & ~(align - 1) : 0;
+    if (!chunk || start > chunk->capacity || chunk->capacity - start < size) {
+        size_t capacity = size > MARKUP_STRINGS_CHUNK ? size : MARKUP_STRINGS_CHUNK;
+        MarkupStrings *grown = malloc(sizeof *grown + capacity);
+        if (!grown) {
+            markup_set_error(document, 0, "out of memory");
+            return NULL;
+        }
+        grown->used = 0;
+        grown->capacity = capacity;
+        // Un texto que no cabe en un trozo normal va en uno suyo, detrás del
+        // actual (en el actual aún caben los siguientes).
+        if (chunk && capacity > MARKUP_STRINGS_CHUNK) {
+            grown->next = chunk->next;
+            chunk->next = grown;
+        } else {
+            grown->next = chunk;
+            document->strings = grown;
+        }
+        chunk = grown;
+        start = 0;
+    }
+    chunk->used = start + size;
+    return chunk->data + start;
+}
+
+char *markup_strdup(MarkupDocument *document, const char *text, size_t length) {
+    char *copy = document_alloc(document, length + 1, 1);
+    if (!copy) return NULL;
+    memcpy(copy, text, length);
+    copy[length] = '\0';
+    return copy;
+}
+
+bool markup_reserve_attributes(MarkupDocument *document, MarkupNode *node, size_t count) {
+    if (count <= node->attribute_capacity) return true;
+    if (count > MARKUP_MAX_NODE_ATTRIBUTES) {
+        markup_set_error(document, node->line, "too many attributes in an element");
+        return false;
+    }
+    MarkupAttribute *grown = document_alloc(document, count * sizeof *grown, _Alignof(MarkupAttribute));
+    if (!grown) return false;
+    if (node->attribute_count) memcpy(grown, node->attributes, node->attribute_count * sizeof *grown);
+    node->attributes = grown;
+    node->attribute_capacity = count;
+    return true;
+}
+
+bool markup_set_attribute(MarkupDocument *document, MarkupNode *node, const char *name, const char *value) {
+    size_t i = 0;
+    while (i < node->attribute_count && strcmp(node->attributes[i].name, name) != 0) i++;
+    if (i == node->attribute_count) {
+        if (strlen(name) >= MARKUP_MAX_NAME_LENGTH) {
+            markup_set_error(document, node->line, "attribute name too long");
+            return false;
+        }
+        // De cuatro en cuatro: al añadir de uno en uno no se copia cada vez.
+        size_t room = i + 4 < MARKUP_MAX_NODE_ATTRIBUTES ? i + 4 : MARKUP_MAX_NODE_ATTRIBUTES;
+        if (i == node->attribute_capacity &&
+            !markup_reserve_attributes(document, node, room > i ? room : i + 1)) return false;
+        snprintf(node->attributes[i].name, sizeof node->attributes[i].name, "%s", name);
+        node->attributes[i].value = "";
+        node->attribute_count++;
+    }
+    const char *copy = markup_strdup(document, value, strlen(value));
+    if (!copy) return false;
+    node->attributes[i].value = copy;
+    return true;
+}
+
+// ---------------------------------------------------------------- nodos
+
 static MarkupNode *markup_allocate_node(MarkupDocument *document, MarkupNodeType type, unsigned line) {
     if (document->node_count >= MARKUP_MAX_NODES) {
-        markup_set_error(document, line, "too many elements");
+        markup_set_error(document, line, "too many elements (at most 60000)");
         return NULL;
     }
 
-    MarkupNode *node = calloc(1, sizeof(*node));
+    MarkupNode *node = malloc(sizeof(*node));
     if (!node) {
         markup_set_error(document, line, "out of memory creating an element");
         return NULL;
     }
+    node->name[0] = '\0';
+    node->text = "";
+    node->attribute_count = node->attribute_capacity = 0;
+    node->attributes = NULL;
+    node->children = NULL;
+    node->next = NULL;
+    node->render_data = NULL;
     node->type = type;
     node->line = line;
     node->allocated_next = document->allocated_nodes;
@@ -55,6 +148,15 @@ static bool markup_copy_token(
     return true;
 }
 
+// Copia el token en la memoria del documento (hasta MARKUP_MAX_VALUE_LENGTH).
+static char *markup_copy_string(MarkupDocument *document, MarkupToken token, const char *description) {
+    if (token.length >= MARKUP_MAX_VALUE_LENGTH) {
+        markup_set_error(document, token.line, description);
+        return NULL;
+    }
+    return markup_strdup(document, token.chars, token.length);
+}
+
 void markup_attributes_add(
     MarkupDocument *document,
     MarkupAttributes *attributes,
@@ -66,6 +168,19 @@ void markup_attributes_add(
         return;
     }
     attributes->items[attributes->count++] = (MarkupAttributeToken) { name, value };
+}
+
+MarkupNode *markup_new_node(MarkupDocument *document, MarkupNodeType type, unsigned line) {
+    return markup_allocate_node(document, type, line);
+}
+
+// Etiquetas cuyos atributos no son utilidades: <context> (variables),
+// <component> (props con su valor por defecto), <slot> y los usos de un
+// componente (<Card>, <ui.Card>: props; las utilidades que lleve van a su
+// raíz al expandirlo, markup_components.c o tk_components.c).
+static bool markup_keeps_attributes(const char *name) {
+    return strcmp(name, "context") == 0 || strcmp(name, "component") == 0 ||
+        strcmp(name, "slot") == 0 || isupper((unsigned char)name[0]) || strchr(name, '.') != NULL;
 }
 
 MarkupNode *markup_make_text(MarkupDocument *document, MarkupToken text) {
@@ -82,13 +197,9 @@ MarkupNode *markup_make_text(MarkupDocument *document, MarkupToken text) {
 
     MarkupNode *node = markup_allocate_node(document, MARKUP_NODE_TEXT, text.line);
     if (node) {
-        markup_copy_token(
-            document,
-            node->text,
-            sizeof(node->text),
-            text,
-            "texto demasiado largo"
-        );
+        const char *copy = markup_copy_string(document, text, "text too long");
+        if (!copy) return NULL;
+        node->text = copy;
     }
     return node;
 }
@@ -100,8 +211,11 @@ MarkupNode *markup_make_source_text(MarkupDocument *document, MarkupToken text) 
     }
     static const struct { const char *entity; char c; } entities[] = {
         { "&lt;", '<' }, { "&gt;", '>' }, { "&amp;", '&' }, { "&quot;", '"' },
+        // Para escribir {/* como texto sin que sea un comentario.
+        { "&lbrace;", '{' }, { "&rbrace;", '}' },
     };
-    char *out = node->text;
+    // El texto es una copia propia: se puede cambiar en su sitio (solo encoge).
+    char *out = (char *)node->text;
     for (const char *in = node->text; *in;) {
         bool replaced = false;
         if (*in == '&') {
@@ -161,6 +275,7 @@ MarkupNode *markup_make_element(
     }
 
     node->children = children;
+    if (!markup_reserve_attributes(document, node, attributes.count)) return NULL;
     for (size_t i = 0; i < attributes.count; i++) {
         if (!markup_copy_token(
                 document,
@@ -168,12 +283,8 @@ MarkupNode *markup_make_element(
                 sizeof(node->attributes[i].name),
                 attributes.items[i].name,
                 "attribute name too long") ||
-            !markup_copy_token(
-                document,
-                node->attributes[i].value,
-                sizeof(node->attributes[i].value),
-                attributes.items[i].value,
-                "attribute value too long")) {
+            !(node->attributes[i].value = markup_copy_string(
+                document, attributes.items[i].value, "attribute value too long"))) {
             return NULL;
         }
         for (size_t j = 0; j < i; j++) {
@@ -184,7 +295,7 @@ MarkupNode *markup_make_element(
         }
         node->attribute_count++;
     }
-    if (strcmp(node->name, "context") != 0 && !markup_expand_utilities(document, node)) {
+    if (!markup_keeps_attributes(node->name) && !markup_expand_utilities(document, node)) {
         return NULL;
     }
     return node;
@@ -214,6 +325,19 @@ const char *markup_get_attribute(const MarkupNode *node, const char *name) {
     return NULL;
 }
 
+// Los prefijos de estado (hover:, active:...), en el orden de MarkupState.
+static const char *const STATE_NAMES[] = {
+    [MARKUP_STATE_HOVER] = "hover",       [MARKUP_STATE_ACTIVE] = "active", [MARKUP_STATE_FOCUS] = "focus",
+    [MARKUP_STATE_DRAGGING] = "dragging", [MARKUP_STATE_DROP] = "drop",
+};
+
+static MarkupState state_named(const char *prefix, size_t length) {
+    for (int s = MARKUP_STATE_HOVER; s <= MARKUP_STATE_LAST; s++) {
+        if (strlen(STATE_NAMES[s]) == length && memcmp(prefix, STATE_NAMES[s], length) == 0) return (MarkupState)s;
+    }
+    return MARKUP_STATE_NONE;
+}
+
 bool markup_parse_attribute_variant(
     const char *attribute,
     char *base_name,
@@ -238,6 +362,8 @@ bool markup_parse_attribute_variant(
             breakpoint = 1280;
         } else if (prefix_length == 3 && memcmp(attribute, "2xl", 3) == 0) {
             breakpoint = 1536;
+        } else if (state_named(attribute, prefix_length) != MARKUP_STATE_NONE) {
+            breakpoint = 0;   // estado: no depende del ancho
         } else {
             return false;
         }
@@ -254,6 +380,46 @@ bool markup_parse_attribute_variant(
     return true;
 }
 
+MarkupState markup_attribute_state(const char *attribute) {
+    const char *colon = strchr(attribute, ':');
+    return colon ? state_named(attribute, (size_t)(colon - attribute)) : MARKUP_STATE_NONE;
+}
+
+const char *markup_state_name(MarkupState state) {
+    return state > MARKUP_STATE_NONE && state <= MARKUP_STATE_LAST ? STATE_NAMES[state] : NULL;
+}
+
+const char *markup_get_state_attribute(const MarkupNode *node, MarkupState state, const char *name) {
+    const char *prefix = markup_state_name(state);
+    if (!prefix) return NULL;
+    char attribute[MARKUP_MAX_NAME_LENGTH];
+    snprintf(attribute, sizeof attribute, "%s:%s", prefix, name);
+    return markup_get_attribute(node, attribute);
+}
+
+bool markup_state_property(const char *name) {
+    static const char *const properties[] = {
+        "background", "color", "border", "border-width", "opacity", "shadow", "shadow-color",
+        "translate-x", "translate-y", "scale", "rotate"
+    };
+    for (size_t i = 0; i < sizeof properties / sizeof properties[0]; i++) {
+        if (strcmp(name, properties[i]) == 0) return true;
+    }
+    return false;
+}
+
+// Gana el estado más fuerte, como en Tailwind: active, luego focus, luego hover.
+const char *markup_get_attribute_in_state(const MarkupNode *node, const char *name, MarkupState state,
+                                          bool focused) {
+    const char *value = NULL;
+    if (state == MARKUP_STATE_ACTIVE && (value = markup_get_state_attribute(node, MARKUP_STATE_ACTIVE, name))) {
+        return value;
+    }
+    if (focused && (value = markup_get_state_attribute(node, MARKUP_STATE_FOCUS, name))) return value;
+    if (state == MARKUP_STATE_NONE) return NULL;
+    return markup_get_state_attribute(node, MARKUP_STATE_HOVER, name);
+}
+
 const char *markup_get_attribute_at_width(
     const MarkupNode *node,
     const char *name,
@@ -266,6 +432,7 @@ const char *markup_get_attribute_at_width(
         unsigned breakpoint = 0;
         const char *attribute = node->attributes[i].name;
         if (!strchr(attribute, ':') ||
+            markup_attribute_state(attribute) != MARKUP_STATE_NONE ||
             !markup_parse_attribute_variant(
                 attribute,
                 base_name,
@@ -283,7 +450,67 @@ const char *markup_get_attribute_at_width(
     return value;
 }
 
+// ¿Empieza `text` en la posición actual?
+static bool lexer_at(const MarkupLexer *lexer, const char *text) {
+    size_t n = strlen(text);
+    return lexer->position + n <= lexer->length &&
+           memcmp(lexer->source + lexer->position, text, n) == 0;
+}
+
+// Salta hasta después de `end` contando las líneas. false (y el error) si no está.
+static bool lexer_skip_to(MarkupLexer *lexer, const char *end, MarkupDocument *document,
+                          const char *message) {
+    unsigned line = lexer->line;
+    while (lexer->position < lexer->length && !lexer_at(lexer, end)) {
+        if (lexer->source[lexer->position++] == '\n') lexer->line++;
+    }
+    if (lexer->position >= lexer->length) {
+        markup_set_error(document, line, message);
+        return false;
+    }
+    lexer->position += strlen(end);
+    return true;
+}
+
+// Comentarios:
+//   <!-- ... -->      entre etiquetas (también antes y después de <ui>)
+//   {/* ... */}       dentro del texto, como en JSX
+//   /* ... */, // ... entre los atributos de una etiqueta
+// No llegan al documento. Devuelve false si había uno sin cerrar.
+static bool lexer_skip_comments(MarkupLexer *lexer, MarkupDocument *document) {
+    for (;;) {
+        if (!lexer->in_tag && lexer_at(lexer, "<!--")) {
+            lexer->position += 4;
+            if (!lexer_skip_to(lexer, "-->", document, "missing --> at the end of a comment")) return false;
+        } else if (!lexer->in_tag && lexer_at(lexer, "{/*")) {
+            lexer->position += 3;
+            if (!lexer_skip_to(lexer, "*/", document, "missing */} at the end of a comment")) return false;
+            while (lexer->position < lexer->length && isspace((unsigned char)lexer->source[lexer->position])) {
+                if (lexer->source[lexer->position++] == '\n') lexer->line++;
+            }
+            if (!lexer_at(lexer, "}")) {
+                markup_set_error(document, lexer->line, "missing } after a {/* comment */}");
+                return false;
+            }
+            lexer->position++;
+        } else if (lexer->in_tag && lexer_at(lexer, "/*")) {
+            lexer->position += 2;
+            if (!lexer_skip_to(lexer, "*/", document, "missing */ at the end of a comment")) return false;
+        } else if (lexer->in_tag && lexer_at(lexer, "//")) {
+            while (lexer->position < lexer->length && lexer->source[lexer->position] != '\n') lexer->position++;
+        } else {
+            return true;
+        }
+        if (lexer->in_tag) {
+            while (lexer->position < lexer->length && isspace((unsigned char)lexer->source[lexer->position])) {
+                if (lexer->source[lexer->position++] == '\n') lexer->line++;
+            }
+        }
+    }
+}
+
 int markup_lexer_next(MarkupLexer *lexer, MarkupToken *token, MarkupDocument *document) {
+    if (!lexer->in_tag && !lexer_skip_comments(lexer, document)) return 0;
     *token = (MarkupToken) { .chars = lexer->source + lexer->position, .line = lexer->line };
     if (lexer->position >= lexer->length) {
         return 0;
@@ -297,7 +524,8 @@ int markup_lexer_next(MarkupLexer *lexer, MarkupToken *token, MarkupDocument *do
             return MARKUP_TOKEN_LT;
         }
         size_t start = lexer->position;
-        while (lexer->position < lexer->length && lexer->source[lexer->position] != '<') {
+        while (lexer->position < lexer->length && lexer->source[lexer->position] != '<' &&
+               !lexer_at(lexer, "{/*")) {
             if (lexer->source[lexer->position++] == '\n') {
                 lexer->line++;
             }
@@ -313,6 +541,7 @@ int markup_lexer_next(MarkupLexer *lexer, MarkupToken *token, MarkupDocument *do
             lexer->line++;
         }
     }
+    if (!lexer_skip_comments(lexer, document)) return 0;
     if (lexer->position >= lexer->length) {
         markup_set_error(document, lexer->line, "unclosed tag");
         return 0;
@@ -391,39 +620,63 @@ bool markup_parse(MarkupDocument *document, const char *source, size_t length) {
     return !document->failed;
 }
 
+bool markup_can_focus(const char *tag) {
+    return strcmp(tag, "input") == 0 || strcmp(tag, "textarea") == 0 || strcmp(tag, "button") == 0;
+}
+
 bool markup_attribute_allowed(const char *tag, const char *attribute) {
     static const char *const base_attributes[] = {
-        "id", "onclick", "onhover", "onwheel", "onmousedown", "onmouseup",
-        "onkeydown", "onkeyup", "onresize"
+        "id", "onClick", "onhover", "onwheel", "onmousedown", "onmouseup",
+        "onkeydown", "onkeyup", "onkey", "onresize", "menu"
     };
+    static const char *const motion_attributes[] = {
+        "opacity", "transition", "duration", "ease", "delay",
+        "translate-x", "translate-y", "scale", "rotate", "animate",
+        "layout", "enter", "exit", "cursor"
+    };
+    // Topes del tamaño (max-w-md, min-h-10): todo lo que tiene uno flexible.
+    static const char *const limit_attributes[] = { "min-width", "max-width", "min-height", "max-height" };
+    // Fuera del flujo (encima de lo demás) y arrastrar: lo que se dibuja,
+    // salvo la raíz.
+    static const char *const layer_attributes[] = {
+        "position", "top", "right", "bottom", "left", "z", "anchor", "drag", "drag-handle", "resize",
+        // Arrastrar y soltar.
+        "draggable", "drag-data", "drag-type", "drop-accept", "drop-zone",
+        "ondragstart", "ondragend", "ondragenter", "ondragleave", "ondrop"
+    };
+    // Lo que tiene toda caja: fondo, relleno (también por lados), esquinas,
+    // borde y sombra. Cada etiqueta lo admite entero salvo donde no tiene
+    // sentido (spacer, separator, image).
+#define MARKUP_BOX_ATTRIBUTES \
+        "background", "padding", "padding-top", "padding-right", "padding-bottom", "padding-left", \
+        "radius", "border", "border-width", "shadow", "shadow-color"
     static const char *const ui_attributes[] = {
-        "background", "padding", "gap", "width", "height", "direction", "align", "valign"
+        "background", "padding", "padding-top", "padding-right", "padding-bottom", "padding-left",
+        "gap", "width", "height", "direction", "align", "valign", "justify"
     };
     static const char *const container_attributes[] = {
-        "background", "padding", "gap", "width", "height", "direction",
-        "radius", "border", "align", "valign"
+        MARKUP_BOX_ATTRIBUTES, "gap", "width", "height", "direction", "align", "valign", "justify", "clip"
     };
     static const char *const grid_attributes[] = {
-        "background", "padding", "gap", "width", "height", "columns",
-        "radius", "border"
+        MARKUP_BOX_ATTRIBUTES, "gap", "width", "height", "columns", "clip"
     };
     static const char *const text_attributes[] = {
-        "color", "size", "underline", "selectable", "bind"
+        MARKUP_BOX_ATTRIBUTES, "color", "size", "underline", "selectable", "bind", "ansi", "font", "bold"
     };
     static const char *const button_attributes[] = {
-        "background", "color", "size", "width", "height", "radius", "padding", "gap",
-        "border", "align", "valign"
+        MARKUP_BOX_ATTRIBUTES, "color", "size", "width", "height", "gap", "align", "valign", "clip", "font", "bold", "disabled"
     };
     static const char *const input_attributes[] = {
-        "background", "color", "width", "height", "radius", "padding", "bind",
-        "placeholder"
+        MARKUP_BOX_ATTRIBUTES, "color", "size", "width", "height", "bind", "placeholder", "placeholder-color",
+        "font", "bold", "disabled", "onChange", "onSubmit"
+    };
+    // colors: el texto del campo con colores y texto virtual (solo <textarea>).
+    static const char *const textarea_attributes[] = {
+        MARKUP_BOX_ATTRIBUTES, "color", "size", "width", "height", "bind", "placeholder", "placeholder-color",
+        "colors", "font", "bold", "disabled", "onChange"
     };
     static const char *const rect_attributes[] = {
-        "color", "width", "height", "radius"
-    };
-    static const char *const scroll_attributes[] = {
-        "background", "padding", "gap", "width", "height", "radius", "direction",
-        "border", "align", "valign"
+        "color", "width", "height", "radius", "border", "border-width", "shadow", "shadow-color"
     };
     static const char *const spacer_attributes[] = {
         "width", "height"
@@ -432,14 +685,18 @@ bool markup_attribute_allowed(const char *tag, const char *attribute) {
         "color", "thickness", "orientation", "width", "height"
     };
     static const char *const image_attributes[] = {
-        "src", "width", "height", "fit"
+        "src", "width", "height", "fit", "border", "border-width"
     };
     static const char *const video_attributes[] = {
-        "src", "width", "height", "fit", "autoplay", "loop", "muted", "controls"
+        "src", "width", "height", "fit", "autoplay", "loop", "muted", "controls", "border", "border-width"
+    };
+    static const char *const canvas_attributes[] = {
+        "points", "background", "width", "height", "radius", "border", "border-width"
     };
     static const char *const outlet_attributes[] = {
-        "src", "background", "padding", "gap", "width", "height", "direction"
+        MARKUP_BOX_ATTRIBUTES, "src", "gap", "width", "height", "direction"
     };
+#undef MARKUP_BOX_ATTRIBUTES
     const char *const *allowed = NULL;
     size_t count = 0;
     char base_name[MARKUP_MAX_NAME_LENGTH];
@@ -451,8 +708,23 @@ bool markup_attribute_allowed(const char *tag, const char *attribute) {
             NULL)) {
         return false;
     }
+    // hover:/active:/focus: cambian colores, borde, opacidad, sombra y
+    // transformación; focus: solo existe en lo que tiene el foco: los campos
+    // y los botones (con el tabulador).
+    MarkupState state = markup_attribute_state(attribute);
+    if (state != MARKUP_STATE_NONE && !markup_state_property(base_name)) {
+        return false;
+    }
+    if (state == MARKUP_STATE_FOCUS && !markup_can_focus(tag)) {
+        return false;
+    }
     if (responsive &&
         (strcmp(base_name, "bind") == 0 ||
+         strcmp(base_name, "colors") == 0 ||
+         strcmp(base_name, "disabled") == 0 ||
+         strcmp(base_name, "onChange") == 0 ||
+         strcmp(base_name, "onSubmit") == 0 ||
+         strcmp(base_name, "ansi") == 0 ||
          strcmp(base_name, "fit") == 0 ||
          strcmp(base_name, "placeholder") == 0 ||
          strcmp(base_name, "src") == 0 ||
@@ -469,6 +741,29 @@ bool markup_attribute_allowed(const char *tag, const char *attribute) {
     if (!responsive) {
         for (size_t i = 0; i < sizeof(base_attributes) / sizeof(base_attributes[0]); i++) {
             if (strcmp(base_name, base_attributes[i]) == 0) {
+                return true;
+            }
+        }
+    }
+    // Opacidad, transiciones, transformaciones y animate: todo lo que se dibuja.
+    if (strcmp(tag, "spacer") != 0 && strcmp(tag, "context") != 0) {
+        for (size_t i = 0; i < sizeof(motion_attributes) / sizeof(motion_attributes[0]); i++) {
+            if (strcmp(base_name, motion_attributes[i]) == 0) {
+                return true;
+            }
+        }
+    }
+    if (strcmp(tag, "rect") != 0 && strcmp(tag, "image") != 0 && strcmp(tag, "video") != 0 &&
+        strcmp(tag, "context") != 0) {
+        for (size_t i = 0; i < sizeof(limit_attributes) / sizeof(limit_attributes[0]); i++) {
+            if (strcmp(base_name, limit_attributes[i]) == 0) {
+                return true;
+            }
+        }
+    }
+    if (strcmp(tag, "spacer") != 0 && strcmp(tag, "context") != 0 && strcmp(tag, "ui") != 0) {
+        for (size_t i = 0; i < sizeof(layer_attributes) / sizeof(layer_attributes[0]); i++) {
+            if (strcmp(base_name, layer_attributes[i]) == 0) {
                 return true;
             }
         }
@@ -491,12 +786,15 @@ bool markup_attribute_allowed(const char *tag, const char *attribute) {
     } else if (strcmp(tag, "input") == 0) {
         allowed = input_attributes;
         count = sizeof(input_attributes) / sizeof(input_attributes[0]);
+    } else if (strcmp(tag, "textarea") == 0) {
+        allowed = textarea_attributes;
+        count = sizeof(textarea_attributes) / sizeof(textarea_attributes[0]);
     } else if (strcmp(tag, "rect") == 0) {
         allowed = rect_attributes;
         count = sizeof(rect_attributes) / sizeof(rect_attributes[0]);
     } else if (strcmp(tag, "scroll") == 0) {
-        allowed = scroll_attributes;
-        count = sizeof(scroll_attributes) / sizeof(scroll_attributes[0]);
+        allowed = container_attributes;
+        count = sizeof(container_attributes) / sizeof(container_attributes[0]);
     } else if (strcmp(tag, "spacer") == 0) {
         allowed = spacer_attributes;
         count = sizeof(spacer_attributes) / sizeof(spacer_attributes[0]);
@@ -509,6 +807,9 @@ bool markup_attribute_allowed(const char *tag, const char *attribute) {
     } else if (strcmp(tag, "video") == 0) {
         allowed = video_attributes;
         count = sizeof(video_attributes) / sizeof(video_attributes[0]);
+    } else if (strcmp(tag, "canvas") == 0) {
+        allowed = canvas_attributes;
+        count = sizeof(canvas_attributes) / sizeof(canvas_attributes[0]);
     } else if (strcmp(tag, "outlet") == 0) {
         allowed = outlet_attributes;
         count = sizeof(outlet_attributes) / sizeof(outlet_attributes[0]);
@@ -529,7 +830,15 @@ static bool markup_validate_node(
 ) {
     if (node->type == MARKUP_NODE_TEXT) {
         if (!text_parent) {
-            markup_set_error(document, node->line, "text must be inside a <text> tag");
+            // Con un trozo del texto, para encontrarlo.
+            char message[sizeof document->error];
+            const char *t = node->text;
+            while (*t == ' ' || *t == '\n' || *t == '\t') t++;
+            int n = 0;
+            while (n < 30 && t[n] && t[n] != '\n') n++;
+            snprintf(message, sizeof message, "text must be inside a <text> tag: <text>%.*s%s</text>",
+                     n, t, t[n] && t[n] != '\n' ? "..." : "");
+            markup_set_error(document, node->line, message);
             return false;
         }
         return true;
@@ -543,14 +852,18 @@ static bool markup_validate_node(
         strcmp(node->name, "text") != 0 &&
         strcmp(node->name, "button") != 0 &&
         strcmp(node->name, "input") != 0 &&
+        strcmp(node->name, "textarea") != 0 &&
         strcmp(node->name, "context") != 0 &&
         strcmp(node->name, "spacer") != 0 &&
         strcmp(node->name, "separator") != 0 &&
         strcmp(node->name, "rect") != 0 &&
         strcmp(node->name, "image") != 0 &&
         strcmp(node->name, "video") != 0 &&
+        strcmp(node->name, "canvas") != 0 &&
         strcmp(node->name, "outlet") != 0) {
-        markup_set_error(document, node->line, "etiqueta desconocida");
+        char message[96];
+        snprintf(message, sizeof(message), "unknown tag: <%.64s>", node->name);
+        markup_set_error(document, node->line, message);
         return false;
     }
     if (strcmp(node->name, "ui") == 0 && node != document->root) {
@@ -574,20 +887,27 @@ static bool markup_validate_node(
     bool is_text = strcmp(node->name, "text") == 0;
     bool is_button = strcmp(node->name, "button") == 0;
     bool is_rect = strcmp(node->name, "rect") == 0;
-    bool is_input = strcmp(node->name, "input") == 0;
+    bool is_input = strcmp(node->name, "input") == 0 || strcmp(node->name, "textarea") == 0;
     bool is_context = strcmp(node->name, "context") == 0;
     bool is_spacer = strcmp(node->name, "spacer") == 0;
     bool is_separator = strcmp(node->name, "separator") == 0;
     bool is_image = strcmp(node->name, "image") == 0 || strcmp(node->name, "video") == 0;
     bool is_outlet = strcmp(node->name, "outlet") == 0;
+    bool is_canvas = strcmp(node->name, "canvas") == 0;
     if (is_text || is_button) {
         for (const MarkupNode *child = node->children; child; child = child->next) {
             if (child->type != MARKUP_NODE_TEXT) {
-                markup_set_error(document, child->line, "a text tag only accepts text");
+                char message[sizeof document->error];
+                snprintf(message, sizeof message,
+                         "<%s> only accepts text, not <%s>: write the text directly inside "
+                         "(<%s>Save</%s>) and put the styles on the <%s>",
+                         node->name, child->name, node->name, node->name, node->name);
+                markup_set_error(document, child->line, message);
                 return false;
             }
         }
-    } else if (is_rect || is_input || is_context || is_spacer || is_separator || is_image || is_outlet) {
+    } else if (is_rect || is_input || is_context || is_spacer || is_separator || is_image || is_outlet ||
+               is_canvas) {
         if (node->children) {
             markup_set_error(
                 document,
@@ -625,6 +945,9 @@ bool markup_validate(MarkupDocument *document) {
         markup_set_error(document, 1, "the document is empty");
         return false;
     }
+    if (!markup_expand_components(document)) {
+        return false;
+    }
     if (document->root->next) {
         markup_set_error(document, document->root->next->line, "the document must have a single root");
         return false;
@@ -653,6 +976,12 @@ void markup_free(MarkupDocument *document) {
         MarkupNode *next = node->allocated_next;
         free(node);
         node = next;
+    }
+    MarkupStrings *chunk = document->strings;
+    while (chunk) {
+        MarkupStrings *next = chunk->next;
+        free(chunk);
+        chunk = next;
     }
     memset(document, 0, sizeof(*document));
 }

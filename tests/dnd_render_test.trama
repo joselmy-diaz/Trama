@@ -1,0 +1,8 @@
+<!-- Lo levantado (render_dnd en render_test.c): encima de lo que viene
+     después y fuera del recorte de su <scroll>; su sitio, vacío. -->
+<ui background="#101010" p-0 gap-0>
+  <scroll id="list" width="320" height="100">
+    <row id="red" width="100" height="40" background="#FF0000" draggable/>
+  </scroll>
+  <rect id="blue" width="320" height="100" color="#0000FF"/>
+</ui>

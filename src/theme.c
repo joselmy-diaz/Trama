@@ -205,6 +205,8 @@ static void derive_colors(void) {
 void trama_theme_reset(void) {
     theme_initialized = true;
     theme.font_path[0] = '\0';
+    theme.font_mono_path[0] = '\0';
+    theme.font_bold_path[0] = '\0';
     apply_preset("default");
     theme.default_text_size = 24.0f;
     theme.button_text_size = 16.0f;
@@ -257,6 +259,31 @@ bool trama_parse_color(const char *text, Clay_Color *color) {
     return true;
 }
 
+bool trama_shadow_preset(const char *name, TramaShadow *shadow) {
+    static const struct { const char *name; TramaShadow shadow; } presets[] = {
+        { "none", { 0, 0, 0, 0 } },
+        { "sm", { 1, 2, 0, 0.15f } },
+        { "base", { 1, 3, 0, 0.2f } },
+        { "md", { 4, 6, -1, 0.25f } },
+        { "lg", { 10, 15, -3, 0.3f } },
+        { "xl", { 20, 25, -5, 0.35f } },
+        { "2xl", { 25, 50, -12, 0.5f } },
+    };
+    for (size_t i = 0; i < sizeof presets / sizeof presets[0]; i++) {
+        if (strcmp(name, presets[i].name) == 0) {
+            *shadow = presets[i].shadow;
+            return true;
+        }
+    }
+    return false;
+}
+
+Clay_Color trama_shadow_color(const TramaShadow *shadow, const char *color_text) {
+    Clay_Color color;
+    if (color_text && trama_parse_color(color_text, &color)) return color;
+    return (Clay_Color){ 0, 0, 0, 255.0f * shadow->alpha };
+}
+
 // Pone una clave. `pass` 0: base (colores base, tamaños, fuente); 1: los
 // colores derivados (para que ganen a los que salen de la base).
 static bool set_key(const char *key, const char *value, int pass) {
@@ -271,11 +298,13 @@ static bool set_key(const char *key, const char *value, int pass) {
         Clay_Color ignored;
         return color_field ? trama_parse_hex_color(value, &ignored) : true;
     }
-    if (strcmp(key, "font") == 0) {
+    if (strcmp(key, "font") == 0 || strcmp(key, "font_mono") == 0 || strcmp(key, "font_bold") == 0) {
+        char *field = strcmp(key, "font") == 0 ? theme.font_path
+            : strcmp(key, "font_mono") == 0 ? theme.font_mono_path : theme.font_bold_path;
         if (!value[0] || strlen(value) >= sizeof(theme.font_path)) {
             return false;
         }
-        snprintf(theme.font_path, sizeof(theme.font_path), "%s", value);
+        snprintf(field, sizeof(theme.font_path), "%s", value);
         return true;
     }
     const ThemeField *size_field = find_field(
@@ -341,19 +370,23 @@ static const ThemePreset *find_preset(const char *name) {
 }
 
 // Una fuente relativa es relativa al archivo del tema.
-static void resolve_font(const char *theme_path) {
-    if (!theme.font_path[0] || theme.font_path[0] == '/' || strchr(theme.font_path, ':')) return;
+static void resolve_font_field(char *font, const char *theme_path) {
+    if (!font[0] || font[0] == '/' || strchr(font, ':')) return;
     const char *slash = strrchr(theme_path, '/');
     char resolved[4096];
-    if (slash && (size_t)(slash - theme_path) + 1 + strlen(theme.font_path) < sizeof resolved) {
-        snprintf(resolved, sizeof resolved, "%.*s/%s", (int)(slash - theme_path), theme_path,
-                 theme.font_path);
+    if (slash && (size_t)(slash - theme_path) + 1 + strlen(font) < sizeof resolved) {
+        snprintf(resolved, sizeof resolved, "%.*s/%s", (int)(slash - theme_path), theme_path, font);
     } else {
-        snprintf(resolved, sizeof resolved, "%s", theme.font_path);
+        snprintf(resolved, sizeof resolved, "%s", font);
     }
     char absolute[4096];
-    snprintf(theme.font_path, sizeof theme.font_path, "%s",
-             realpath(resolved, absolute) ? absolute : resolved);
+    snprintf(font, sizeof theme.font_path, "%s", realpath(resolved, absolute) ? absolute : resolved);
+}
+
+static void resolve_font(const char *theme_path) {
+    resolve_font_field(theme.font_path, theme_path);
+    resolve_font_field(theme.font_mono_path, theme_path);
+    resolve_font_field(theme.font_bold_path, theme_path);
 }
 
 // Aplica un archivo de tema encima del tema actual: su `preset` (si lo
@@ -485,6 +518,8 @@ bool trama_theme_reload_if_changed(void) {
     }
     // La fuente no cambia en caliente (el renderer ya la cargó).
     memcpy(theme.font_path, previous.font_path, sizeof theme.font_path);
+    memcpy(theme.font_mono_path, previous.font_mono_path, sizeof theme.font_mono_path);
+    memcpy(theme.font_bold_path, previous.font_bold_path, sizeof theme.font_bold_path);
     return true;
 }
 
