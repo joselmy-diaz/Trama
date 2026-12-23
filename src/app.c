@@ -3,6 +3,7 @@
 #include "animation.h"
 #include "audio.h"
 #include "backend.h"
+#include "gl_layer.h"
 #include "hyprland.h"
 #include "png_writer.h"
 #include "renderer.h"
@@ -158,6 +159,11 @@ typedef struct {
     bool menu_requested;          // clic derecho: el menú se abre tras construir el frame
     int menu_request_x, menu_request_y;
     TramaScope *menu_scope;       // quien atiende las opciones de la app del menú abierto
+    // Lo que pinta debajo de la interfaz (NULL: nada). gl_layer, solo con la GPU.
+    const TramaLayer *layer;
+    TramaGlLayer *gl_layer;
+    TramaLayerFrame layer_frame;
+    bool layer_open;
     TramaFrameStats frame_stats;  // visor de fotogramas (fps, TRAMA_FPS, F3)
     TramaEventState events;
     Clay_Vector2 scroll_delta;
@@ -182,6 +188,10 @@ typedef struct {
 
 static void app_close(TramaApp *app) {
     free(app->script.steps);
+    if (app->layer_open && app->layer->close) app->layer->close(app->layer->self);
+    app->layer_open = false;
+    trama_gl_layer_close(app->gl_layer);
+    app->gl_layer = NULL;
     trama_ui_destroy();
     trama_renderer_destroy(&app->renderer);
     if (app->backend) app->backend->ops->close(app->backend);
@@ -193,6 +203,39 @@ static void read_window_size(TramaApp *app) {
     float scale = 1.0f;
     app->backend->ops->size(app->backend, &app->window_width, &app->window_height, &scale);
     app->window_scale = display_scale(scale);
+}
+
+static void *layer_gl_proc(void *host, const char *name) {
+    TramaBackend *backend = host;
+    return backend->ops->gl_proc(backend, name);
+}
+
+// La capa (trama_layer.h): con la GPU, la interfaz pasa a pintarse en su
+// textura. false (con el motivo) si falla.
+static bool open_layer(TramaApp *app, const TramaLayer *layer) {
+    char error[256] = { 0 };
+    bool gpu = app->renderer.gpu && app->backend->ops->gl_proc;
+    if (gpu) {
+        app->gl_layer = trama_gl_layer_open(layer_gl_proc, app->backend, error, sizeof error);
+        if (!app->gl_layer) {
+            fprintf(stderr, "%s\n", error);
+            return false;
+        }
+    }
+    app->layer = layer;
+    app->layer_open = layer->open(layer->self, gpu ? layer_gl_proc : NULL, app->backend, error, sizeof error);
+    if (!app->layer_open) {
+        fprintf(stderr, "%s\n", error);
+        return false;
+    }
+    if (!gpu) return true;
+    TramaRenderer *renderer = &app->renderer;
+    renderer->transparent = true;   // debajo está la capa
+    renderer->gl_framebuffer = trama_gl_layer_framebuffer(app->gl_layer);
+    if (trama_gl_layer_resize(app->gl_layer, renderer->pixel_width, renderer->pixel_height) &&
+        trama_renderer_resize(renderer, renderer->width, renderer->height, renderer->scale)) return true;
+    fprintf(stderr, "Could not draw the interface over the layer\n");
+    return false;
 }
 
 // Abre la ventana (con el backend: el de SDL si no se da otro), el renderer
@@ -230,8 +273,13 @@ static bool app_open(TramaApp *app, const TramaWindowOptions *options, const cha
         fprintf(stderr, "Trama: drawing with the %s\n", app->renderer.gpu ? "GPU (OpenGL)" : "CPU");
     }
     app->renderer.frame_stats = &app->frame_stats;
+    app->renderer.transparent = options->transparent;
     if (!trama_ui_initialize(app->window_width, app->window_height, trama_renderer_measure_text, &app->renderer)) {
         fprintf(stderr, "Could not start the interface system\n");
+        app_close(app);
+        return false;
+    }
+    if (options->layer && !open_layer(app, options->layer)) {
         app_close(app);
         return false;
     }
@@ -298,6 +346,12 @@ static void paste_clipboard(TramaBackend *backend, TramaEventState *events) {
     free(clipboard_text);
 }
 
+// Las teclas de la capa: también con un menú abierto, para que ninguna se
+// quede pulsada.
+static void layer_key(const TramaApp *app, const char *name, bool down) {
+    if (app->layer && app->layer->key) app->layer->key(app->layer->self, name, down);
+}
+
 static void on_key_down(TramaApp *app, const TramaInput *key) {
     TramaEventState *events = &app->events;
     bool initial_press = !key->repeat;
@@ -340,7 +394,8 @@ static void on_text_input(TramaEventState *events, const char *text) {
 // TRAMA_INPUT=archivo: el ratón de las pruebas, sin ratón de verdad. Cada
 // línea, «fotograma acción x y»: move (mover), down y up (botón izquierdo
 // en x, y) o wheel (rueda: x, y es cuánto). Y el teclado: «fotograma key
-// NOMBRE» (el nombre de SDL: Tab, Return, Space, Backspace; Shift+Tab) y
+// NOMBRE» (el nombre de SDL: Tab, Return, Space, Backspace; Shift+Tab, Ctrl+Shift+V),
+// «fotograma hold NOMBRE» y «release NOMBRE» (dejarla pulsada: juegos) y
 // «fotograma type texto». # empieza un comentario.
 //   10 move 120 80
 //   12 down 120 80
@@ -367,7 +422,8 @@ static void load_input_script(TramaApp *app) {
         int read = sscanf(line, "%lu %15s %f %f", &frame, action, &x, &y);
         if (read <= 0) continue;
         struct InputStep typed = { .frame = frame };
-        if (read >= 2 && (strcmp(action, "key") == 0 || strcmp(action, "type") == 0) &&
+        if (read >= 2 && (strcmp(action, "key") == 0 || strcmp(action, "type") == 0 ||
+                          strcmp(action, "hold") == 0 || strcmp(action, "release") == 0) &&
             sscanf(line, "%*u %*s %63[^\n]", typed.text) == 1) {
             typed.action = action[0];
             struct InputStep *more = realloc(app->script.steps, (app->script.count + 1) * sizeof *more);
@@ -379,7 +435,8 @@ static void load_input_script(TramaApp *app) {
         char kind = strcmp(action, "move") == 0 ? 'm' : strcmp(action, "down") == 0 ? 'd' :
                     strcmp(action, "up") == 0 ? 'u' : strcmp(action, "wheel") == 0 ? 'w' : 0;
         if (read < 4 || !kind) {
-            fprintf(stderr, "TRAMA_INPUT: %s:%u: expected 'frame move|down|up|wheel x y', 'frame key NAME' or 'frame type TEXT'\n", path, number);
+            fprintf(stderr, "TRAMA_INPUT: %s:%u: expected 'frame move|down|up|wheel x y', 'frame key|hold|release NAME' or "
+                            "'frame type TEXT'\n", path, number);
             continue;
         }
         struct InputStep *grown = realloc(app->script.steps, (app->script.count + 1) * sizeof *grown);
@@ -393,14 +450,17 @@ static void load_input_script(TramaApp *app) {
 
 static void play_key(TramaApp *app, const char *name) {
     TramaInput key = { .type = TRAMA_INPUT_KEY_DOWN };
-    if (strncmp(name, "Shift+", 6) == 0) {
-        key.shift = true;
-        name += 6;
+    for (;;) {
+        if (strncmp(name, "Shift+", 6) == 0) { key.shift = true; name += 6; }
+        else if (strncmp(name, "Ctrl+", 5) == 0) { key.ctrl = true; name += 5; }
+        else if (strncmp(name, "Alt+", 4) == 0) { key.alt = true; name += 4; }
+        else break;
     }
     static const struct { const char *name; TramaKey key; } keys[] = {
         { "Tab", TRAMA_KEY_TAB }, { "Return", TRAMA_KEY_ENTER }, { "Backspace", TRAMA_KEY_BACKSPACE },
         { "Delete", TRAMA_KEY_DELETE }, { "Left", TRAMA_KEY_LEFT }, { "Right", TRAMA_KEY_RIGHT },
         { "Up", TRAMA_KEY_UP }, { "Down", TRAMA_KEY_DOWN }, { "Home", TRAMA_KEY_HOME }, { "End", TRAMA_KEY_END },
+        { "A", TRAMA_KEY_A }, { "C", TRAMA_KEY_C }, { "X", TRAMA_KEY_X }, { "V", TRAMA_KEY_V },
     };
     for (size_t i = 0; i < sizeof keys / sizeof keys[0]; i++) {
         if (strcmp(name, keys[i].name) == 0) key.key = keys[i].key;
@@ -420,8 +480,16 @@ static void play_input_script(TramaApp *app, unsigned long frame) {
             app->events.wheel_delta = app->scroll_delta;
             continue;
         }
+        if (step->action == 'h' || step->action == 'r') {
+            layer_key(app, step->text, step->action == 'h');
+            continue;
+        }
         if (step->action == 'k' || step->action == 't') {
-            if (step->action == 'k') play_key(app, step->text);
+            if (step->action == 'k') {
+                play_key(app, step->text);
+                layer_key(app, step->text, true);
+                layer_key(app, step->text, false);
+            }
             else on_text_input(&app->events, step->text);
             continue;
         }
@@ -440,6 +508,8 @@ static void play_input_script(TramaApp *app, unsigned long frame) {
 // Un evento de entrada del backend. false si hay que cerrar.
 static bool on_input(TramaApp *app, const TramaInput *input) {
     bool ui_free = !app->context_menu.visible && !app->menu_blocks_ui;
+    if (input->type == TRAMA_INPUT_KEY_DOWN && !input->repeat) layer_key(app, input->name, true);
+    if (input->type == TRAMA_INPUT_KEY_UP) layer_key(app, input->name, false);
     switch (input->type) {
         case TRAMA_INPUT_QUIT:
             return false;
@@ -513,7 +583,9 @@ static bool follow_window_size(TramaApp *app) {
         fabsf(app->window_scale - app->renderer.scale) <= 0.001f) {
         return true;
     }
-    if (trama_renderer_resize(&app->renderer, app->window_width, app->window_height, app->window_scale)) {
+    if (trama_renderer_resize(&app->renderer, app->window_width, app->window_height, app->window_scale) &&
+        (!app->gl_layer ||
+         trama_gl_layer_resize(app->gl_layer, app->renderer.pixel_width, app->renderer.pixel_height))) {
         return true;
     }
     fprintf(stderr, "Could not adapt rendering to the window size.\n");
@@ -539,7 +611,8 @@ static void update_pointer(TramaApp *app, int *mouse_x, int *mouse_y) {
     menu->mouse_y = *mouse_y;
     Clay_Vector2 pointer = menu->visible || app->menu_blocks_ui
         ? (Clay_Vector2){ -1.0f, -1.0f }
-        : events->mouse_position;
+        // El centro del píxel: en el borde entre dos filas, Clay daría las dos.
+        : (Clay_Vector2){ events->mouse_position.x + 0.5f, events->mouse_position.y + 0.5f };
     Clay_SetPointerState(pointer, events->mouse_down);
     bool scrollbar_captured = trama_ui_handle_scrollbar_input(events);
     if (scrollbar_captured) {
@@ -628,6 +701,10 @@ static FrameResult run_frame(TramaApp *app, const TramaDocumentSource *source) {
         fprintf(stderr, "Could not render the frame.\n");
         return FRAME_FAILED;
     }
+    if (app->gl_layer) {
+        trama_gl_layer_compose(app->gl_layer, app->layer, &app->layer_frame);
+        app->renderer.drawn_at = monotonic_seconds();
+    }
     if (app->capture_now) {
         // Con la GPU lo pintado está en la ventana: se lee antes de mostrarlo.
         app->capture_now = false;
@@ -643,8 +720,9 @@ static FrameResult run_frame(TramaApp *app, const TramaDocumentSource *source) {
         }
     }
     phase_start = monotonic_seconds();
-    const TramaRegion *changed = &app->renderer.changed;
-    app->idle = changed->width <= 0 || changed->height <= 0;
+    // La capa puede cambiar aunque la interfaz no: siempre se muestra.
+    const TramaRegion *changed = app->gl_layer ? NULL : &app->renderer.changed;
+    app->idle = changed && (changed->width <= 0 || changed->height <= 0);
     if (!app->backend->ops->present(app->backend, app->renderer.pixels, app->renderer.pixel_width,
                                     app->renderer.pixel_height, changed)) {
         fprintf(stderr, "Could not show the frame: %s\n", app->backend->ops->error(app->backend));
@@ -691,6 +769,30 @@ static void report_frame(TramaApp *app, const TramaWindowOptions *options, unsig
     options->on_frame(options->on_frame_self, &info);
 }
 
+// La capa avanza: antes de construir la interfaz, que así ve lo de este frame.
+static void advance_layer(TramaApp *app) {
+    if (!app->layer) return;
+    TramaPointerState pointer = { 0 };
+    app->backend->ops->pointer(app->backend, &pointer);
+    if (app->script.active) pointer = (TramaPointerState){ app->script.x, app->script.y, app->script.down };
+    double now = monotonic_seconds(), before = app->layer_frame.time;
+    app->layer_frame = (TramaLayerFrame){
+        .size = sizeof(TramaLayerFrame),
+        .time = now,
+        .dt = before > 0.0 ? now - before : 0.0,
+        .width = app->window_width,
+        .height = app->window_height,
+        // Lo que tendrá el renderer al dibujar este frame (follow_window_size).
+        .pixel_width = (int)lroundf((float)app->window_width * app->window_scale),
+        .pixel_height = (int)lroundf((float)app->window_height * app->window_scale),
+        .mouse_x = pointer.x,
+        .mouse_y = pointer.y,
+        .mouse_down = pointer.left_down,
+        .mouse_pressed = app->events.mouse_pressed,
+    };
+    app->layer->frame(app->layer->self, &app->layer_frame);
+}
+
 int trama_app_run(
     const TramaDocumentSource *source,
     const TramaWindowOptions *window_options,
@@ -712,7 +814,8 @@ int trama_app_run_with_backend(
         trama_hypr_widget_begin(&widget, window_options->window_class, window_options->widget_anchor,
                                 window_options->widget_margin,
                                 window_options->size_provided ? window_options->width : 0,
-                                window_options->size_provided ? window_options->height : 0);
+                                window_options->size_provided ? window_options->height : 0,
+                                window_options->transparent);
     }
     if (!app_open(&app, window_options, font_path, backend)) return 1;
     load_input_script(&app);
@@ -748,6 +851,7 @@ int trama_app_run_with_backend(
             trama_theme_reload_if_changed();
         }
         report_frame(&app, window_options, frames_reported++, &last_frame_time);
+        advance_layer(&app);
         // Con la GPU, la captura se lee del último frame antes de mostrarlo.
         app.capture_now = window_options->capture_path && app.renderer.gpu && window_options->max_frames &&
                           frame_count == window_options->max_frames;

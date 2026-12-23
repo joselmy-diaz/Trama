@@ -1,5 +1,6 @@
 #include "tk_node.h"
 
+#include "tk_order.h"
 #include "VMInstruction.h"
 
 #include <inttypes.h>
@@ -24,7 +25,11 @@ KValue tk_node_children(KValue node) {
     return dc_is_dict(node) ? dc_dict_get(node, "children") : KV_NULL;
 }
 
-KValue tk_node_new(const char* tag, KValue attrs, KValue children) {
+KValue tk_node_order(KValue node) {
+    return dc_is_dict(node) ? dc_dict_get(node, "order") : KV_NULL;
+}
+
+KValue tk_node_new(const char* tag, KValue attrs, KValue children, KValue order) {
     KValue node = dc_tree_new();
     KValue name = dc_string_new(tag ? tag : "");
     dc_dict_put(node, "trama", name);
@@ -33,6 +38,7 @@ KValue tk_node_new(const char* tag, KValue attrs, KValue children) {
     KValue own_children = dc_is_array(children) ? (dc_retain(children), children) : dc_array_new(0);
     dc_dict_put(node, "attrs", own_attrs);
     dc_dict_put(node, "children", own_children);
+    if (dc_is_string(order)) dc_dict_put(node, "order", order);
     dc_release(own_attrs);
     dc_release(own_children);
     return node;
@@ -119,7 +125,7 @@ size_t tk_node_at(KValue node) {
     return kv_is_int(at) && kv_to_int64(at) > 0 ? (size_t)kv_to_int64(at) : 0;
 }
 
-KValue tk_element(struct VM* vm, KValue tag, KValue attrs, KValue children,
+KValue tk_element(struct VM* vm, KValue tag, KValue attrs, KValue children, KValue order,
                   char* error, size_t error_size) {
     if (!kv_is_null(attrs) && !dc_is_dict(attrs)) {
         snprintf(error, error_size, "the attributes must be an object");
@@ -145,14 +151,22 @@ KValue tk_element(struct VM* vm, KValue tag, KValue attrs, KValue children,
             own = dc_tree_new();
             dc_dict_foreach(attrs, copy_attribute, &own);
         }
-        result = tk_node_new(dc_string_chars(tag), own, flat);
+        KValue resolved, names;
+        tk_order_resolve(dc_string_chars(tag), KV_NULL, KV_NULL, own, order, &resolved, &names);
+        result = tk_node_new(dc_string_chars(tag), resolved, flat, names);
         tk_node_mark(vm, result);
+        dc_release(resolved);
+        dc_release(names);
         if (!kv_is_null(passed)) dc_release(own);
     } else if (vm_is_callable(tag) && !tk_is_node(tag)) {
         // Componente, como en React: el primer argumento es props, un objeto
         // con los atributos y `children` (siempre un arreglo, vacío si no hay
         // hijos). Se copia para no tocar el objeto de quien llama.
-        KValue props = copy_dict(attrs);
+        KValue resolved, names;
+        tk_order_resolve(NULL, KV_NULL, KV_NULL, attrs, order, &resolved, &names);
+        KValue props = copy_dict(resolved);
+        dc_release(resolved);
+        dc_release(names);
         dc_dict_put(props, "children", flat);
         result = vm ? vm_call(vm, tag, &props, 1) : KV_NULL;
         dc_release(props);
@@ -163,14 +177,15 @@ KValue tk_element(struct VM* vm, KValue tag, KValue attrs, KValue children,
             result = tag;
         } else {
             // <MiNodo color="x">más</MiNodo>: copia con atributos e hijos extra.
-            KValue merged = copy_dict(tk_node_attrs(tag));
-            if (dc_is_dict(attrs)) dc_dict_foreach(attrs, copy_attribute, &merged);
+            KValue merged, names;
+            tk_order_resolve(tk_node_tag(tag), tk_node_attrs(tag), tk_node_order(tag), attrs, order, &merged, &names);
             KValue all = dc_array_new(0);
             push_child(all, tk_node_children(tag), error, error_size, 0);
             push_child(all, flat, error, error_size, 0);
-            result = tk_node_new(tk_node_tag(tag), merged, all);
+            result = tk_node_new(tk_node_tag(tag), merged, all, names);
             tk_node_mark(vm, result);
             dc_release(merged);
+            dc_release(names);
             dc_release(all);
         }
     } else {

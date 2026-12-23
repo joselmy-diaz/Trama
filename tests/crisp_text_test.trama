@@ -1,0 +1,14 @@
+<ui padding="20" gap="3">
+  <text id="t12" size="12">zzzzzzzz</text>
+  <text id="t14" size="14">zzzzzzzz</text>
+  <text id="t15" size="15">zzzzzzzz</text>
+  <text id="t16" size="16">zzzzzzzz</text>
+  <text id="t18" size="18">zzzzzzzz</text>
+  <column h-auto gap="4" align="center" width="200">
+    <row id="square" width="101" height="21" border="primary"/>
+    <row id="round" width="60.5" height="21.5" border="primary" radius="6"/>
+  </column>
+  <context v="gH"/>
+  <button id="low-button" width="120" height="28" size="14">gH</button>
+  <input id="low-input" bind="v" width="120" height="26" size="14"/>
+</ui>

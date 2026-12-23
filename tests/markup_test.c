@@ -237,9 +237,17 @@ static void test_utilities(void) {
     markup_free(&document);
     CHECK(!parse_and_validate(&document, "<ui><row class=\"p-4 nope\"/></ui>") && strstr(document.error, "nope"));
     markup_free(&document);
-    CHECK(!parse_and_validate(&document, "<ui><text text-center>x</text></ui>") && strstr(document.error, "items-center"));
+    CHECK(!parse_and_validate(&document, "<ui><row text-center/></ui>") && strstr(document.error, "items-center"));
     markup_free(&document);
     CHECK(!parse_and_validate(&document, "<ui><text disabled>x</text></ui>"));
+    markup_free(&document);
+
+    // focus: y su anillo en lo que se pulsa; disabled:; modal.
+    CHECK(parse_and_validate(&document,
+        "<ui><row onClick=\"\" focus:bg-primary focus:ring-4 focus:ring-accent/>"
+        "<text onClick=\"\" focus:border-0>x</text><button disabled disabled:opacity-30>y</button>"
+        "<text w-full h-full text-center justify-center>x</text><text size-full items-end>x</text>"
+        "<column modal/><grid columns=\"2\" modal/></ui>"));
     markup_free(&document);
 
     // Errores claros: utilidad desconocida, color que no existe, etiqueta
@@ -251,14 +259,18 @@ static void test_utilities(void) {
         "<ui hover:p-4/>", "<ui><row hover:padding=\"4\"/></ui>", "<ui opacity-150/>",
         "<ui duration-99999/>", "<ui ease-bounce/>", "<ui transition-size/>",
         "<ui><spacer opacity-50/></ui>", "<ui md:hover:bg-primary/>",
-        // focus: solo en los campos y los botones; sombras y grosores que no existen.
+        // focus: solo en los campos, los botones y lo que tiene onClick; sombras y grosores que no existen.
         "<ui><row focus:bg-primary/></ui>", "<ui><text focus:border-0>x</text></ui>",
         "<ui><row shadow-huge/></ui>", "<ui><row border-[x]/></ui>",
         "<ui><row px-nope/></ui>", "<ui><input bind=\"v\" focus:p-4/></ui>", "<ui><rect p-2/></ui>",
         // Transformaciones y animaciones que no existen o fuera de rango.
         "<ui><row animate-explode/></ui>", "<ui><row -scale-50/></ui>", "<ui><row scale-[99]/></ui>",
         "<ui><row rotate-x/></ui>", "<ui><row hover:animate-spin/></ui>", "<ui><row -p-4/></ui>",
-        "<ui><spacer animate-spin/></ui>"
+        "<ui><spacer animate-spin/></ui>",
+        // El anillo es del foco; disabled: donde hay disabled; modal, en un contenedor.
+        "<ui><button ring-2>x</button></ui>", "<ui><button hover:ring-2>x</button></ui>",
+        "<ui><button focus:ring-nope>x</button></ui>", "<ui><row disabled:bg-primary/></ui>",
+        "<ui><button modal>x</button></ui>"
     };
     for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
         CHECK(!parse_and_validate(&document, bad[i]));

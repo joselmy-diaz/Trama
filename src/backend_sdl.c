@@ -22,6 +22,9 @@
 #include <string.h>
 #include <unistd.h>
 
+// SDL_WINDOW_TRANSPARENT de SDL3: sdl2-compat la deja pasar. SDL2 no la
+// conoce y la descarta; ese usa SDL_HINT_VIDEO_EGL_ALLOW_TRANSPARENCY.
+#define WINDOW_TRANSPARENT 0x40000000u
 #define SDL_QUEUE_SIZE 8   // eventos que un evento de SDL puede dejar pendientes
 
 typedef struct {
@@ -36,6 +39,7 @@ typedef struct {
     TramaInput queue[SDL_QUEUE_SIZE];
     int queue_head, queue_count;
     bool frame_done;              // next_input ya dijo false: lo siguiente es otro frame
+    bool no_vsync;
     bool texture_stale;           // la textura no tiene el frame entero (nueva o perdida)
     float shown_x, shown_y;       // dónde estaba el cursor propio en lo último mostrado
     char error[256];
@@ -464,6 +468,7 @@ static bool sdl_present(TramaBackend *backend, const uint32_t *pixels, int pixel
                                                  SDL_TEXTUREACCESS_STREAMING, pixel_width, pixel_height);
         if (!texture) goto failed;
         if (sdl->texture) SDL_DestroyTexture(sdl->texture);
+        SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_NONE);   // con su alfa, tal cual
         sdl->texture = texture;
         sdl->texture_width = pixel_width;
         sdl->texture_height = pixel_height;
@@ -502,6 +507,11 @@ static void *sdl_gl_context(TramaBackend *backend) {
     return sdl_of(backend)->gl;
 }
 
+static void *sdl_gl_proc(TramaBackend *backend, const char *name) {
+    (void)backend;
+    return SDL_GL_GetProcAddress(name);
+}
+
 static bool sdl_read_pixels(TramaBackend *backend, uint32_t *pixels, int pixel_width, int pixel_height) {
     SdlBackend *sdl = sdl_of(backend);
     if (!sdl->gl) return false;
@@ -526,7 +536,8 @@ static bool sdl_read_pixels(TramaBackend *backend, uint32_t *pixels, int pixel_w
 }
 
 static bool create_cpu_renderer(SdlBackend *sdl) {
-    sdl->renderer = SDL_CreateRenderer(sdl->window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+    sdl->renderer = SDL_CreateRenderer(sdl->window, -1,
+                                       SDL_RENDERER_ACCELERATED | (sdl->no_vsync ? 0 : SDL_RENDERER_PRESENTVSYNC));
     if (!sdl->renderer) sdl->renderer = SDL_CreateRenderer(sdl->window, -1, SDL_RENDERER_SOFTWARE);
     if (!sdl->renderer) {
         snprintf(sdl->error, sizeof sdl->error, "%s", SDL_GetError());
@@ -613,6 +624,7 @@ static const TramaBackendOps sdl_ops = {
     .gl_fallback = sdl_gl_fallback,
     .read_pixels = sdl_read_pixels,
     .cursor = sdl_cursor,
+    .gl_proc = sdl_gl_proc,
     .clipboard_get = sdl_clipboard_get,
     .clipboard_set = sdl_clipboard_set,
     .error = sdl_error,
@@ -712,6 +724,8 @@ static bool use_gpu(const TramaWindowOptions *options, const char *driver, bool 
     const char *choice = getenv("TRAMA_RENDERER");
     if (own_pointer || (choice && strcmp(choice, "cpu") == 0)) return false;
     if (choice && (strcmp(choice, "gpu") == 0 || strcmp(choice, "gl") == 0)) return true;
+    // Una capa solo se puede pintar con la GPU, también en las capturas ("dummy" no tiene).
+    if (options->layer) return !driver || strcmp(driver, "dummy") != 0;
     if (options->capture_path) return false;
     return driver && (strcmp(driver, "x11") == 0 || strcmp(driver, "wayland") == 0);
 }
@@ -722,6 +736,7 @@ TramaBackend *trama_backend_sdl_open(const TramaWindowOptions *options) {
         setenv("SDL_VIDEO_X11_WMCLASS", options->window_class, 1);
         setenv("SDL_VIDEO_WAYLAND_WMCLASS", options->window_class, 1);
     }
+    if (options->transparent) SDL_SetHint(SDL_HINT_VIDEO_EGL_ALLOW_TRANSPARENCY, "1");
     bool kmsdrm = false;
     if (!start_video(options, &kmsdrm)) return NULL;
     SdlBackend *sdl = calloc(1, sizeof *sdl);
@@ -731,6 +746,8 @@ TramaBackend *trama_backend_sdl_open(const TramaWindowOptions *options) {
         return NULL;
     }
     sdl->base.ops = &sdl_ops;
+    const char *vsync = getenv("TRAMA_VSYNC");
+    sdl->no_vsync = vsync && *vsync ? strcmp(vsync, "0") == 0 : options->no_vsync;
     Uint32 flags = SDL_WINDOW_SHOWN | SDL_WINDOW_ALLOW_HIGHDPI;
     int width = options->size_provided ? options->width : 1;
     int height = options->size_provided ? options->height : 1;
@@ -754,6 +771,7 @@ TramaBackend *trama_backend_sdl_open(const TramaWindowOptions *options) {
     int x = options->position_provided && !options->fullscreen ? options->x : (int)SDL_WINDOWPOS_CENTERED;
     int y = options->position_provided && !options->fullscreen ? options->y : (int)SDL_WINDOWPOS_CENTERED;
     const char *title = options->title ? options->title : "Trama";
+    if (options->transparent) flags |= WINDOW_TRANSPARENT;
     if (use_gpu(options, current, own_pointer)) {
         // OpenGL 3.3 (lo que pide ThorVG), con stencil para los recortes.
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
@@ -761,10 +779,11 @@ TramaBackend *trama_backend_sdl_open(const TramaWindowOptions *options) {
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
         SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
         SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+        if (options->transparent) SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8);
         sdl->window = SDL_CreateWindow(title, x, y, width, height, flags | SDL_WINDOW_OPENGL);
         if (sdl->window) sdl->gl = SDL_GL_CreateContext(sdl->window);
         if (sdl->gl && SDL_GL_MakeCurrent(sdl->window, sdl->gl) == 0) {
-            SDL_GL_SetSwapInterval(1);   // vsync
+            SDL_GL_SetSwapInterval(sdl->no_vsync ? 0 : 1);
         } else {
             fprintf(stderr, "Trama: OpenGL 3.3 is not available (%s); drawing with the CPU\n", SDL_GetError());
             if (sdl->gl) SDL_GL_DeleteContext(sdl->gl);

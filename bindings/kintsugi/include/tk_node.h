@@ -15,14 +15,16 @@
 struct VM;
 
 bool        tk_is_node(KValue value);
-/** Nodo nuevo (referencia nueva). attrs/children pueden ser KV_NULL. */
-KValue      tk_node_new(const char* tag, KValue attrs, KValue children);
+/** Nodo nuevo (referencia nueva). attrs/children pueden ser KV_NULL; `order`,
+ *  el orden en que se escribieron los atributos (tk_order.h), también. */
+KValue      tk_node_new(const char* tag, KValue attrs, KValue children, KValue order);
 const char* tk_node_tag(KValue node);        // "" si no es un nodo
 KValue      tk_node_attrs(KValue node);      // prestado (objeto)
 KValue      tk_node_children(KValue node);   // prestado (array)
+KValue      tk_node_order(KValue node);      // prestado (texto o KV_NULL)
 
 /**
- * trama.element(etiqueta, atributos, hijos), que es en lo que se compila el
+ * trama.element(etiqueta, atributos, hijos, orden), que es en lo que se compila el
  * marcado de los scripts. `tag` puede ser:
  *   - un string: etiqueta de Trama (<column>, <text>...);
  *   - una función componente: se llama con los atributos como props (y los
@@ -30,9 +32,11 @@ KValue      tk_node_children(KValue node);   // prestado (array)
  *   - un objeto de Trama: se usa tal cual, o una copia con los atributos
  *     sobrescritos y los hijos añadidos si se pasan.
  * Los hijos se aplanan (un array de nodos cuenta como varios hijos) y los null
- * y los booleanos se descartan (como en React: {ok && <Panel/>}). Devuelve una referencia nueva, o KV_NULL con `error`.
+ * y los booleanos se descartan (como en React: {ok && <Panel/>}). `order` (opcional) es el
+ * orden en que se escribieron los atributos (tk_order.h).
+ * Devuelve una referencia nueva, o KV_NULL con `error`.
  */
-KValue tk_element(struct VM* vm, KValue tag, KValue attrs, KValue children,
+KValue tk_element(struct VM* vm, KValue tag, KValue attrs, KValue children, KValue order,
                   char* error, size_t error_size);
 
 /** El pc de la VM cuando se creó el nodo (campo "at"; su línea con vm_where(vm, at - 1)), o 0. */

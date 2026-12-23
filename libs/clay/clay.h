@@ -533,6 +533,9 @@ typedef struct Clay_ClipElementConfig {
     bool horizontal; // Clip overflowing elements on the X axis.
     bool vertical; // Clip overflowing elements on the Y axis.
     Clay_Vector2 childOffset; // Offsets the x,y positions of all child elements. Used primarily for scrolling containers.
+    // Trama: recorta sin desplazarse (clip). Un <scroll> de dentro que llena el
+    // alto (GROW) mide lo que él, en vez de crecer hasta su contenido.
+    bool fixedView;
 } Clay_ClipElementConfig;
 
 CLAY__WRAPPER_STRUCT(Clay_ClipElementConfig);
@@ -1226,6 +1229,7 @@ typedef struct Clay_LayoutElement {
     // True if the element is currently in an exit transition, and is "synthetic"
     // i.e. data was retained from previous frames
     bool exiting;
+    bool fillsWithScroll;   // Trama: es, o llena su alto con, un <scroll> de alto GROW
 } Clay_LayoutElement;
 
 CLAY__ARRAY_DEFINE(Clay_LayoutElement, Clay_LayoutElementArray)
@@ -1931,6 +1935,13 @@ void Clay__CloseElement(void) {
 
     context->layoutElementChildrenBuffer.length -= openLayoutElement->children.length;
 
+    if (layoutConfig->sizing.height.type == CLAY__SIZING_TYPE_GROW) {
+        openLayoutElement->fillsWithScroll = elementHasClipVertical && !openLayoutElement->config.clip.fixedView;
+        for (int32_t i = 0; i < openLayoutElement->children.length && !openLayoutElement->fillsWithScroll; i++) {
+            openLayoutElement->fillsWithScroll = Clay_LayoutElementArray_Get(&context->layoutElements, openLayoutElement->children.elements[i])->fillsWithScroll;
+        }
+    }
+
     // Clamp element min and max width to the values configured in the layout
     if (layoutConfig->sizing.width.type != CLAY__SIZING_TYPE_PERCENT) {
         if (layoutConfig->sizing.width.size.minMax.max <= 0) { // Set the max size if the user didn't specify, makes calculations easier
@@ -2248,8 +2259,10 @@ void Clay__InitializePersistentMemory(Clay_Context* context) {
     int32_t maxMeasureTextCacheWordCount = context->maxMeasureTextCacheWordCount;
     Clay_Arena *arena = &context->internalArena;
 
-    context->scrollContainerDatas = Clay__ScrollContainerDataInternalArray_Allocate_Arena(100, arena);
-    context->transitionDatas = Clay__TransitionDataInternalArray_Allocate_Arena(200, arena);
+    // Trama: eran 100 y 200. Cuenta todo lo que recorta (clip, <input>, <scroll>)
+    // o tiene transition-layout; una lista de 120 filas con clip ya no cabía.
+    context->scrollContainerDatas = Clay__ScrollContainerDataInternalArray_Allocate_Arena(4096, arena);
+    context->transitionDatas = Clay__TransitionDataInternalArray_Allocate_Arena(4096, arena);
     context->layoutElementsHashMapInternal = Clay__LayoutElementHashMapItemArray_Allocate_Arena(maxElementCount, arena);
     context->layoutElementsHashMap = Clay__int32_tArray_Allocate_Arena(maxElementCount, arena);
     context->layoutElementsHashMapFreeList = Clay__int32_tArray_Allocate_Arena(maxElementCount, arena);
@@ -2339,6 +2352,13 @@ void Clay__SizeContainersAlongAxis(bool xAxis, float deltaTime, Clay__int32_tArr
             resizableContainerBuffer.length = 0;
             float parentChildGap = parentLayoutConfig->childGap;
             bool isFirstChild = true;
+            // Trama: un clip con un <scroll> que lo llena reparte su alto como si no recortara.
+            bool clipsAxis = xAxis ? parent->config.clip.horizontal : parent->config.clip.vertical;
+            if (!xAxis && clipsAxis && parent->config.clip.fixedView) {
+                for (int32_t i = 0; i < parent->children.length && clipsAxis; i++) {
+                    clipsAxis = !Clay_LayoutElementArray_Get(&context->layoutElements, parent->children.elements[i])->fillsWithScroll;
+                }
+            }
 
             for (int32_t childOffset = 0; childOffset < parent->children.length; childOffset++) {
                 int32_t childElementIndex = parent->children.elements[childOffset];
@@ -2404,7 +2424,7 @@ void Clay__SizeContainersAlongAxis(bool xAxis, float deltaTime, Clay__int32_tArr
                 // The content is too large, compress the children as much as possible
                 if (sizeToDistribute < 0) {
                     // If the parent clips content in this axis direction, don't compress children, just leave them alone
-                    if (((xAxis && parent->config.clip.horizontal) || (!xAxis && parent->config.clip.vertical))) {
+                    if (clipsAxis) {
                         continue;
                     }
                     // Scrolling containers preferentially compress before others
@@ -2499,7 +2519,7 @@ void Clay__SizeContainersAlongAxis(bool xAxis, float deltaTime, Clay__int32_tArr
 
                     float maxSize = parentSize - parentPadding;
                     // If we're laying out the children of a scroll panel, grow containers expand to the size of the inner content, not the outer container
-                    if (((xAxis && parent->config.clip.horizontal) || (!xAxis && parent->config.clip.vertical))) {
+                    if (clipsAxis) {
                         maxSize = CLAY__MAX(maxSize, innerContentSize);
                     }
                     if (childSizing.type == CLAY__SIZING_TYPE_GROW) {

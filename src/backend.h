@@ -113,6 +113,8 @@ typedef struct {
     // La forma del cursor del sistema (resize: las flechas de cambiar el
     // tamaño). Se llama solo cuando cambia. NULL: siempre la flecha.
     void (*cursor)(TramaBackend *backend, TramaCursor cursor);
+    // Con la GPU: una función de OpenGL por su nombre (capas, gl_layer.h).
+    void *(*gl_proc)(TramaBackend *backend, const char *name);
 } TramaBackendOps;
 
 struct TramaBackend {

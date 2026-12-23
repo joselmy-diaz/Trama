@@ -122,7 +122,7 @@ bool markup_parse_attribute_variant(
     unsigned *min_width
 );
 
-/** Estado de un elemento (prefijos hover:, active:, focus:, dragging: y drop:). */
+/** Estado de un elemento (prefijos hover:, active:, focus:, dragging:, drop: y disabled:). */
 typedef enum {
     MARKUP_STATE_NONE,
     MARKUP_STATE_HOVER,    // el puntero está encima
@@ -130,9 +130,10 @@ typedef enum {
     MARKUP_STATE_FOCUS,    // el campo tiene el foco (solo prefijo: va aparte del puntero)
     MARKUP_STATE_DRAGGING, // se está arrastrando (draggable; solo prefijo)
     MARKUP_STATE_DROP,     // lo arrastrado está encima y se puede soltar (ondrop; solo prefijo)
+    MARKUP_STATE_DISABLED, // con disabled (solo prefijo)
 } MarkupState;
 
-#define MARKUP_STATE_LAST MARKUP_STATE_DROP
+#define MARKUP_STATE_LAST MARKUP_STATE_DISABLED
 
 /** El estado del prefijo del atributo (MARKUP_STATE_NONE si no lleva). */
 MarkupState markup_attribute_state(const char *attribute);
@@ -141,7 +142,8 @@ const char *markup_state_name(MarkupState state);
 /** El valor de `name` en ese estado (el atributo "hover:name"...), o NULL. */
 const char *markup_get_state_attribute(const MarkupNode *node, MarkupState state, const char *name);
 /** ¿Se puede cambiar con hover:/active:/focus:? background, color, border,
- *  border-width, opacity, shadow y shadow-color. */
+ *  border-width, opacity, shadow, shadow-color y transformación; y ring y
+ *  ring-width (el anillo del foco), que solo existen con focus:. */
 bool markup_state_property(const char *name);
 /** Valor de `name` con el puntero en `state` (NONE, HOVER o ACTIVE) y el
  *  foco: active: si lo hay, si no focus:, si no hover: (activo también es
@@ -149,7 +151,8 @@ bool markup_state_property(const char *name);
 const char *markup_get_attribute_in_state(const MarkupNode *node, const char *name, MarkupState state,
                                           bool focused);
 /** ¿La etiqueta acepta el atributo (con o sin prefijo responsivo)? */
-/** ¿La etiqueta puede tener el foco (focus:)? Los campos y los botones. */
+/** ¿La etiqueta puede tener el foco (focus:)? Los campos, los botones y lo
+ *  que puede llevar onClick (que también se pulsa con el teclado). */
 bool markup_can_focus(const char *tag);
 bool markup_attribute_allowed(const char *tag, const char *attribute);
 /** Convierte las utilidades (<row p-4 bg-primary>) en atributos (markup_utilities.c). */

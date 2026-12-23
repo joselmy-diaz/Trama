@@ -197,7 +197,8 @@ MarkupNode *markup_make_text(MarkupDocument *document, MarkupToken text) {
 
     MarkupNode *node = markup_allocate_node(document, MARKUP_NODE_TEXT, text.line);
     if (node) {
-        const char *copy = markup_copy_string(document, text, "text too long");
+        // Sin límite: el de MARKUP_MAX_VALUE_LENGTH es de los atributos.
+        const char *copy = markup_strdup(document, text.chars, text.length);
         if (!copy) return NULL;
         node->text = copy;
     }
@@ -329,6 +330,7 @@ const char *markup_get_attribute(const MarkupNode *node, const char *name) {
 static const char *const STATE_NAMES[] = {
     [MARKUP_STATE_HOVER] = "hover",       [MARKUP_STATE_ACTIVE] = "active", [MARKUP_STATE_FOCUS] = "focus",
     [MARKUP_STATE_DRAGGING] = "dragging", [MARKUP_STATE_DROP] = "drop",
+    [MARKUP_STATE_DISABLED] = "disabled",
 };
 
 static MarkupState state_named(const char *prefix, size_t length) {
@@ -400,7 +402,7 @@ const char *markup_get_state_attribute(const MarkupNode *node, MarkupState state
 bool markup_state_property(const char *name) {
     static const char *const properties[] = {
         "background", "color", "border", "border-width", "opacity", "shadow", "shadow-color",
-        "translate-x", "translate-y", "scale", "rotate"
+        "translate-x", "translate-y", "scale", "rotate", "ring", "ring-width"
     };
     for (size_t i = 0; i < sizeof properties / sizeof properties[0]; i++) {
         if (strcmp(name, properties[i]) == 0) return true;
@@ -621,7 +623,8 @@ bool markup_parse(MarkupDocument *document, const char *source, size_t length) {
 }
 
 bool markup_can_focus(const char *tag) {
-    return strcmp(tag, "input") == 0 || strcmp(tag, "textarea") == 0 || strcmp(tag, "button") == 0;
+    return strcmp(tag, "context") != 0 && strcmp(tag, "ui") != 0 && strcmp(tag, "spacer") != 0 &&
+           strcmp(tag, "separator") != 0;
 }
 
 bool markup_attribute_allowed(const char *tag, const char *attribute) {
@@ -655,13 +658,14 @@ bool markup_attribute_allowed(const char *tag, const char *attribute) {
         "gap", "width", "height", "direction", "align", "valign", "justify"
     };
     static const char *const container_attributes[] = {
-        MARKUP_BOX_ATTRIBUTES, "gap", "width", "height", "direction", "align", "valign", "justify", "clip"
+        MARKUP_BOX_ATTRIBUTES, "gap", "width", "height", "direction", "align", "valign", "justify", "clip",
+        "modal", "onClose"
     };
     static const char *const grid_attributes[] = {
-        MARKUP_BOX_ATTRIBUTES, "gap", "width", "height", "columns", "clip"
+        MARKUP_BOX_ATTRIBUTES, "gap", "width", "height", "columns", "clip", "modal", "onClose"
     };
     static const char *const text_attributes[] = {
-        MARKUP_BOX_ATTRIBUTES, "color", "size", "underline", "selectable", "bind", "ansi", "font", "bold"
+        MARKUP_BOX_ATTRIBUTES, "width", "height", "align", "valign", "color", "size", "underline", "selectable", "bind", "ansi", "font", "bold"
     };
     static const char *const button_attributes[] = {
         MARKUP_BOX_ATTRIBUTES, "color", "size", "width", "height", "gap", "align", "valign", "clip", "font", "bold", "disabled"
@@ -709,8 +713,8 @@ bool markup_attribute_allowed(const char *tag, const char *attribute) {
         return false;
     }
     // hover:/active:/focus: cambian colores, borde, opacidad, sombra y
-    // transformación; focus: solo existe en lo que tiene el foco: los campos
-    // y los botones (con el tabulador).
+    // transformación; focus: solo existe en lo que puede tener el foco, y
+    // disabled: en lo que tiene disabled.
     MarkupState state = markup_attribute_state(attribute);
     if (state != MARKUP_STATE_NONE && !markup_state_property(base_name)) {
         return false;
@@ -718,10 +722,18 @@ bool markup_attribute_allowed(const char *tag, const char *attribute) {
     if (state == MARKUP_STATE_FOCUS && !markup_can_focus(tag)) {
         return false;
     }
+    if (state == MARKUP_STATE_DISABLED && !markup_attribute_allowed(tag, "disabled")) {
+        return false;
+    }
+    if (strcmp(base_name, "ring") == 0 || strcmp(base_name, "ring-width") == 0) {
+        return state == MARKUP_STATE_FOCUS;
+    }
     if (responsive &&
         (strcmp(base_name, "bind") == 0 ||
          strcmp(base_name, "colors") == 0 ||
          strcmp(base_name, "disabled") == 0 ||
+         strcmp(base_name, "modal") == 0 ||
+         strcmp(base_name, "onClose") == 0 ||
          strcmp(base_name, "onChange") == 0 ||
          strcmp(base_name, "onSubmit") == 0 ||
          strcmp(base_name, "ansi") == 0 ||
@@ -879,6 +891,16 @@ static bool markup_validate_node(
             char message[160];
             snprintf(message, sizeof message, "unknown attribute for <%s>: '%s'",
                      node->name, node->attributes[i].name);
+            markup_set_error(document, node->line, message);
+            return false;
+        }
+        // Se mira aquí y no al leer la utilidad: en un componente, el onClick
+        // puede ponerlo quien lo usa.
+        if (markup_attribute_state(node->attributes[i].name) == MARKUP_STATE_FOCUS &&
+            !markup_attribute_allowed(node->name, "disabled") && !markup_get_attribute(node, "onClick")) {
+            char message[160];
+            snprintf(message, sizeof message, "focus: needs an onClick on <%s> (without it, it never has the focus): "
+                     "'%s'", node->name, node->attributes[i].name);
             markup_set_error(document, node->line, message);
             return false;
         }

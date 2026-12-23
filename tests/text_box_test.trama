@@ -1,0 +1,7 @@
+<ui padding="20">
+  <column id="parent">
+    <text id="fit">Fit</text>
+    <text id="wide" w-full text-right>Fit</text>
+    <text id="full" w-full h-full text-center justify-center>Full</text>
+  </column>
+</ui>

@@ -71,6 +71,10 @@ int main(void) {
             { "muted/canvas", t->muted, t->canvas, 3.0f },
             { "muted/surface", t->muted, t->surface, 3.0f },
             { "button_text/primary", t->button_text, t->primary, 3.0f },
+            { "button_text/button_hover", t->button_text, t->button_hover, 3.0f },
+            { "input_border/canvas", t->input_border, t->canvas, 3.0f },
+            { "input_border/surface", t->input_border, t->surface, 3.0f },
+            { "focus/canvas", t->input_border_focused, t->canvas, 3.0f },
             { "input_text/input_background", t->input_text, t->input_background, 4.5f },
             { "secondary/surface", t->secondary, t->surface, 1.25f },
         };

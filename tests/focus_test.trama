@@ -1,0 +1,16 @@
+<ui padding="20" gap="20" background="canvas">
+  <context n="0"/>
+  <button id="plain" width="120" height="40">Go</button>
+  <button id="own" width="120" height="40" focus:border-4 focus:border-warning>Own</button>
+  <scroll id="outer" width="300" height="150" gap="10">
+    <rect width="20" height="200"/>
+    <scroll id="inner" width="200" height="100" gap="10">
+      <button id="one" height="40">1</button>
+      <button id="two" height="40">2</button>
+      <button id="three" height="40">3</button>
+      <button id="four" height="40">4</button>
+    </scroll>
+    <rect width="20" height="200"/>
+  </scroll>
+  <column id="modal" position="absolute" top="150" left="250" width="140" height="80" z="10" background="#ff00ff"/>
+</ui>

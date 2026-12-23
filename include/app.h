@@ -2,6 +2,7 @@
 #define TRAMA_APP_H
 
 #include "trama_document.h"
+#include "trama_layer.h"
 
 #include <stdbool.h>
 
@@ -51,6 +52,17 @@ typedef struct {
     bool widget;
     unsigned widget_anchor;
     int widget_margin;
+    // Ventana con transparencia: no se pinta el fondo del tema y se ve el
+    // escritorio donde la interfaz no pinta (o pinta con alfa). El desenfoque
+    // de lo de detrás lo pone el compositor, si lo hace. Sin escritorio
+    // (KMS/DRM) no cambia nada que se note: detrás hay negro.
+    bool transparent;
+    // Sin esperar al monitor: tantos fotogramas como se pueda (o max_fps).
+    // Por defecto se espera (vsync). TRAMA_VSYNC=0 también lo apaga.
+    bool no_vsync;
+    // Otro programa que pinta debajo de la interfaz (trama_layer.h), o NULL.
+    // Tiene que vivir hasta que trama_app_run vuelva.
+    const TramaLayer *layer;
 } TramaWindowOptions;
 
 // Driver para la pantalla completa: "kmsdrm" si no hay escritorio (ni

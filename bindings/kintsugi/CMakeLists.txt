@@ -26,6 +26,7 @@ target_link_libraries(trama_documento PUBLIC trama_app)
 # Puente Kintsugi <-> Trama (sin las funciones kfn_): lo usan el plugin y las pruebas.
 add_library(trama_kintsugi STATIC
     src/tk_node.c
+    src/tk_order.c
     src/tk_components.c
     src/tk_document.c
     src/tk_values.c

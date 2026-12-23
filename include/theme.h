@@ -9,6 +9,7 @@
 typedef struct {
     char font_path[4096];
     char font_mono_path[4096];   // font_mono: la de font="mono" (se carga al usarla)
+    char font_icons_path[4096];  // font_icons: dónde buscar lo que no tienen las demás
     char font_bold_path[4096];   // font_bold: la de bold (si no, la negrita de `font`)
     Clay_Color canvas;
     Clay_Color text;

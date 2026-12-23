@@ -193,6 +193,13 @@ de antes.
   ella no la lee): `TRAMA_FONT_MONO`, `font_mono` en el tema o una del
   sistema (DejaVu Sans Mono, Liberation Mono, Adwaita Mono, Noto Sans
   Mono...); si no hay, avisa una vez y usa la normal.
+- Los caracteres que no tiene la fuente del texto (iconos de Nerd Fonts,
+  flechas de powerline, ✔) se buscan en otras: `TRAMA_FONT_ICONS`,
+  `font_icons` en el tema y las del sistema (Symbols Nerd Font Mono, también la
+  que trae kitty; Adwaita Mono, DejaVu Sans...). La lista y la lectura de la
+  tabla de caracteres están en `src/font_fallback.c`; solo se carga la que hace
+  falta. Con `font="mono"` cada uno ocupa una columna justa. Los emojis en
+  color no se dibujan (sale el cuadro de la fuente).
 - `onkey` en `<ui>`: cada tecla, también al mantenerla, y cada texto escrito.
   En un script el evento trae `{key, text, ctrl, shift, alt, field}` (como
   `onkeydown` y `onkeyup`): `key` es el nombre de SDL (`"Return"`, `"A"`,
@@ -223,7 +230,7 @@ Los estilos también se escriben como atributos sin valor, sin `class`:
 </row>
 ```
 
-Cada utilidad se convierte, al crear el nodo, en el atributo de siempre (`p-4` es `padding="16"`): valen en `.trama`, en los scripts y en TramaWeb. Un atributo escrito con su nombre (`padding="8"`) gana a la utilidad; entre utilidades, gana la última. En un script se aplican o no con un booleano: `<button bg-primary={activa} bg-surface={!activa}>`.
+Cada utilidad se convierte, al crear el nodo, en el atributo de siempre (`p-4` es `padding="16"`): valen en `.trama`, en los scripts y en TramaWeb. Un atributo escrito con su nombre (`padding="8"`) gana a la utilidad; entre utilidades, gana la última (en un script, `tk_order.c` guarda el orden en que se escribieron, y con `{...props}` gana el tramo de después). En un script se aplican o no con un booleano: `<button bg-primary={activa} bg-surface={!activa}>`.
 
 | Utilidad | Atributo |
 |---|---|
@@ -279,9 +286,9 @@ COLOR es un color del tema (`primary`, `surface`, `muted`…), `white`, `black`,
 <input bind="q" border-0 bg-transparent focus:border-2 focus:border-primary/>
 ```
 
-`disabled` en `<button>`, `<input>` y `<textarea>` los deja a media tinta y sin responder. El tabulador recorre los campos y botones (salvo si hay un `onkey`: las teclas son suyas) e Intro o el espacio pulsan el botón con el foco. Un campo tiene además `onChange` y `onSubmit` (Intro en un `<input>`).
+`disabled` en `<button>`, `<input>` y `<textarea>` los deja a media tinta y sin responder. `disabled:` cambia cómo se ven (`disabled:opacity-N`, en vez de la media tinta). `modal` en `<row>`, `<column>` o `<grid>` retiene el tabulador (`open_modal` y `update_modals` en `ui.c`), devuelve el foco al cerrarse y con Escape llama a `onClose`. El tabulador recorre los campos, los botones y lo que tiene `onClick`, menos los contenedores vacíos (salvo si hay un `onkey`: las teclas son suyas) e Intro o el espacio pulsan el botón con el foco. Un campo tiene además `onChange` y `onSubmit` (Intro en un `<input>`).
 
-Un campo lleva el borde del tema (`input_border`, 1 px) y, con el foco, `input_border_focused` de 2 px; `border-0` lo quita siempre y `focus:` cambia solo el del foco. Un borde que solo está en un estado (`hover:border-2`) no ocupa sitio fuera de él si no hay `border-width`.
+Un campo lleva el borde del tema (`input_border`, 1 px) y, con el foco, `input_border_focused` de 2 px; `border-0` lo quita siempre y `focus:` cambia solo el del foco. Un botón con el foco lleva un anillo de 2 px por fuera (`render_focus_ring`), salvo que tenga `focus:border-*` (`focus:ring-N` y `focus:ring-COLOR` lo cambian): un borde del color del foco no se vería sobre un botón `primary`. Al recibir el foco con el tabulador, sus `<scroll>` se desplazan hasta que se vea (`reveal_focus`). Prueba: `TramaFocusTests`. Un borde que solo está en un estado (`hover:border-2`) no ocupa sitio fuera de él si no hay `border-width`.
 
 En la ventana lo lleva el motor de animaciones (`src/animation.c`): cada elemento tiene una clave estable (la de su padre más su posición y etiqueta, o su `id`) y cada fotograma pide el valor de cada propiedad; si el destino cambió empieza una transición desde lo que se ve, y lo que no se dibuja en un fotograma se olvida. Los colores se mezclan premultiplicados (de transparente a un color no pasa por negro). En TramaWeb se convierte en `transition` de CSS y clases `:hover`/`:focus`/`:active`; el borde y la sombra son un `box-shadow` hecho con variables (`--bw`, `--bc`, `--sh`), que cada estado cambia. El motor también limita los fotogramas por segundo: `max_fps` en `trama.window`, `--max-fps` en `kintsugictl` o `TRAMA_MAX_FPS` (sin límite: lo marca el vsync). Pruebas: `TramaAnimationTests`, `render_motion` en `TramaRenderTests` y `test_motion` en `TramaWebTests`.
 
@@ -410,7 +417,7 @@ directo en la tarjeta gráfica con KMS/DRM, sin X ni Wayland: desde una
 consola de texto, un kiosco o un instalador. `Ctrl+Q` la cierra. Ver
 [Trama en los scripts](bindings/kintsugi/README.md#sin-escritorio-tramascreen).
 
-`kintsugictl archivo.trama` abre el documento sin iniciar la VM. Sin `--size`, la ventana se abre maximizada y es redimensionable. `--capture archivo.png` guarda el último frame al cerrar la ventana (el formato sale de la extensión: PNG, BMP o QOI; la captura tiene los píxeles reales de la pantalla, el doble en una pantalla HiDPI con escala 2); junto con `--frames N` sirve para capturar una pantalla sin intervenir. Desde un script `.pz` se usa la opción `captura` de `trama.window` o las variables `TRAMA_FRAMES` y `TRAMA_CAPTURE`. Para probar con el ratón sin tener uno (pulsar, arrastrar, agrandar), `TRAMA_INPUT=archivo` lo reproduce desde un archivo, una línea por paso: `fotograma move|down|up x y` o `fotograma wheel dx dy`, y el teclado con `fotograma key NOMBRE` (`Tab`, `Shift+Tab`, `Return`, `Space`...) o `fotograma type texto` (`#` empieza un comentario); mientras dura, el ratón de verdad no cuenta (`load_input_script` en `app.c`). `vm.run` no se lo pasa a los programas que lanza.
+`kintsugictl archivo.trama` abre el documento sin iniciar la VM. Sin `--size`, la ventana se abre maximizada y es redimensionable. `--capture archivo.png` guarda el último frame al cerrar la ventana (el formato sale de la extensión: PNG, BMP o QOI; la captura tiene los píxeles reales de la pantalla, el doble en una pantalla HiDPI con escala 2); junto con `--frames N` sirve para capturar una pantalla sin intervenir. Desde un script `.pz` se usa la opción `captura` de `trama.window` o las variables `TRAMA_FRAMES` y `TRAMA_CAPTURE`. Para probar con el ratón sin tener uno (pulsar, arrastrar, agrandar), `TRAMA_INPUT=archivo` lo reproduce desde un archivo, una línea por paso: `fotograma move|down|up x y` o `fotograma wheel dx dy`, y el teclado con `fotograma key NOMBRE` (`Tab`, `Shift+Tab`, `Ctrl+Shift+V`, `Return`, `Space`...) o `fotograma type texto` (`#` empieza un comentario); mientras dura, el ratón de verdad no cuenta (`load_input_script` en `app.c`). `vm.run` no se lo pasa a los programas que lanza.
 
 Los documentos `.trama` se leen al abrirlos: se pueden editar y volver a abrir sin recompilar. La ventana abierta no se recarga automáticamente.
 
@@ -420,8 +427,10 @@ Los documentos `.trama` se leen al abrirlos: se pueden editar y volver a abrir s
 abren el plugin (`plugins/libtrama.so`) con `dlopen` y usan su tabla de
 **llamadas clave**, definida en [`include/trama_host.h`](include/trama_host.h):
 la función `trama_host_api()` devuelve un `TramaHostApi` con su nombre,
-versión, capacidades (`window,screen,svg,video`), `open_file` y
-`theme_command`. Los scripts usan el mismo archivo a través de la VM
+versión, capacidades (`window,screen,svg,video`), `open_file`,
+`theme_command` y `set_layer` (otro programa pinta con OpenGL debajo de la
+interfaz de la próxima ventana: [`include/trama_layer.h`](include/trama_layer.h);
+lo usa Karakuri, los juegos 2D). Los scripts usan el mismo archivo a través de la VM
 (`plugin_autoload_prefer`), así que cliente y scripts siempre usan la misma
 Trama. Cualquier biblioteca que exporte esa función puede reemplazar a
 Trama.
@@ -489,9 +498,13 @@ primary=#ff8800
 
 Presets oscuros: `default`, `dracula`, `nord`, `tokyo-night`, `catppuccin-mocha` y `solarized-dark`. Claros: `light`, `catppuccin-latte` y `solarized-light`. Hay archivos listos en `themes/` (`kintsugictl ejemplos/trama/basic.trama --theme kit/Trama/themes/nord.conf`).
 
-Los colores base son `canvas`, `text`, `muted`, `surface`, `primary`, `secondary`, `accent`, `success`, `warning`, `danger` y `border`. Los de botones, campos, menús y el visor de fotogramas salen de ellos (al cambiar `primary` cambian también `button`, `button_hover`...; el texto de los botones es el claro o el oscuro del tema, el que más contraste). También se pueden cambiar uno a uno: `button_text`, `input_text`, `input_placeholder`, `context_header`, `context_text`, `context_text_hover`, `inspector_title`, `inspector_line`...
+Los colores base son `canvas`, `text`, `muted`, `surface`, `primary`, `secondary`, `accent`, `success`, `warning`, `danger` y `border`. Los de botones, campos, menús y el visor de fotogramas salen de ellos (al cambiar `primary` cambian también `button`, `button_hover`...; el texto de los botones es el claro o el oscuro del tema, el que más contraste; `input_border` es `border` acercado a `text` hasta que da 3:1 con `canvas` y `surface`). También se pueden cambiar uno a uno: `button_text`, `input_text`, `input_placeholder`, `context_header`, `context_text`, `context_text_hover`, `inspector_title`, `inspector_line`...
 
-**El texto siempre se lee.** Al dibujar, cada texto (también el de botones y campos) se compara con el fondo que tiene realmente detrás: el de su contenedor, mezclado con los de debajo si es transparente. Si el contraste es menor de 3:1 (por ejemplo `text-primary` sobre `bg-primary`, o el texto claro de un tema oscuro sobre `bg-warning`), se aclara u oscurece conservando su tono hasta llegar a 4,5:1. Lo hacen la ventana y TramaWeb (`trama_color_readable` en `theme.c`). Además, los presets cumplen unos mínimos que comprueba `TramaThemeTests`: texto sobre `canvas` y `surface` de 4,5:1, `muted` de 3:1 y `secondary` distinguible de `surface`.
+**Nitidez:** ThorVG no ajusta las letras a los píxeles; `add_text_font` pone la línea base en un píxel entero y, con letra pequeña, estira un poco lo alto (`crisp_stretch`) para que la «x» mida un número entero de píxeles. Las cajas, los bordes y los recortes van también en píxeles enteros (`snap_box`); las transformaciones no, para que se muevan sin saltos.
+
+**Tamaño de un `<text>`:** el de su texto, o el de `width` y `height` (`w-full h-full`). Dentro se coloca con `align` y `valign` (`text-center`, `justify-center`).
+
+**El texto siempre se lee.** Al dibujar, cada texto (también el de botones y campos) se compara con el fondo que tiene realmente detrás: el de su contenedor, mezclado con los de debajo si es transparente. Si el contraste es menor de 3:1 (por ejemplo `text-primary` sobre `bg-primary`, o el texto claro de un tema oscuro sobre `bg-warning`), se aclara u oscurece conservando su tono hasta llegar a 4,5:1. Lo hacen la ventana y TramaWeb (`trama_color_readable` en `theme.c`). La opacidad (`opacity`, `disabled`) se aplica después y no cuenta: un texto apagado a propósito puede quedar por debajo. Además, los presets cumplen unos mínimos que comprueba `TramaThemeTests`: texto sobre `canvas` y `surface` de 4,5:1, `muted` de 3:1 y `secondary` distinguible de `surface`.
 
 El tema también puede definir la fuente y los tamaños predeterminados:
 

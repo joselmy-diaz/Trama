@@ -1,7 +1,7 @@
 // Las llamadas clave (trama_host.h) de esta Trama: lo que kintsugictl usa
 // para abrir documentos .trama y para `kintsugictl theme`, sin enlazar Trama.
 
-#include "trama_host.h"
+#include "tk_host.h"
 
 #include "tk_theme_command.h"
 #include "tk_trama_file.h"
@@ -38,6 +38,22 @@ static int open_file(const char* path, const TramaHostOpenOptions* options) {
     return tk_trama_file_run(path, &o);
 }
 
+// La capa de la próxima ventana de este hilo (la recoge tk_host_take_layer).
+static _Thread_local const TramaLayer* next_layer;
+
+static bool set_layer(const TramaLayer* layer) {
+    next_layer = NULL;
+    if (layer && (layer->size < sizeof(TramaLayer) || !layer->open || !layer->frame || !layer->draw)) return false;
+    next_layer = layer;
+    return true;
+}
+
+const TramaLayer* tk_host_take_layer(void) {
+    const TramaLayer* layer = next_layer;
+    next_layer = NULL;
+    return layer;
+}
+
 static const TramaHostApi API = {
     .api_version = TRAMA_HOST_API_VERSION,
     .size = sizeof(TramaHostApi),
@@ -46,6 +62,7 @@ static const TramaHostApi API = {
     .features = TRAMA_FEATURES,
     .open_file = open_file,
     .theme_command = tk_theme_command,
+    .set_layer = set_layer,
 };
 
 __attribute__((visibility("default"))) const TramaHostApi* trama_host_api(void) {

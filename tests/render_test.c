@@ -79,7 +79,7 @@ static void render_at_scale(TramaPage *page, const char *font, float scale) {
             svg = command;
         }
     }
-    assert(text_bottom > 20.0f && green_y >= text_bottom);
+    assert(text_bottom > 20.0f && green_y >= text_bottom - 0.5f);   // la caja, en un píxel entero
     assert(pixel_at(&renderer, 30.0f, green_y + 15.0f) == 0xFF00FF00u);
     // La esquina redondeada deja ver el fondo.
     assert(pixel_at(&renderer, 0.5f, green_y + 0.5f) == 0xFF101010u);
@@ -158,6 +158,26 @@ static void render_video(const char *font) {
     // En ~0,9 s de un video de 10 fps con cuadros distintos, la imagen cambia.
     assert(distinct >= 2);
 
+    trama_ui_destroy();
+    trama_renderer_destroy(&renderer);
+    trama_page_destroy(&page);
+}
+
+// opacity en una imagen mezcla sus píxeles con lo de detrás, sin recuadro.
+static void render_image_opacity(const char *font) {
+    TramaPage page = { 0 };
+    char error[512] = { 0 };
+    assert(trama_page_load(&page, TRAMA_TEST_DIR "/image_opacity_test.trama", error, sizeof(error)));
+    TramaRenderer renderer;
+    assert(trama_renderer_initialize(&renderer, font, 320, 200, 1.0f));
+    assert(trama_ui_initialize(320, 200, trama_renderer_measure_text, &renderer));
+    Clay_RenderCommandArray commands = build_frame(&page, 320, 200);
+    assert(trama_renderer_draw(&renderer, commands, NULL));
+    // vector.svg (48x32): esquinas transparentes, fondo #2E8BFF. Al 50 % sobre #101010.
+    assert(pixel_at(&renderer, 0.5f, 0.5f) == 0xFF101010u);
+    uint32_t half = pixel_at(&renderer, 2.5f, 16.0f);
+    assert(abs((int)((half >> 16) & 0xFF) - 0x1F) <= 2 && abs((int)((half >> 8) & 0xFF) - 0x4D) <= 2 &&
+           abs((int)(half & 0xFF) - 0x87) <= 2);
     trama_ui_destroy();
     trama_renderer_destroy(&renderer);
     trama_page_destroy(&page);
@@ -568,6 +588,7 @@ int main(void) {
     render_at_scale(&page, font, 2.0f);
     trama_page_destroy(&page);
     render_video(font);
+    render_image_opacity(font);
     render_motion(font);
     render_transforms(font);
     render_keyframes(font);

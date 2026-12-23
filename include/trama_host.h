@@ -16,7 +16,10 @@
 //   tabla, así que un anfitrión nuevo con una Trama vieja sabe qué falta
 //   (TRAMA_HOST_HAS).
 // - Las opciones llevan también su `size`, por la misma razón.
-// - Ninguna llamada se guarda punteros del anfitrión después de volver.
+// - Ninguna llamada se guarda punteros del anfitrión después de volver, menos
+//   set_layer (hasta que se cierra la ventana o se quita la capa).
+
+#include "trama_layer.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -50,6 +53,11 @@ typedef struct TramaHostApi {
 
     /** `kintsugictl theme ...`: argv[1] es "theme". Devuelve el código de salida. */
     int (*theme_command)(int argc, const char* argv[]);
+
+    /** La siguiente ventana que abra este hilo (trama.window, trama.screen)
+     *  lleva `layer` debajo de la interfaz; NULL la quita si no se usó.
+     *  false si esta Trama no conoce ese tamaño de TramaLayer. */
+    bool (*set_layer)(const TramaLayer* layer);
 } TramaHostApi;
 
 typedef const TramaHostApi* (*TramaHostEntry)(void);

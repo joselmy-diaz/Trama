@@ -1,0 +1,10 @@
+<ui padding="20" gap="12" background="canvas">
+  <context n="0" q="" a="false" closed="0"/>
+  <button id="opener" width="100" height="30">Open</button>
+  <row id="card" width="200" height="40" padding="8" background="surface" onClick="inc n"><text size="14">Card</text></row>
+  <row id="backdrop" width="200" height="10" onClick="inc n"/>
+  <text id="link" size="14" onClick="inc n">Link</text>
+  <input id="field" bind="q" width="200" border-0 focus:ring-4 focus:ring-accent/>
+  <button id="off" width="100" height="30" bg-surface disabled disabled:bg-danger disabled:opacity-100>Off</button>
+  <button id="none" width="100" height="30" focus:ring-0>No ring</button>
+</ui>

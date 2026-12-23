@@ -217,7 +217,7 @@ static void test_widget(void) {
     // al aparecer la ventana (j/clients con nuestro PID, monitor 1), los
     // dispatchers de Lua con su dirección.
     set_fake(&fake, HYPR_LUA, false);
-    trama_hypr_widget_begin(&widget, "kintsugi-widget", TRAMA_ANCHOR_TOP | TRAMA_ANCHOR_RIGHT, 20, 260, 190);
+    trama_hypr_widget_begin(&widget, "kintsugi-widget", TRAMA_ANCHOR_TOP | TRAMA_ANCHOR_RIGHT, 20, 260, 190, false);
     assert(widget.active);
     assert(logged(&fake, "eval hl.window_rule({ name = \"trama-kintsugi-widget\", match = { class = "
                          "\"^(kintsugi-widget)$\" }, float = true, pin = true, size = { 260, 190 }, "
@@ -233,9 +233,17 @@ static void test_widget(void) {
     assert(logged(&fake, "dispatch hl.dsp.window.pin({ window = \"address:0x2222\", action = \"set\" })"));
     assert(!logged(&fake, "dispatch setfloating address:0x2222"));
 
+    // Una ventana transparente sí quiere el desenfoque.
+    set_fake(&fake, HYPR_LUA, false);
+    trama_hypr_widget_begin(&widget, "glass", TRAMA_ANCHOR_TOP, 0, 10, 10, true);
+    assert(logged(&fake, "eval hl.window_rule({ name = \"trama-glass\", match = { class = \"^(glass)$\" }, "
+                         "float = true, pin = true, size = { 10, 10 }, move = { \"(monitor_w - window_w) * 0.5\", "
+                         "\"0\" }, border_size = 0, no_shadow = true, no_focus = true, no_anim = true, "
+                         "no_blur = false, no_dim = true })"));
+
     // 0.53-0.54: reglas "efecto valor, match:class" y dispatchers de antes.
     set_fake(&fake, HYPR_053, false);
-    trama_hypr_widget_begin(&widget, "clock", TRAMA_ANCHOR_BOTTOM | TRAMA_ANCHOR_LEFT, 5, 100, 50);
+    trama_hypr_widget_begin(&widget, "clock", TRAMA_ANCHOR_BOTTOM | TRAMA_ANCHOR_LEFT, 5, 100, 50, false);
     assert(logged(&fake, "keyword windowrule float on, match:class ^(clock)$"));
     assert(logged(&fake, "keyword windowrule border_size 0, match:class ^(clock)$"));
     assert(logged(&fake, "keyword windowrule no_focus on, match:class ^(clock)$"));
@@ -246,7 +254,7 @@ static void test_widget(void) {
 
     // Antes de 0.53: windowrulev2. Si ya está fijada, no se manda pin (alternaría).
     set_fake(&fake, HYPR_OLD, true);
-    trama_hypr_widget_begin(&widget, "clock", TRAMA_ANCHOR_BOTTOM, 0, 100, 50);
+    trama_hypr_widget_begin(&widget, "clock", TRAMA_ANCHOR_BOTTOM, 0, 100, 50, false);
     assert(logged(&fake, "keyword windowrulev2 float,class:^(clock)$"));
     assert(logged(&fake, "keyword windowrulev2 nofocus,class:^(clock)$"));
     place(&widget, 100, 50);
@@ -256,7 +264,7 @@ static void test_widget(void) {
 
     // Una clase con caracteres raros no entra en reglas (va en una regex y en Lua).
     set_fake(&fake, HYPR_LUA, false);
-    trama_hypr_widget_begin(&widget, "a\" }) os.exit(", TRAMA_ANCHOR_TOP, 0, 10, 10);
+    trama_hypr_widget_begin(&widget, "a\" }) os.exit(", TRAMA_ANCHOR_TOP, 0, 10, 10, false);
     assert(widget.active);
     pthread_mutex_lock(&fake.lock);
     assert(fake.count == 0);
@@ -267,7 +275,7 @@ static void test_widget(void) {
     // Sin Hyprland: ventana normal, sin errores.
     unsetenv("HYPRLAND_INSTANCE_SIGNATURE");
     assert(!trama_hypr_available());
-    trama_hypr_widget_begin(&widget, "x", 0, 0, 10, 10);
+    trama_hypr_widget_begin(&widget, "x", 0, 0, 10, 10, false);
     assert(!widget.active && trama_hypr_widget_frame(&widget, 10, 10));
 }
 

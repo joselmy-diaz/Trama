@@ -387,7 +387,8 @@ static void axis_expression(char *out, size_t size, bool start, bool end, const 
 
 // Hyprland 0.55+ (configuración en Lua): una regla con todo, también el
 // tamaño y la posición, así la ventana nace ya colocada.
-static bool rules_lua(const char *window_class, unsigned anchor, int margin, int width, int height) {
+static bool rules_lua(const char *window_class, unsigned anchor, int margin, int width, int height,
+                      bool blur) {
     char x[64], y[64], command[1024];
     axis_expression(x, sizeof x, anchor & TRAMA_ANCHOR_LEFT, anchor & TRAMA_ANCHOR_RIGHT,
                     "monitor_w", "window_w", margin);
@@ -396,20 +397,22 @@ static bool rules_lua(const char *window_class, unsigned anchor, int margin, int
     const char *format =
         "eval hl.window_rule({ %smatch = { class = \"^(%s)$\" }, float = true, pin = true, "
         "size = { %d, %d }, move = { \"%s\", \"%s\" }, border_size = 0, no_shadow = true, "
-        "no_focus = true, no_anim = true, no_blur = true, no_dim = true })";
+        "no_focus = true, no_anim = true, no_blur = %s, no_dim = true })";
     // Con nombre, volver a arrancar reemplaza la regla en vez de añadir otra;
     // si esta versión no acepta el nombre, sin él.
     char name[96];
     snprintf(name, sizeof name, "name = \"trama-%s\", ", window_class);
-    snprintf(command, sizeof command, format, name, window_class, width, height, x, y);
+    snprintf(command, sizeof command, format, name, window_class, width, height, x, y,
+             blur ? "false" : "true");
     if (hypr_ok(command)) return true;
-    snprintf(command, sizeof command, format, "", window_class, width, height, x, y);
+    snprintf(command, sizeof command, format, "", window_class, width, height, x, y,
+             blur ? "false" : "true");
     return hypr_ok(command);
 }
 
 // Reglas de una en una con la sintaxis de hyprlang: la de 0.53-0.54
 // ("efecto valor, match:class ...") y las de antes ("efecto,class:...").
-static bool rules_hyprlang(const char *window_class) {
+static bool rules_hyprlang(const char *window_class, bool blur) {
     static const char *const rules[][2] = {
         { "float", "on" }, { "pin", "on" }, { "border_size", "0" }, { "no_shadow", "on" },
         { "no_focus", "on" }, { "no_anim", "on" }, { "no_blur", "on" }, { "no_dim", "on" },
@@ -424,6 +427,7 @@ static bool rules_hyprlang(const char *window_class) {
              window_class);
     if (hypr_ok(command)) {
         for (size_t r = 1; r < count; r++) {
+            if (blur && strcmp(rules[r][0], "no_blur") == 0) continue;
             snprintf(command, sizeof command, "keyword windowrule %s %s, match:class ^(%s)$", rules[r][0],
                      rules[r][1], window_class);
             hypr_ok(command);   // una regla que esta versión no conoce no impide las demás
@@ -434,6 +438,7 @@ static bool rules_hyprlang(const char *window_class) {
         snprintf(command, sizeof command, old_forms[f], old_rules[0], window_class);
         if (!hypr_ok(command)) continue;
         for (size_t r = 1; r < count; r++) {
+            if (blur && strcmp(old_rules[r], "noblur") == 0) continue;
             snprintf(command, sizeof command, old_forms[f], old_rules[r], window_class);
             hypr_ok(command);
         }
@@ -443,7 +448,7 @@ static bool rules_hyprlang(const char *window_class) {
 }
 
 void trama_hypr_widget_begin(TramaHyprWidget *widget, const char *window_class,
-                             unsigned anchor, int margin, int width, int height) {
+                             unsigned anchor, int margin, int width, int height, bool blur) {
     memset(widget, 0, sizeof *widget);
     if (!trama_hypr_available()) {
         fprintf(stderr, "Trama: widget needs Hyprland for now (no HYPRLAND_INSTANCE_SIGNATURE or socket); "
@@ -462,8 +467,8 @@ void trama_hypr_widget_begin(TramaHyprWidget *widget, const char *window_class,
     }
     // Reglas para la clase: así la ventana nace flotante, sin borde y (con
     // Lua) ya en su sitio. Vale la primera sintaxis que Hyprland acepte.
-    if (width > 0 && height > 0 && rules_lua(window_class, anchor, margin, width, height)) return;
-    if (rules_hyprlang(window_class)) return;
+    if (width > 0 && height > 0 && rules_lua(window_class, anchor, margin, width, height, blur)) return;
+    if (rules_hyprlang(window_class, blur)) return;
     fprintf(stderr, "Trama: Hyprland did not accept the window rules; the widget will be placed after it opens\n");
 }
 

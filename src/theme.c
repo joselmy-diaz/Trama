@@ -160,13 +160,29 @@ static bool apply_preset(const char *name) {
     return false;
 }
 
+// El texto de los botones: el claro o el oscuro del tema (text o canvas), el
+// que más se lea sobre su color.
+static Clay_Color button_text_on(Clay_Color button) {
+    return trama_color_contrast(theme.text, button) >= trama_color_contrast(theme.canvas, button)
+        ? theme.text : theme.canvas;
+}
+
 // Colores que salen de la base (botones, campos, menú...).
 static void derive_colors(void) {
     {
         theme.input_background = theme.surface;
         theme.input_text = theme.text;
         theme.input_placeholder = theme.muted;
+        // border es para separar cajas y puede ser tenue; el de un campo dice
+        // dónde se escribe: 3:1 con lo que tiene dentro y fuera.
         theme.input_border = theme.border;
+        for (int step = 1; step <= 20; step++) {
+            if (trama_color_contrast(theme.input_border, theme.canvas) >= TRAMA_MIN_CONTRAST &&
+                trama_color_contrast(theme.input_border, theme.surface) >= TRAMA_MIN_CONTRAST) break;
+            Clay_Color ink = theme.text;
+            ink.a = 255.0f * 0.05f * (float)step;
+            theme.input_border = trama_color_over(ink, theme.border);
+        }
         theme.input_border_focused = theme.primary;
         theme.selection = (Clay_Color){ theme.primary.r, theme.primary.g, theme.primary.b, 160 };
         theme.separator = theme.border;
@@ -178,17 +194,18 @@ static void derive_colors(void) {
             theme.primary.b + (255.0f - theme.primary.b) * 0.12f,
             theme.primary.a
         };
+        // Aclararlo no puede dejar ilegible su texto (que, si no, cambiaría de
+        // color al pasar el ratón): entonces se oscurece.
+        if (trama_color_contrast(button_text_on(theme.primary), theme.button_hover) < TRAMA_MIN_CONTRAST) {
+            theme.button_hover = trama_color_adjust(theme.primary, -0.08f);
+        }
         theme.button_pressed = (Clay_Color) {
             theme.primary.r * 0.84f,
             theme.primary.g * 0.84f,
             theme.primary.b * 0.84f,
             theme.primary.a
         };
-        // El texto de los botones: el claro o el oscuro del tema (text o
-        // canvas), el que más se lea sobre primary.
-        theme.button_text = trama_color_contrast(theme.text, theme.primary) >=
-                trama_color_contrast(theme.canvas, theme.primary)
-            ? theme.text : theme.canvas;
+        theme.button_text = button_text_on(theme.primary);
         theme.scroll_track = (Clay_Color){ theme.surface.r, theme.surface.g, theme.surface.b, 180 };
         theme.scroll_thumb = theme.muted;
         theme.context_background = theme.surface;
@@ -207,6 +224,7 @@ void trama_theme_reset(void) {
     theme.font_path[0] = '\0';
     theme.font_mono_path[0] = '\0';
     theme.font_bold_path[0] = '\0';
+    theme.font_icons_path[0] = '\0';
     apply_preset("default");
     theme.default_text_size = 24.0f;
     theme.button_text_size = 16.0f;
@@ -298,9 +316,11 @@ static bool set_key(const char *key, const char *value, int pass) {
         Clay_Color ignored;
         return color_field ? trama_parse_hex_color(value, &ignored) : true;
     }
-    if (strcmp(key, "font") == 0 || strcmp(key, "font_mono") == 0 || strcmp(key, "font_bold") == 0) {
+    if (strcmp(key, "font") == 0 || strcmp(key, "font_mono") == 0 || strcmp(key, "font_bold") == 0 ||
+        strcmp(key, "font_icons") == 0) {
         char *field = strcmp(key, "font") == 0 ? theme.font_path
-            : strcmp(key, "font_mono") == 0 ? theme.font_mono_path : theme.font_bold_path;
+            : strcmp(key, "font_mono") == 0 ? theme.font_mono_path
+            : strcmp(key, "font_icons") == 0 ? theme.font_icons_path : theme.font_bold_path;
         if (!value[0] || strlen(value) >= sizeof(theme.font_path)) {
             return false;
         }
@@ -387,6 +407,7 @@ static void resolve_font(const char *theme_path) {
     resolve_font_field(theme.font_path, theme_path);
     resolve_font_field(theme.font_mono_path, theme_path);
     resolve_font_field(theme.font_bold_path, theme_path);
+    resolve_font_field(theme.font_icons_path, theme_path);
 }
 
 // Aplica un archivo de tema encima del tema actual: su `preset` (si lo
@@ -520,6 +541,7 @@ bool trama_theme_reload_if_changed(void) {
     memcpy(theme.font_path, previous.font_path, sizeof theme.font_path);
     memcpy(theme.font_mono_path, previous.font_mono_path, sizeof theme.font_mono_path);
     memcpy(theme.font_bold_path, previous.font_bold_path, sizeof theme.font_bold_path);
+    memcpy(theme.font_icons_path, previous.font_icons_path, sizeof theme.font_icons_path);
     return true;
 }
 

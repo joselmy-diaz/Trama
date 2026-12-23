@@ -112,8 +112,15 @@ typedef struct {
     const char *key;
     const char *text;
     bool ctrl, shift, alt, field;
+    const char *paste;   // con Ctrl+V, el texto del portapapeles; si no, NULL
 } TramaKeyInfo;
 bool trama_ui_key_info(TramaKeyInfo *info);
+/** Cuánto giró la rueda en este fotograma (para onwheel). false si no giró. */
+bool trama_ui_wheel_info(float *dx, float *dy);
+/** Lo que ocupa una línea de texto con ese tamaño de letra (`mono`: con la
+ *  monoespaciada). false si no hay ventana abierta. */
+bool trama_ui_measure_text(const char *text, size_t length, uint16_t font_size, bool mono,
+                           float *width, float *height);
 /** Lo que tiene el campo de onChange u onSubmit mientras se atiende; si no, NULL. */
 const char *trama_ui_field_value(void);
 bool trama_ui_build(
@@ -135,6 +142,16 @@ size_t trama_ui_get_scrollbar_info(TramaScrollbarInfo *items, size_t capacity);
 // envuelven en OVERLAY_COLOR_START/END: el renderer la aplica a todo lo de
 // en medio. false si no tiene.
 bool trama_ui_transform(uint32_t element_id, TramaTransform *transform);
+/** El anillo de lo que tiene el foco: va por fuera de su caja, separado 2 px. */
+typedef struct {
+    uint32_t id;              // el elemento, y su caja
+    Clay_BoundingBox box;
+    Clay_Color color;
+    Clay_Color gap;           // la separación: lo que tiene detrás
+    float width;
+} TramaFocusRing;
+/** false si nada tiene el foco o no lleva anillo. */
+bool trama_ui_focus_ring(TramaFocusRing *ring);
 /** ¿El elemento tiene exit= este frame? Su salida y la curva con la que se va. */
 bool trama_ui_exit(uint32_t element_id, TramaPresence *presence, TramaTransition *transition);
 /** ¿El elemento está levantado (se arrastra con draggable, o vuelve a su

@@ -5,6 +5,7 @@
 #include "VMInstruction.h"
 #include "page.h"
 #include "tk_node.h"
+#include "tk_order.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -36,6 +37,17 @@ static KValue program_component(struct VM* vm, const char* tag) {
     return dc_is_dict(object) ? dc_dict_get(object, dot + 1) : KV_NULL;
 }
 
+// Los nombres de los atributos del nodo, en su orden (KV_NULL con menos de dos).
+static KValue written_order(const MarkupNode* node) {
+    if (node->attribute_count < 2) return KV_NULL;
+    char names[MARKUP_MAX_NODE_ATTRIBUTES * (MARKUP_MAX_NAME_LENGTH + 1)];
+    size_t used = 0;
+    for (size_t i = 0; i < node->attribute_count; i++) {
+        used += (size_t)snprintf(names + used, sizeof names - used, "%s%s", used ? " " : "", node->attributes[i].name);
+    }
+    return dc_string_new_len(names, used);
+}
+
 KValue tk_markup_value(struct VM* vm, const MarkupNode* node, char* error, size_t error_size) {
     if (node->type != MARKUP_NODE_ELEMENT) return dc_string_new(node->text);
     KValue attrs = dc_tree_new();
@@ -44,6 +56,7 @@ KValue tk_markup_value(struct VM* vm, const MarkupNode* node, char* error, size_
         dc_dict_put(attrs, node->attributes[i].name, value);
         dc_release(value);
     }
+    KValue order = written_order(node);
     KValue children = dc_array_new(4);
     bool ok = true;
     for (const MarkupNode* child = node->children; child && ok; child = child->next) {
@@ -59,14 +72,15 @@ KValue tk_markup_value(struct VM* vm, const MarkupNode* node, char* error, size_
         // Una etiqueta propia que no es <component>: una función del programa.
         KValue fn = program_component(vm, node->name);
         if (vm_is_callable(fn)) {
-            result = tk_element(vm, fn, attrs, children, error, error_size);
+            result = tk_element(vm, fn, attrs, children, order, error, error_size);
         } else {
             snprintf(error, error_size, "unknown component <%s> (line %u): define it with <component> "
                      "or in the program", node->name, node->line);
         }
     } else {
-        result = tk_node_new(node->name, attrs, children);
+        result = tk_node_new(node->name, attrs, children, order);
     }
+    dc_release(order);
     dc_release(attrs);
     dc_release(children);
     return result;
@@ -405,22 +419,27 @@ static KValue copy_body(Instance* in, KValue node) {
     KValue result = KV_NULL;
     if (ok && is_component_tag(tag)) {
         if (dc_is_dict(in->defs) && !strchr(tag, '.') && dc_is_dict(dc_dict_get(in->defs, tag))) {
+            KValue resolved, names;
+            tk_order_resolve(NULL, KV_NULL, KV_NULL, c.attrs, tk_node_order(node), &resolved, &names);
             KValue props = dc_tree_new();
-            dc_dict_foreach(c.attrs, copy_plain, &props);
+            dc_dict_foreach(resolved, copy_plain, &props);
+            dc_release(resolved);
+            dc_release(names);
             dc_dict_put(props, "children", children);
             result = instantiate(in->vm, in->defs, tag, props, in->depth + 1, in->error, sizeof in->error);
             dc_release(props);
         } else {
             KValue fn = program_component(in->vm, tag);
             if (vm_is_callable(fn)) {
-                result = tk_element(in->vm, fn, c.attrs, children, in->error, sizeof in->error);
+                result = tk_element(in->vm, fn, c.attrs, children, tk_node_order(node),
+                                    in->error, sizeof in->error);
             } else {
                 snprintf(in->error, sizeof in->error, "unknown component <%s>: define it with <component> "
                          "or in the program", tag);
             }
         }
     } else if (ok) {
-        result = tk_node_new(tag, c.attrs, children);
+        result = tk_node_new(tag, c.attrs, children, tk_node_order(node));
     }
     dc_release(c.attrs);
     dc_release(children);
@@ -496,11 +515,12 @@ static KValue instantiate(struct VM* vm, KValue defs, const char* name, KValue p
             snprintf(utilities->name, sizeof utilities->name, "%s", tk_node_tag(root));
         }
         FallThrough f = { .declared = in.declared, .attrs = attrs, .utilities = utilities, .scratch = &scratch };
-        dc_dict_foreach(props, fall_through, &f);
+        tk_order_foreach(props, KV_NULL, fall_through, &f);
         bool ok = !utilities || apply_utilities(&scratch, utilities, attrs, error, error_size);
         markup_free(&scratch);
         free(utilities);
-        KValue updated = ok ? tk_node_new(tk_node_tag(root), attrs, tk_node_children(root)) : KV_NULL;
+        KValue updated = ok ? tk_node_new(tk_node_tag(root), attrs, tk_node_children(root),
+                                          tk_node_order(root)) : KV_NULL;
         dc_release(attrs);
         dc_release(root);
         root = updated;

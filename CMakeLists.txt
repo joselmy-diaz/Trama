@@ -132,6 +132,8 @@ add_library(trama_app STATIC
     src/backend_sdl.c
     src/hyprland.c
     src/renderer_thorvg.c
+    src/font_fallback.c
+    src/gl_layer.c
     src/frame_stats.c
     src/png_writer.c
 )
@@ -140,6 +142,9 @@ target_link_libraries(trama_app PUBLIC trama_ui ${SDL2_LIBRARIES} ${CMAKE_DL_LIB
 trama_target_warnings(trama_app)
 
 trama_add_test(TramaRenderTests tests/render_test.c trama_app)
+trama_add_test(TramaFontTests tests/font_test.c trama_app)
+# Foco con el tabulador (anillo, desplazamiento) y barras debajo de un modal.
+trama_add_test(TramaFocusTests tests/focus_test.c trama_app)
 trama_add_test(TramaFrameStatsTests tests/frame_stats_test.c trama_app)
 # Widgets en Hyprland contra un Hyprland falso (socket).
 trama_add_test(TramaHyprlandTests tests/hyprland_test.c trama_app)

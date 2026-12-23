@@ -9,6 +9,7 @@
 // en cualquier densidad.
 
 #include "clay.h"
+#include "font_fallback.h"
 #include "frame_stats.h"
 #include "text_render.h"
 
@@ -77,6 +78,7 @@ typedef struct {
     float ascent;   // positivo, sobre la línea base
     float descent;  // positivo, bajo la línea base
     float line_gap;
+    float x_height; // lo que mide una «x» (0 si la fuente no la tiene)
 } TramaFontMetrics;
 
 // Rectángulo en píxeles reales del canvas. width o height 0: vacío.
@@ -118,6 +120,8 @@ typedef struct {
     // (activo en este hilo) y no hay `pixels`. Sin él, el de CPU.
     bool gpu;
     void *gl_context;
+    unsigned gl_framebuffer;  // dónde pinta: 0, la ventana (gl_layer.h pone el suyo)
+    bool transparent;         // sin el fondo del tema debajo de todo (lo pone la app)
     TramaFontMetrics font_metrics[TRAMA_FONT_SIZE_CACHE];
     char font_path[4096];     // la del tema: de ella sale el nombre de su negrita
     // Las otras fuentes (font="mono", bold), por su id menos uno: cada una se
@@ -128,7 +132,12 @@ typedef struct {
         void *left;           // Tvg_Paint: como measure_left/right
         void *right;
         TramaFontMetrics metrics[TRAMA_FONT_SIZE_CACHE];
+        TramaFontMap *map;    // qué caracteres tiene (NULL: no se sabe)
     } fonts[TRAMA_FONT_COUNT - 1];
+    // Dónde se buscan los caracteres que no tiene la fuente del texto (iconos;
+    // font_fallback.h). NULL hasta que un texto lleva uno de ellos.
+    TramaFontMap *font_map;   // la de font_path
+    struct TramaExtraFont *fallbacks;   // TRAMA_FONT_FALLBACK_MAX
     // Salidas (exit=): lo último que se dibujó de cada elemento que las
     // tiene y los "fantasmas" de los que ya no están, que se van animados.
     struct TramaGhosts *ghosts;

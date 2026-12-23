@@ -139,6 +139,16 @@ static bool events_dispatch(void* self, const MarkupNode* node, const char* even
         dc_dict_put(event, "shift", key.shift ? KV_TRUE : KV_FALSE);
         dc_dict_put(event, "alt", key.alt ? KV_TRUE : KV_FALSE);
         dc_dict_put(event, "field", key.field ? KV_TRUE : KV_FALSE);
+        if (key.paste) {
+            text = dc_string_new(key.paste);
+            dc_dict_put(event, "paste", text);
+            dc_release(text);
+        }
+    }
+    float dx, dy;
+    if (strcmp(event_name, "onwheel") == 0 && trama_ui_wheel_info(&dx, &dy)) {
+        dc_dict_put(event, "dx", kv_double(dx));
+        dc_dict_put(event, "dy", kv_double(dy));
     }
     // onChange y onSubmit: lo que tiene el campo.
     const char* field = trama_ui_field_value();

@@ -44,11 +44,17 @@ static bool put(Expansion *e, const char *prefix, const char *name, const char *
     else snprintf(full, sizeof full, "%s", name);
     MarkupState state = markup_attribute_state(full);
     if (state != MARKUP_STATE_NONE && !markup_state_property(name)) {
-        return class_error(e, "hover:, active:, focus:, dragging: and drop: only change background, color, border, "
+        return class_error(e, "hover:, active:, focus:, disabled:, dragging: and drop: only change background, color, border, "
                               "opacity, shadow and transform");
     }
     if (state == MARKUP_STATE_FOCUS && !markup_can_focus(e->node->name)) {
-        return class_error(e, "focus: only applies to <input>, <textarea> and <button>");
+        return class_error(e, "focus: does not apply to this tag");
+    }
+    if (state == MARKUP_STATE_DISABLED && !markup_attribute_allowed(e->node->name, "disabled")) {
+        return class_error(e, "disabled: only applies to <input>, <textarea> and <button>");
+    }
+    if (state != MARKUP_STATE_FOCUS && strncmp(name, "ring", 4) == 0) {
+        return class_error(e, "the ring is the one of the focus: focus:ring-2, focus:ring-accent");
     }
     if (!markup_attribute_allowed(e->node->name, full)) {
         char reason[96];
@@ -342,8 +348,11 @@ static bool expand_one(Expansion *e, const char *prefix, const char *name) {
     if (starts(name, "text-", &rest)) {
         if (text_size(rest, value, sizeof value)) return put(e, prefix, "size", value);
         if (color(rest, value, sizeof value)) return put(e, prefix, "color", value);
-        if (strcmp(rest, "center") == 0 || strcmp(rest, "left") == 0 || strcmp(rest, "right") == 0)
-            return class_error(e, "text is placed by its container: use items-center (or items-end) on it");
+        if (strcmp(rest, "center") == 0 || strcmp(rest, "left") == 0 || strcmp(rest, "right") == 0) {
+            // En un <text>: hace falta que sea más ancho que sus letras (w-full).
+            if (strcmp(tag, "text") == 0 || strcmp(tag, "button") == 0) return put(e, prefix, "align", rest);
+            return class_error(e, "goes on the <text>, with w-full; to place it from its container, items-center");
+        }
         return class_error(e, "unknown text size or color");
     }
     if (strcmp(name, "border") == 0) return put(e, prefix, "border", "border");
@@ -361,6 +370,17 @@ static bool expand_one(Expansion *e, const char *prefix, const char *name) {
         }
         if (!color(rest, value, sizeof value)) return class_error(e, "unknown border color or width");
         return put(e, prefix, strcmp(tag, "separator") == 0 ? "color" : "border", value);
+    }
+    // El anillo del foco: focus:ring, focus:ring-4, focus:ring-0, focus:ring-accent.
+    if (strcmp(name, "ring") == 0) return put(e, prefix, "ring-width", "2");
+    if (starts(name, "ring-", &rest)) {
+        if (rest[0] && strspn(rest, "0123456789") == strlen(rest)) return put(e, prefix, "ring-width", rest);
+        if (rest[0] == '[' && isdigit((unsigned char)rest[1])) {
+            return spacing(rest, value, sizeof value) ? put(e, prefix, "ring-width", value)
+                                                      : class_error(e, "invalid ring width");
+        }
+        if (!color(rest, value, sizeof value)) return class_error(e, "unknown ring color or width");
+        return put(e, prefix, "ring", value);
     }
     // Sombra: shadow, shadow-sm ... shadow-2xl, shadow-none; shadow-COLOR su color.
     if (strcmp(name, "shadow") == 0) return put(e, prefix, "shadow", "base");
@@ -598,7 +618,7 @@ bool markup_expand_utilities(MarkupDocument *document, MarkupNode *node) {
             size_t prefix_length = (size_t)(colon - token);
             if (prefix_length >= sizeof prefix ||
                 !markup_parse_attribute_variant(token, base, sizeof base, NULL)) {
-                ok = class_error(e, "unknown prefix (sm, md, lg, xl, 2xl, hover, active, focus, dragging, drop)");
+                ok = class_error(e, "unknown prefix (sm, md, lg, xl, 2xl, hover, active, focus, disabled, dragging, drop)");
                 break;
             }
             memcpy(prefix, token, prefix_length);

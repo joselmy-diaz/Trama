@@ -68,6 +68,25 @@ static Tvg_Paint add_rect(
     return shape;
 }
 
+// Una longitud en píxeles enteros de la pantalla (si no es 0, al menos uno).
+static float snap_length(float length, float scale) {
+    return length > 0.0f ? fmaxf(1.0f, roundf(length * scale)) / scale : length;
+}
+
+// Una caja con los bordes en píxeles enteros: lo centrado o repartido cae a
+// mitad de uno, y ahí un borde de 1 px sale como dos apagados. Lo muy fino
+// (una línea) mide siempre lo mismo, esté donde esté.
+static Clay_BoundingBox snap_box(Clay_BoundingBox box, float scale) {
+    float x = roundf(box.x * scale) / scale, y = roundf(box.y * scale) / scale;
+    float right = roundf((box.x + box.width) * scale) / scale;
+    float bottom = roundf((box.y + box.height) * scale) / scale;
+    return (Clay_BoundingBox){
+        x, y,
+        box.width * scale < 4.0f ? snap_length(box.width, scale) : right - x,
+        box.height * scale < 4.0f ? snap_length(box.height, scale) : bottom - y,
+    };
+}
+
 // Texto terminado en '\0' a partir de un trozo de Clay (que no lo está).
 typedef struct {
     char inline_buffer[1024];
@@ -105,6 +124,8 @@ typedef struct {
     TramaFontMetrics *metrics;
     const char *name;
     bool thicken;   // negrita sin archivo propio: la normal con un contorno
+    bool mono;
+    const TramaFontMap *map;   // qué caracteres tiene (NULL: no se sabe)
 } Face;
 
 // La monoespaciada: TRAMA_FONT_MONO, la del tema (font_mono) o una del sistema.
@@ -160,23 +181,9 @@ static bool find_bold_font(const char *regular, bool mono, char *path, size_t si
     return false;
 }
 
-// Carga una fuente la primera vez (un programa que no la usa no la lee).
-static bool font_ready(TramaRenderer *renderer, uint16_t font_id) {
-    struct TramaExtraFont *font = &renderer->fonts[font_id - 1];
-    if (font->state != 0) return font->state > 0;
-    font->state = -1;
-    char bold[4096];
-    const char *path = font_id & TRAMA_FONT_MONO ? find_mono_font() : renderer->font_path;
-    if (font_id & TRAMA_FONT_BOLD) {
-        path = find_bold_font(path, font_id & TRAMA_FONT_MONO, bold, sizeof bold) ? bold : NULL;
-        if (!path) return false;   // se engorda la normal (face_for)
-    }
-    if (!path || tvg_font_load(path) != TVG_RESULT_SUCCESS) {
-        if (font_id & TRAMA_FONT_BOLD) fprintf(stderr, "Could not load the bold font: %s\n", path ? path : "");
-        else fprintf(stderr, "No monospace font found (font_mono in the theme or TRAMA_FONT_MONO): "
-                             "font=\"mono\" uses the normal one\n");
-        return false;
-    }
+// Carga el archivo y prepara los textos para medir con él.
+static bool load_font(struct TramaExtraFont *font, const char *path) {
+    if (tvg_font_load(path) != TVG_RESULT_SUCCESS) return false;
     // ThorVG la nombra como el archivo sin carpeta ni extensión.
     const char *base = strrchr(path, '/');
     base = base ? base + 1 : path;
@@ -189,11 +196,29 @@ static bool font_ready(TramaRenderer *renderer, uint16_t font_id) {
     font->right = tvg_text_new();
     if (!font->left || !font->right ||
         tvg_text_set_font(font->left, font->name) != TVG_RESULT_SUCCESS ||
-        tvg_text_set_font(font->right, font->name) != TVG_RESULT_SUCCESS) {
-        fprintf(stderr, "Could not use the font: %s\n", path);
+        tvg_text_set_font(font->right, font->name) != TVG_RESULT_SUCCESS) return false;
+    tvg_text_align(font->right, 1.0f, 0.0f);
+    return true;
+}
+
+// Carga una fuente la primera vez (un programa que no la usa no la lee).
+static bool font_ready(TramaRenderer *renderer, uint16_t font_id) {
+    struct TramaExtraFont *font = &renderer->fonts[font_id - 1];
+    if (font->state != 0) return font->state > 0;
+    font->state = -1;
+    char bold[4096];
+    const char *path = font_id & TRAMA_FONT_MONO ? find_mono_font() : renderer->font_path;
+    if (font_id & TRAMA_FONT_BOLD) {
+        path = find_bold_font(path, font_id & TRAMA_FONT_MONO, bold, sizeof bold) ? bold : NULL;
+        if (!path) return false;   // se engorda la normal (face_for)
+    }
+    if (!path || !load_font(font, path)) {
+        if (font_id & TRAMA_FONT_BOLD) fprintf(stderr, "Could not load the bold font: %s\n", path ? path : "");
+        else fprintf(stderr, "No monospace font found (font_mono in the theme or TRAMA_FONT_MONO): "
+                             "font=\"mono\" uses the normal one\n");
         return false;
     }
-    tvg_text_align(font->right, 1.0f, 0.0f);
+    font->map = trama_font_map_open(path);
     font->state = 1;
     return true;
 }
@@ -207,10 +232,11 @@ static Face face_for(TramaRenderer *renderer, uint16_t font_id) {
     }
     if (font_id && font_ready(renderer, font_id)) {
         struct TramaExtraFont *font = &renderer->fonts[font_id - 1];
-        return (Face){ font->left, font->right, font->metrics, font->name, thicken };
+        return (Face){ font->left, font->right, font->metrics, font->name, thicken,
+                       (font_id & TRAMA_FONT_MONO) != 0, font->map };
     }
     return (Face){ renderer->measure_left, renderer->measure_right, renderer->font_metrics,
-                   NULL, thicken };
+                   NULL, thicken, false, renderer->font_map };
 }
 
 static const TramaFontMetrics *face_metrics(TramaRenderer *renderer, const Face *face, float font_size) {
@@ -228,6 +254,11 @@ static const TramaFontMetrics *face_metrics(TramaRenderer *renderer, const Face 
         metrics->ascent = values.ascent;
         metrics->descent = fabsf(values.descent);
         metrics->line_gap = values.linegap;
+        float ink = 0.0f;
+        tvg_text_set_text(face->left, "x");
+        if (tvg_paint_get_aabb(face->left, NULL, NULL, NULL, &ink) == TVG_RESULT_SUCCESS && isfinite(ink)) {
+            metrics->x_height = ink;
+        }
         metrics->known = true;
     }
     return metrics;
@@ -276,9 +307,106 @@ static float face_width(const Face *face, const char *chars, float font_size) {
     return glyph_advance_sum(face->left, chars);
 }
 
+// ---------------------------------------------------------------------------
+// Caracteres que la fuente no tiene (font_fallback.h)
+// ---------------------------------------------------------------------------
+
+// Un trozo del texto: varios caracteres de su fuente, o uno de otra.
+typedef struct {
+    const char *chars;
+    size_t length;
+    uint32_t code;                       // con `font`: el carácter
+    struct TramaExtraFont *font;         // NULL: la del texto
+    bool hidden;                         // no se ve ni ocupa
+} TextRun;
+
+// La primera de las otras fuentes que tiene `code`; NULL si ninguna. De cada
+// una se mira la tabla; el archivo solo se carga si hace falta.
+static struct TramaExtraFont *fallback_for(TramaRenderer *renderer, uint32_t code) {
+    if (!renderer->fallbacks) {
+        renderer->fallbacks = calloc(TRAMA_FONT_FALLBACK_MAX, sizeof *renderer->fallbacks);
+        if (!renderer->fallbacks) return NULL;
+    }
+    for (size_t i = 0; i < TRAMA_FONT_FALLBACK_MAX; i++) {
+        struct TramaExtraFont *font = &renderer->fallbacks[i];
+        if (font->state < 0) continue;
+        char path[4096];
+        if (!font->map) {
+            if (!trama_font_fallback_path(i, path, sizeof path) || !(font->map = trama_font_map_open(path))) {
+                font->state = -1;
+                continue;
+            }
+        }
+        if (!trama_font_map_has(font->map, code)) continue;
+        if (font->state == 0) {
+            bool loaded = trama_font_fallback_path(i, path, sizeof path) && load_font(font, path);
+            font->state = loaded ? 1 : -1;
+        }
+        if (font->state > 0) return font;
+    }
+    return NULL;
+}
+
+// El siguiente trozo desde `*cursor` (que avanza). false al acabar.
+static bool next_run(TramaRenderer *renderer, const Face *face, const char **cursor, TextRun *run) {
+    if (!**cursor) return false;
+    *run = (TextRun){ .chars = *cursor };
+    while (**cursor) {
+        const char *start = *cursor;
+        if ((unsigned char)*start < 0x80) {
+            (*cursor)++;
+            continue;
+        }
+        uint32_t code = trama_utf8_next(cursor);
+        if (!face->map || trama_font_map_has(face->map, code)) continue;
+        // Los selectores de variante y el que une emojis no se dibujan solos.
+        bool hidden = code == 0xFE0E || code == 0xFE0F || code == 0x200D;
+        struct TramaExtraFont *font = hidden ? NULL : fallback_for(renderer, code);
+        if (!font && !hidden) continue;   // nadie lo tiene: el cuadro de su fuente
+        if (start > run->chars) {
+            *cursor = start;              // antes, lo que ya había
+            break;
+        }
+        *run = (TextRun){ start, (size_t)(*cursor - start), code, font, hidden };
+        return true;
+    }
+    run->length = (size_t)(*cursor - run->chars);
+    return true;
+}
+
+static bool plain_ascii(const char *chars) {
+    while (*chars && (unsigned char)*chars < 0x80) chars++;
+    return !*chars;
+}
+
+static Face fallback_face(const struct TramaExtraFont *font) {
+    return (Face){ font->left, font->right, (TramaFontMetrics *)font->metrics, font->name, false, false, font->map };
+}
+
+// Con la monoespaciada, lo de otra fuente ocupa justo una columna.
+static float run_width(const Face *face, const TextRun *run, float font_size) {
+    if (run->hidden) return 0.0f;
+    if (run->font && face->mono) return face_width(face, "0", font_size);
+    TextCopy copy;
+    const char *chars = text_copy(&copy, run->chars, run->length);
+    if (!chars) return 0.0f;
+    Face other = run->font ? fallback_face(run->font) : *face;
+    float width = face_width(&other, chars, font_size);
+    text_copy_free(&copy);
+    return width;
+}
+
+static float text_width(TramaRenderer *renderer, const Face *face, const char *chars, float font_size) {
+    if (plain_ascii(chars)) return face_width(face, chars, font_size);
+    float width = 0.0f;
+    TextRun run;
+    while (next_run(renderer, face, &chars, &run)) width += run_width(face, &run, font_size);
+    return width;
+}
+
 static float measure_width(TramaRenderer *renderer, const char *chars, float font_size) {
     Face face = face_for(renderer, 0);
-    return face_width(&face, chars, font_size);
+    return text_width(renderer, &face, chars, font_size);
 }
 
 Clay_Dimensions trama_renderer_measure_text(
@@ -303,7 +431,7 @@ Clay_Dimensions trama_renderer_measure_text(
         renderer->text_measure_failed = true;
         return dimensions;
     }
-    dimensions.width = face_width(&face, chars, (float)config->fontSize) +
+    dimensions.width = text_width(renderer, &face, chars, (float)config->fontSize) +
         (float)config->letterSpacing * (float)(text.length - 1);
     text_copy_free(&copy);
     return dimensions;
@@ -319,7 +447,56 @@ static float measure_prefix(TramaRenderer *renderer, const char *chars, size_t l
     return trama_renderer_measure_text(slice, &config, renderer).width;
 }
 
-// Dibuja `chars` con la línea base en `baseline`, en la fuente `font_id`.
+static Tvg_Paint new_text(const Face *face, const char *chars, float font_size, Clay_Color color) {
+    Tvg_Paint text = tvg_text_new();
+    if (!text) return NULL;
+    tvg_text_set_font(text, face->name);
+    tvg_text_set_size(text, font_size * TRAMA_POINTS_PER_PIXEL);
+    tvg_text_set_text(text, chars);
+    tvg_text_set_color(text, (uint8_t)color.r, (uint8_t)color.g, (uint8_t)color.b);
+    if (face->thicken) {
+        tvg_text_set_outline(text, font_size * 0.05f, (uint8_t)color.r, (uint8_t)color.g, (uint8_t)color.b);
+    }
+    if (color.a < 255.0f) tvg_paint_set_opacity(text, (uint8_t)color.a);
+    return text;
+}
+
+// Un carácter de otra fuente en su columna (monoespaciada): centrado, y más
+// pequeño si no cabe. Las flechas de powerline la llenan entera, para que se
+// unan con el fondo de al lado.
+static void place_in_cell(Tvg_Paint text, uint32_t code, float x, float top, float cell, float height, float natural_y) {
+    float ink_x = 0.0f, ink_y = 0.0f, ink_w = 0.0f, ink_h = 0.0f;
+    if (tvg_paint_get_aabb(text, &ink_x, &ink_y, &ink_w, &ink_h) != TVG_RESULT_SUCCESS ||
+        !(ink_w > 0.0f) || !(ink_h > 0.0f)) {
+        tvg_paint_translate(text, x, natural_y);
+        return;
+    }
+    float sx = fminf(1.0f, fminf(cell / ink_w, height / ink_h)), sy = sx;
+    float y = top + (height - ink_h * sy) / 2.0f - ink_y * sy;
+    if (code >= 0xE0B0 && code <= 0xE0BF) {
+        sx = cell / ink_w;
+        sy = height / ink_h;
+        y = top - ink_y * sy;
+    } else if (code < 0xE000) {
+        y = natural_y + (1.0f - sy) * (ink_y + ink_h);   // un símbolo se apoya donde las letras
+    }
+    Tvg_Matrix matrix = { sx, 0.0f, x + (cell - ink_w * sx) / 2.0f - ink_x * sx, 0.0f, sy, y, 0.0f, 0.0f, 1.0f };
+    tvg_paint_set_transform(text, &matrix);
+}
+
+// ThorVG no ajusta las letras a los píxeles (hinting): si la altura de la «x»
+// cae a mitad de uno, los trazos horizontales salen en dos filas grises. Con
+// letra pequeña, cuánto estirarlas a lo alto para que sea un número entero; el
+// ancho no cambia, así que lo medido sigue valiendo.
+static float crisp_stretch(const TramaRenderer *renderer, const TramaFontMetrics *metrics) {
+    float pixels = metrics->x_height * renderer->scale;
+    if (!(pixels >= 4.0f) || pixels > 16.0f) return 1.0f;
+    float stretch = floorf(pixels + 0.6f) / pixels;   // mejor un poco más alta que más baja
+    return fabsf(stretch - 1.0f) <= 0.13f ? stretch : 1.0f;
+}
+
+// Dibuja `chars` con la línea base en `baseline`, en la fuente `font_id`; lo
+// que esa fuente no tiene, con otra.
 static void add_text_font(
     TramaRenderer *renderer,
     Tvg_Paint parent,
@@ -335,27 +512,44 @@ static void add_text_font(
         return;
     }
     TextCopy copy;
-    const char *terminated = text_copy(&copy, chars, length);
-    if (!terminated) {
+    const char *cursor = text_copy(&copy, chars, length);
+    if (!cursor) {
         return;
     }
     Face face = face_for(renderer, font_id);
     const TramaFontMetrics *metrics = face_metrics(renderer, &face, font_size);
-    Tvg_Paint text = tvg_text_new();
-    if (text) {
-        tvg_text_set_font(text, face.name);
-        tvg_text_set_size(text, font_size * TRAMA_POINTS_PER_PIXEL);
-        tvg_text_set_text(text, terminated);
-        tvg_text_set_color(text, (uint8_t)color.r, (uint8_t)color.g, (uint8_t)color.b);
-        if (face.thicken) {
-            tvg_text_set_outline(text, font_size * 0.05f, (uint8_t)color.r, (uint8_t)color.g, (uint8_t)color.b);
+    // La línea base, en un píxel entero: ahí se apoyan casi todas las letras.
+    baseline = roundf(baseline * renderer->scale) / renderer->scale;
+    float stretch = crisp_stretch(renderer, metrics);
+    // El origen del texto en ThorVG es la parte de arriba de la línea.
+    float top = baseline - metrics->ascent;
+    bool plain = plain_ascii(cursor);
+    TextRun run = { .chars = cursor, .length = length };
+    while (plain || next_run(renderer, &face, &cursor, &run)) {
+        bool last = plain || !*cursor;
+        TextCopy piece;
+        const char *terminated = run.hidden ? NULL : text_copy(&piece, run.chars, run.length);
+        if (terminated) {
+            Face other = run.font ? fallback_face(run.font) : face;
+            Tvg_Paint text = new_text(&other, terminated, font_size, color);
+            if (text) {
+                float y = run.font ? baseline - face_metrics(renderer, &other, font_size)->ascent : top;
+                if (run.font && face.mono) {
+                    place_in_cell(text, run.code, x, top, run_width(&face, &run, font_size),
+                                  metrics->ascent + metrics->descent + metrics->line_gap, y);
+                } else if (run.font) {
+                    tvg_paint_translate(text, x, y);
+                } else {
+                    Tvg_Matrix matrix = { 1.0f, 0.0f, x, 0.0f, stretch, baseline - metrics->ascent * stretch,
+                                          0.0f, 0.0f, 1.0f };
+                    tvg_paint_set_transform(text, &matrix);
+                }
+                tvg_scene_add(parent, text);
+            }
+            text_copy_free(&piece);
         }
-        if (color.a < 255.0f) {
-            tvg_paint_set_opacity(text, (uint8_t)color.a);
-        }
-        // El origen del texto en ThorVG es la parte de arriba de la línea.
-        tvg_paint_translate(text, x, baseline - metrics->ascent);
-        tvg_scene_add(parent, text);
+        if (last) break;
+        x += run_width(&face, &run, font_size);
     }
     text_copy_free(&copy);
 }
@@ -764,12 +958,14 @@ static void render_text_command(
         if (selected_end > selected_start) {
             float x_start = measure_prefix(renderer, chars, selected_start - line_start, font_size, data.fontId);
             float x_end = measure_prefix(renderer, chars, selected_end - line_start, font_size, data.fontId);
+            Clay_BoundingBox marked = snap_box((Clay_BoundingBox){
+                box.x + x_start, box.y, fmaxf(0.0f, x_end - x_start), box.height }, renderer->scale);
             add_rect(
                 parent,
-                box.x + x_start,
-                box.y,
-                fmaxf(0.0f, x_end - x_start),
-                box.height,
+                marked.x,
+                marked.y,
+                marked.width,
+                marked.height,
                 0.0f,
                 trama_theme_get()->selection
             );
@@ -784,12 +980,14 @@ static void render_text_command(
     add_text_font(renderer, parent, chars, length, font_size, box.x, baseline, data.textColor, data.fontId);
 
     if (state && state->underline) {
+        Clay_BoundingBox line = snap_box((Clay_BoundingBox){
+            box.x, baseline + fmaxf(1.0f, metrics->descent * 0.35f), box.width, 1.25f }, renderer->scale);
         add_rect(
             parent,
-            box.x,
-            baseline + fmaxf(1.0f, metrics->descent * 0.35f),
-            box.width,
-            1.5f,
+            line.x,
+            line.y,
+            line.width,
+            line.height,
             0.0f,
             data.textColor
         );
@@ -804,12 +1002,14 @@ static void render_text_command(
             }
             caret_x += measure_prefix(renderer, chars, prefix, font_size, data.fontId);
         }
+        Clay_BoundingBox caret = snap_box((Clay_BoundingBox){
+            caret_x, baseline - metrics->ascent, 1.0f, fmaxf(1.0f, glyph_height) }, renderer->scale);
         add_rect(
             parent,
-            caret_x,
-            baseline - metrics->ascent,
-            1.0f,
-            fmaxf(1.0f, glyph_height),
+            caret.x,
+            caret.y,
+            caret.width,
+            caret.height,
             0.0f,
             data.textColor
         );
@@ -894,13 +1094,13 @@ static void render_image_command(Tvg_Paint parent, const Clay_RenderCommand *com
     }
 }
 
-static void render_border_command(Tvg_Paint parent, const Clay_RenderCommand *command) {
+static void render_border_command(Tvg_Paint parent, const Clay_RenderCommand *command, float scale) {
     Clay_BorderRenderData data = command->renderData.border;
     Clay_BoundingBox box = command->boundingBox;
-    float left = (float)data.width.left;
-    float right = (float)data.width.right;
-    float top = (float)data.width.top;
-    float bottom = (float)data.width.bottom;
+    float left = snap_length((float)data.width.left, scale);
+    float right = snap_length((float)data.width.right, scale);
+    float top = snap_length((float)data.width.top, scale);
+    float bottom = snap_length((float)data.width.bottom, scale);
     float radius = data.cornerRadius.topLeft;
     if (left > 0.0f && left == right && left == top && left == bottom) {
         // Borde uniforme: un trazo centrado dentro de la caja que sigue la
@@ -1055,6 +1255,7 @@ typedef struct {
     bool transform;
     bool closed;
     MarkState marks;   // lo mismo para las huellas
+    uint32_t clip_id;  // de quién es el recorte (0: no es un recorte)
 } Layer;
 
 // Huella de lo que hace verse así a una orden (sin su recorte ni su
@@ -1344,6 +1545,58 @@ static void render_ghosts(TramaRenderer *renderer, Tvg_Paint root) {
     }
 }
 
+// La barra de un <scroll>, al cerrar su recorte: encima de lo suyo, pero
+// debajo de lo que vaya encima (un modal) y dentro de los recortes y
+// transformaciones de fuera.
+static void render_scrollbar(TramaRenderer *renderer, Tvg_Paint parent, const MarkState *marks,
+                             const TramaScrollbarInfo *scroll) {
+    if (scroll->thumb.height <= 0.0f) return;
+    const TramaTheme *theme = trama_theme_get();
+    Clay_BoundingBox track = scroll->track, thumb = scroll->thumb;
+    add_rect(parent, track.x, track.y, track.width, track.height, 3.0f, theme->scroll_track);
+    add_rect(parent, thumb.x, thumb.y, thumb.width, thumb.height, 3.0f, theme->scroll_thumb);
+    // El pulgar puede salirse de una pista más baja que él.
+    mark_rect(renderer, marks, hash_box(hash_box(HASH_SEED, track), thumb), track.x - 1.0f,
+              fminf(track.y, thumb.y) - 1.0f, track.x + track.width + 1.0f,
+              fmaxf(track.y + track.height, thumb.y + thumb.height) + 1.0f, false);
+}
+
+static void add_outline(Tvg_Paint parent, Clay_BoundingBox box, float radius, float width, Clay_Color color, float scale) {
+    uint16_t w = (uint16_t)width;
+    Clay_RenderCommand command = { .boundingBox = box };
+    command.renderData.border = (Clay_BorderRenderData){
+        .color = color, .cornerRadius = { radius, radius, radius, radius }, .width = { w, w, w, w, 0 },
+    };
+    render_border_command(parent, &command, scale);
+}
+
+// El anillo de lo que tiene el foco, separado 2 px de su caja. Donde
+// no cabe (un botón pegado al borde de un <scroll>) se mete dentro, y la
+// separación, pintada, lo sigue distinguiendo del botón.
+static void render_focus_ring(TramaRenderer *renderer, const Layer *layer, const Clay_RenderCommand *command,
+                              const TramaFocusRing *focus) {
+    Clay_BoundingBox box = command->boundingBox;
+    const float w = focus->width, out = w + 2.0f;
+    float x0 = box.x - out, y0 = box.y - out, x1 = box.x + box.width + out, y1 = box.y + box.height + out;
+    const float *m = layer->marks.m, *clip = layer->marks.clip;
+    if (m[0] == 1.0f && m[1] == 0.0f && m[3] == 0.0f && m[4] == 1.0f) {
+        // Solo por los lados en los que el botón sí cabe: uno a medio
+        // desplazar se recorta con su anillo.
+        if (box.x + m[2] >= clip[0]) x0 = fmaxf(x0, clip[0] - m[2]);
+        if (box.y + m[5] >= clip[1]) y0 = fmaxf(y0, clip[1] - m[5]);
+        if (box.x + box.width + m[2] <= clip[2]) x1 = fminf(x1, clip[2] - m[2]);
+        if (box.y + box.height + m[5] <= clip[3]) y1 = fminf(y1, clip[3] - m[5]);
+    }
+    if (x1 - x0 < 2.0f * out || y1 - y0 < 2.0f * out) return;
+    float radius = command->renderData.border.cornerRadius.topLeft;
+    Clay_BoundingBox ring = { x0, y0, x1 - x0, y1 - y0 };
+    Clay_BoundingBox inner = { x0 + w, y0 + w, x1 - x0 - 2.0f * w, y1 - y0 - 2.0f * w };
+    add_outline(layer->paint, inner, radius > 0.0f ? radius + 2.0f : 0.0f, 2.0f, focus->gap, renderer->scale);
+    add_outline(layer->paint, ring, radius > 0.0f ? radius + out : 0.0f, w, focus->color, renderer->scale);
+    uint64_t hash = hash_color(hash_color(hash_box(HASH_SEED, ring), focus->color), focus->gap);
+    mark_rect(renderer, &layer->marks, hash_float(hash_float(hash, radius), w), x0 - 1.0f, y0 - 1.0f, x1 + 1.0f, y1 + 1.0f, false);
+}
+
 static void render_commands(TramaRenderer *renderer, Tvg_Paint root, Clay_RenderCommandArray commands) {
     // Lo levantado (arrastrar y soltar) se dibuja aquí, encima de todo.
     Tvg_Paint top = tvg_scene_new();
@@ -1352,6 +1605,21 @@ static void render_commands(TramaRenderer *renderer, Tvg_Paint root, Clay_Render
         .marks = { .m = { 1, 0, 0, 0, 1, 0 }, .clip = { 0, 0, (float)renderer->width, (float)renderer->height },
                    .state = HASH_SEED },
     } };
+    TramaFocusRing ring;
+    bool ringed = trama_ui_focus_ring(&ring);
+    if (ringed) ring.box = snap_box(ring.box, renderer->scale);
+    // Todo en píxeles enteros, menos el texto (add_text_font ajusta el suyo) y
+    // las transformaciones, que se mueven poco a poco.
+    for (int32_t i = 0; i < commands.length; i++) {
+        Clay_RenderCommand *command = Clay_RenderCommandArray_Get(&commands, i);
+        if (command->commandType != CLAY_RENDER_COMMAND_TYPE_TEXT &&
+            command->commandType != CLAY_RENDER_COMMAND_TYPE_OVERLAY_COLOR_START &&
+            command->commandType != CLAY_RENDER_COMMAND_TYPE_OVERLAY_COLOR_END) {
+            command->boundingBox = snap_box(command->boundingBox, renderer->scale);
+        }
+    }
+    TramaScrollbarInfo scrollbars[TRAMA_MAX_SCROLLS];
+    size_t scrollbar_count = trama_ui_get_scrollbar_info(scrollbars, TRAMA_MAX_SCROLLS);
     int depth = 0;
     int ignored_clips = 0;
     int ignored_transforms = 0;
@@ -1386,13 +1654,27 @@ static void render_commands(TramaRenderer *renderer, Tvg_Paint root, Clay_Render
                 render_text_command(renderer, parent, command);
                 mark_command(renderer, &stack[depth].marks, command, false);
                 break;
-            case CLAY_RENDER_COMMAND_TYPE_IMAGE:
+            case CLAY_RENDER_COMMAND_TYPE_IMAGE: {
+                // El "fondo" de una imagen es su opacidad (ui.c), y Clay lo
+                // manda además como un rectángulo detrás de ella: la taparía.
+                const Clay_RenderCommand *next = i + 1 < commands.length ? Clay_RenderCommandArray_Get(&commands, i + 1) : NULL;
+                if (next && next->commandType == CLAY_RENDER_COMMAND_TYPE_RECTANGLE && next->id == command->id) i++;
                 render_image_command(parent, command);
                 mark_command(renderer, &stack[depth].marks, command, false);
                 break;
+            }
             case CLAY_RENDER_COMMAND_TYPE_BORDER:
-                render_border_command(parent, command);
+                render_border_command(parent, command, renderer->scale);
                 mark_command(renderer, &stack[depth].marks, command, false);
+                // Clay da a la orden del borde un id propio: se reconoce por
+                // su caja (cierra antes que lo que lo rodea).
+                if (ringed && memcmp(&box, &ring.box, sizeof box) == 0) {
+                    ringed = false;
+                    // Lo que recorta lo suyo (un campo) cierra el borde antes que
+                    // su recorte: el anillo va fuera de él.
+                    int at = depth > 0 && stack[depth].clip_id == ring.id ? depth - 1 : depth;
+                    render_focus_ring(renderer, &stack[at], command, &ring);
+                }
                 break;
             case CLAY_RENDER_COMMAND_TYPE_CUSTOM:
                 render_canvas_command(parent, command);
@@ -1485,7 +1767,7 @@ static void render_commands(TramaRenderer *renderer, Tvg_Paint root, Clay_Render
                     marks.clip[0] = fmaxf(marks.clip[0], c[0]); marks.clip[1] = fmaxf(marks.clip[1], c[1]);
                     marks.clip[2] = fminf(marks.clip[2], c[2]); marks.clip[3] = fminf(marks.clip[3], c[3]);
                     marks.state = hash_box(hash_u64(marks.state, 0x434c4950), box);   // "CLIP"
-                    stack[++depth] = (Layer){ .paint = clipped, .marks = marks };
+                    stack[++depth] = (Layer){ .paint = clipped, .marks = marks, .clip_id = command->id };
                 } else {
                     ignored_clips++;
                 }
@@ -1496,7 +1778,14 @@ static void render_commands(TramaRenderer *renderer, Tvg_Paint root, Clay_Render
                     ignored_clips--;
                 } else {
                     while (depth > 0 && stack[depth].transform && stack[depth].closed) depth--;
-                    if (depth > 0 && !stack[depth].transform) depth--;
+                    if (depth > 0 && !stack[depth].transform) {
+                        for (size_t k = 0; k < scrollbar_count; k++) {
+                            if (scrollbars[k].id.id != stack[depth].clip_id) continue;
+                            render_scrollbar(renderer, stack[depth].paint, &stack[depth].marks, &scrollbars[k]);
+                            break;
+                        }
+                        depth--;
+                    }
                     while (depth > 0 && stack[depth].transform && stack[depth].closed) depth--;
                 }
                 break;
@@ -1508,38 +1797,14 @@ static void render_commands(TramaRenderer *renderer, Tvg_Paint root, Clay_Render
 }
 
 // ---------------------------------------------------------------------------
-// Barras de desplazamiento y menú contextual
+// Menú contextual
 // ---------------------------------------------------------------------------
 
-// Lo que se dibuja encima de todo (barras, menú, visor): sin recortes.
+// Lo que se dibuja encima de todo (menú, visor): sin recortes.
 static MarkState screen_marks(const TramaRenderer *renderer) {
     return (MarkState){ .m = { 1, 0, 0, 0, 1, 0 },
                         .clip = { 0, 0, (float)renderer->width, (float)renderer->height },
                         .state = 0x4f564552 };   // "OVER"
-}
-
-static void render_scrollbars(TramaRenderer *renderer, Tvg_Paint root) {
-    MarkState marks = screen_marks(renderer);
-    TramaScrollbarInfo scrollbars[TRAMA_MAX_SCROLLS];
-    size_t count = trama_ui_get_scrollbar_info(scrollbars, sizeof(scrollbars) / sizeof(scrollbars[0]));
-    const TramaTheme *theme = trama_theme_get();
-    for (size_t i = 0; i < count; i++) {
-        TramaScrollbarInfo scroll = scrollbars[i];
-        if (scroll.thumb.height <= 0.0f) {
-            continue;
-        }
-        add_rect(root, scroll.track.x, scroll.track.y, scroll.track.width, scroll.track.height,
-                 3.0f, theme->scroll_track);
-        add_rect(root, scroll.thumb.x, scroll.thumb.y, scroll.thumb.width, scroll.thumb.height,
-                 3.0f, theme->scroll_thumb);
-        Area area = { 0 };
-        area_add(&area, scroll.track.x, scroll.track.y, scroll.track.x + scroll.track.width,
-                 scroll.track.y + scroll.track.height);
-        area_add(&area, scroll.thumb.x, scroll.thumb.y, scroll.thumb.x + scroll.thumb.width,
-                 scroll.thumb.y + scroll.thumb.height);
-        mark_rect(renderer, &marks, hash_box(hash_box(HASH_SEED, scroll.track), scroll.thumb),
-                  area.x0 - 1.0f, area.y0 - 1.0f, area.x1 + 1.0f, area.y1 + 1.0f, false);
-    }
 }
 
 static void render_context_menu(TramaRenderer *renderer, Tvg_Paint root, const TramaContextMenu *menu) {
@@ -1667,10 +1932,11 @@ bool trama_renderer_resize(TramaRenderer *renderer, int width, int height, float
         return false;
     }
     if (renderer->gpu) {
-        // Pinta en la ventana (framebuffer 0 del contexto de OpenGL, que
-        // está activo); no hay `pixels`.
-        if (tvg_glcanvas_set_target(renderer->canvas, NULL, NULL, renderer->gl_context, 0, (uint32_t)pixel_width,
-                                    (uint32_t)pixel_height, TVG_COLORSPACE_ABGR8888S) != TVG_RESULT_SUCCESS) {
+        // Pinta en gl_framebuffer (0: la ventana) del contexto de OpenGL, que
+        // está activo; no hay `pixels`.
+        if (tvg_glcanvas_set_target(renderer->canvas, NULL, NULL, renderer->gl_context,
+                                    (int32_t)renderer->gl_framebuffer, (uint32_t)pixel_width, (uint32_t)pixel_height,
+                                    TVG_COLORSPACE_ABGR8888S) != TVG_RESULT_SUCCESS) {
             return false;
         }
         renderer->redraw_all = true;
@@ -1733,6 +1999,7 @@ static bool renderer_start(TramaRenderer *renderer, const char *font_path, int w
         return false;
     }
     snprintf(renderer->font_path, sizeof renderer->font_path, "%s", font_path);
+    renderer->font_map = trama_font_map_open(font_path);
     renderer->measure_left = tvg_text_new();
     renderer->measure_right = tvg_text_new();
     if (!renderer->measure_left || !renderer->measure_right ||
@@ -1784,11 +2051,12 @@ bool trama_renderer_draw(
     }
     tvg_paint_scale(frame, renderer->scale);
     damage_begin(renderer);
-    add_rect(frame, 0.0f, 0.0f, (float)renderer->width, (float)renderer->height, 0.0f,
-             trama_theme_get()->canvas);
+    if (!renderer->transparent) {
+        add_rect(frame, 0.0f, 0.0f, (float)renderer->width, (float)renderer->height, 0.0f,
+                 trama_theme_get()->canvas);
+    }
     render_commands(renderer, frame, commands);
     render_ghosts(renderer, frame);
-    render_scrollbars(renderer, frame);
     render_context_menu(renderer, frame, context_menu);
     render_frame_stats(renderer, frame, stats);
     damage_finish(renderer);
@@ -1849,7 +2117,15 @@ void trama_renderer_destroy(TramaRenderer *renderer) {
     for (size_t i = 0; i < TRAMA_FONT_COUNT - 1; i++) {
         if (renderer->fonts[i].left) tvg_paint_rel(renderer->fonts[i].left);
         if (renderer->fonts[i].right) tvg_paint_rel(renderer->fonts[i].right);
+        trama_font_map_close(renderer->fonts[i].map);
     }
+    for (size_t i = 0; renderer->fallbacks && i < TRAMA_FONT_FALLBACK_MAX; i++) {
+        if (renderer->fallbacks[i].left) tvg_paint_rel(renderer->fallbacks[i].left);
+        if (renderer->fallbacks[i].right) tvg_paint_rel(renderer->fallbacks[i].right);
+        trama_font_map_close(renderer->fallbacks[i].map);
+    }
+    free(renderer->fallbacks);
+    trama_font_map_close(renderer->font_map);
     if (renderer->measure_right) {
         tvg_paint_rel(renderer->measure_right);
     }

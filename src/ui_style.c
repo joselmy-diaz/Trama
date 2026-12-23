@@ -244,7 +244,7 @@ bool trama_ui_validate_styles(const MarkupNode *root, char *error, size_t error_
         if (strcmp(name, "underline") == 0 || strcmp(name, "selectable") == 0 || strcmp(name, "ansi") == 0 ||
             strcmp(name, "autoplay") == 0 || strcmp(name, "loop") == 0 ||
             strcmp(name, "muted") == 0 || strcmp(name, "controls") == 0 ||
-            strcmp(name, "bold") == 0 || strcmp(name, "disabled") == 0) {
+            strcmp(name, "bold") == 0 || strcmp(name, "disabled") == 0 || strcmp(name, "modal") == 0) {
             if (strcmp(value, "true") != 0 && strcmp(value, "false") != 0) {
                 snprintf(error, error_size, "'%s' must be true or false (line %u)", name, root->line);
                 return false;
@@ -312,7 +312,7 @@ bool trama_ui_validate_styles(const MarkupNode *root, char *error, size_t error_
             }
             continue;
         }
-        if (strcmp(name, "background") == 0 || strcmp(name, "color") == 0 ||
+        if (strcmp(name, "background") == 0 || strcmp(name, "color") == 0 || strcmp(name, "ring") == 0 ||
             strcmp(name, "border") == 0 || strcmp(name, "shadow-color") == 0 ||
             strcmp(name, "placeholder-color") == 0) {
             Clay_Color color;
@@ -410,6 +410,7 @@ bool trama_ui_validate_styles(const MarkupNode *root, char *error, size_t error_
             : 0.0f;
         float maximum = strcmp(name, "size") == 0 ? 256.0f
             : strcmp(name, "opacity") == 0 ? 1.0f
+            : strcmp(name, "ring-width") == 0 ? 64.0f
             : (strcmp(name, "duration") == 0 || strcmp(name, "delay") == 0) ? TRAMA_TRANSITION_MAX_MS
             : 65535.0f;
         char *end = NULL;

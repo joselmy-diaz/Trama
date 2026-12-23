@@ -176,9 +176,6 @@ trama.window("app.trama");
   todas sus funciones (`piece_prescan`): la página las nombra sin que el
   código lo sepa.
 
-Ejemplo completo: `ejemplos/interfaces/notes.pz` (`trama.window("notes/app.trama")`,
-una página por archivo en `notes/pages/` y sus piezas en `notes/parts/ui.trama`).
-
 `trama.watch("nombre", f)` vigila una variable global por su nombre: dentro
 de un módulo importado sus variables tienen un nombre oculto, así que vigila
 variables del programa principal o usa `include`.
@@ -250,8 +247,7 @@ que la devuelve. La función se llama al abrir el menú con `{id}` (el de la
 etiqueta), así las opciones dependen del estado de ese momento. Gana la
 etiqueta más interior bajo el ratón; si no hay opciones, no se abre nada.
 `onselect` recibe `{label, id}` y puede hacer `await`. Una opción mal
-escrita se avisa con ❌ y ese menú no se abre. Ejemplo:
-`ejemplos/interfaces/context-menu.pz`.
+escrita se avisa con ❌ y ese menú no se abre.
 
 **Widgets de escritorio**: `widget: true` o `widget: {anchor: "top right",
 margin: 20}` (`anchor`: `top`, `bottom`, `left`, `right` o `center`,
@@ -267,9 +263,21 @@ dispatchers de Lua (`hl.dsp.window.*`) o los de antes. Las reglas viven
 hasta que se recarga Hyprland (en 0.55+ con nombre: no se repiten).
 Probado contra un Hyprland falso; la posición final con 0.57, pendiente. En otro
 escritorio avisa y abre una ventana normal. `class` fija la clase de la
-ventana (`app_id`/`WM_CLASS`; con `widget`, `kintsugi-widget`). Ejemplo:
+ventana (`app_id`/`WM_CLASS`; con `widget`, `kintsugi-widget`; en una app
+instalada, `kintsugi-NOMBRE`, que llega en `TRAMA_CLASS` y le da su icono). Ejemplo:
 `ejemplos/interfaces/system-widget.pz`. El plan para widgets de verdad
 (layer-shell, fondo transparente): `docs/implementation/widgets-wayland.md`.
+
+**Medir texto**: `trama.measure(texto, {size: 15, font: "mono"})` da
+`{width, height}` de una línea con la ventana abierta (en `onframe` o en un
+evento); sin ventana, `null`. Lo usa `ejemplos/interfaces/terminal-tabs.pz` para
+saber cuántas columnas caben.
+
+**Ventana transparente**: `transparent: true` pide a SDL una ventana con alfa
+y no pinta el fondo del tema (`TramaRenderer.transparent`): se ve el
+escritorio donde la vista no pinta o pinta con opacidad (`<ui bg-canvas/60>`).
+El desenfoque lo pone el compositor; con `widget`, la regla de Hyprland deja
+de llevar `no_blur`. Ejemplo: `ejemplos/interfaces/glass.pz`.
 
 **Visor de fotogramas**: `fps: true` (o `TRAMA_FPS=1`, o **F3** en cualquier
 ventana, también en un `.trama`) muestra arriba a la izquierda los fps, los

@@ -20,6 +20,7 @@
 //   trama.components("ui.trama")               sus <component> como etiquetas: <ui.Card/>
 //   trama.replay("id")                         reinicia las animaciones de ese elemento
 
+#include "ui.h"
 #include "tk_error.h"
 #include "plugin_autoload.h"
 #include "kintsugi_plugin_api.h"
@@ -38,6 +39,7 @@
 #include "tk_document.h"
 #include "tk_node.h"
 #include "tk_view.h"
+#include "tk_host.h"
 #include "tk_watch.h"
 
 #include <stdio.h>
@@ -83,11 +85,12 @@ static TkDocument* build_once(KContext* ctx, KValue view, char* error, size_t er
     return document;
 }
 
-KFN_DESC(trama_element) { return "Creates a Trama object: element(tag, attributes, children)"; }
+KFN_DESC(trama_element) { return "Creates a Trama object: element(tag, attributes, children, order?)"; }
 KFN_FUN(trama_element) {
     (void)self;
     char error[256] = { 0 };
-    KValue node = tk_element(kctx_vm(ctx), kfn_arg(args, 0), kfn_arg(args, 1), kfn_arg(args, 2), error, sizeof error);
+    KValue node = tk_element(kctx_vm(ctx), kfn_arg(args, 0), kfn_arg(args, 1), kfn_arg(args, 2),
+                             kfn_arg(args, 3), error, sizeof error);
     if (error[0]) TK_ERROR("trama.element: %s\n", error);
     return node;
 }
@@ -146,6 +149,7 @@ static void frame_hook(void* self, const TramaFrameInfo* info) {
 static KValue open_view(KContext* ctx, KValue args, bool screen, const char* name) {
     KValue view = kfn_arg(args, 0);
     KValue options = kfn_arg(args, 1);
+    const TramaLayer* layer = tk_host_take_layer();   // también si falla: es solo de esta ventana
 
     char error[512] = { 0 };
     // El tema que pide la app (un preset o un archivo); el del usuario va encima.
@@ -182,6 +186,9 @@ static KValue open_view(KContext* ctx, KValue args, bool screen, const char* nam
         .fullscreen = screen,
         .show_fps = kv_is_true(option(options, "fps", NULL)),   // visor de fotogramas (también F3)
     };
+    window.layer = layer;
+    KValue vsync = option(options, "vsync", NULL);
+    window.no_vsync = !kv_is_null(vsync) && !kv_is_true(vsync);
     KValue max_fps = option(options, "max_fps", NULL);   // límite de fotogramas por segundo
     if (kv_is_number(max_fps)) window.max_fps = kv_to_number(max_fps);
     if (screen) {
@@ -192,6 +199,7 @@ static KValue open_view(KContext* ctx, KValue args, bool screen, const char* nam
                      ? "no desktop: drawing on the screen with KMS/DRM (Ctrl+Q closes)"
                      : "full screen (Ctrl+Q closes)");
     }
+    window.transparent = !screen && kv_is_true(option(options, "transparent", NULL));
     // Sin opciones en el script, el entorno puede pedir N frames y una
     // captura (pruebas y documentación: TRAMA_FRAMES=3 TRAMA_CAPTURE=a.png).
     const char* env_frames = getenv("TRAMA_FRAMES");
@@ -235,6 +243,8 @@ static KValue open_view(KContext* ctx, KValue args, bool screen, const char* nam
         }
         if (!window.window_class) window.window_class = "kintsugi-widget";
     }
+    // Una app instalada: la clase de su entrada del menú (la pone kintsugictl).
+    if (!window.window_class) window.window_class = getenv("TRAMA_CLASS");
     // menu: opciones del clic derecho (lista o función que la devuelve).
     KValue menu = option(options, "menu", NULL);
     if (!kv_is_null(menu) && !dc_is_array(menu) && !vm_is_callable(menu)) {
@@ -254,10 +264,13 @@ KFN_DESC(trama_window) {
     return "Opens a window with the view (component function, Trama object, or the path of a .trama page that uses "
            "the program's variables, functions and components). "
            "Options: title, width, height, x, y (where on the desktop), theme, frames, capture (PNG of the last frame), "
-           "max_fps (frames per second limit, animations included), values ({name} of a .trama page), "
+           "max_fps (frames per second limit, animations included), "
+           "vsync (false: do not wait for the monitor), values ({name} of a .trama page), "
            "onframe (function called every frame with {time, dt, frame, x, y, width, height, screen_*}), "
            "class (window class for desktop rules), widget (true or {anchor: \"top right\", margin: 20}: "
            "a desktop widget; for now on Hyprland: floating, on every workspace, without border or focus), "
+           "transparent (true: the desktop shows through where the view paints nothing or a color with opacity, "
+           "like <ui bg-canvas/60>; the blur behind it is up to the desktop), "
            "menu (right-click menu: a list of {label, onselect, enabled} and \"-\" for a line, or a function that "
            "returns one; an element with menu={...} under the pointer replaces it)";
 }
@@ -286,6 +299,30 @@ KFN_FUN(trama_watch) {
         return KV_FALSE;
     }
     return tk_watch_add(kctx_vm(ctx), dc_string_chars(name), fn) ? KV_TRUE : KV_FALSE;
+}
+
+KFN_DESC(trama_measure) {
+    return "Size in pixels of a line of text in the open window: measure(text, {size: 15, font: \"mono\"}) gives "
+           "{width, height}, or null without a window";
+}
+KFN_FUN(trama_measure) {
+    (void)self;
+    (void)ctx;
+    KValue text = kfn_arg(args, 0), options = kfn_arg(args, 1);
+    if (!dc_is_string(text)) {
+        TK_ERROR("trama.measure: the first argument must be a text\n");
+        return KV_NULL;
+    }
+    int size = option_int(options, "size", NULL, 16);
+    const char* font = option_text(options, "font", NULL);
+    float width, height;
+    if (size < 1 || size > 1000 ||
+        !trama_ui_measure_text(dc_string_chars(text), dc_string_len(text), (uint16_t)size,
+                               font && strcmp(font, "mono") == 0, &width, &height)) return KV_NULL;
+    KValue result = dc_tree_new();
+    put_number(result, "width", width);
+    put_number(result, "height", height);
+    return result;
 }
 
 KFN_DESC(trama_replay) {

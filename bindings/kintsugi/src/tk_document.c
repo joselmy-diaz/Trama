@@ -2,6 +2,7 @@
 
 #include "markup_builder.h"
 #include "tk_node.h"
+#include "tk_order.h"
 #include "tk_values.h"
 #include "VMInstruction.h"
 #include "utils/num_cast.h"
@@ -184,7 +185,7 @@ static MarkupNode* build_element(Builder* b, KValue node, bool* ok) {
     attrs->failed = false;
     attrs->builder = b;
     KValue attr_dict = tk_node_attrs(node);
-    if (dc_is_dict(attr_dict)) dc_dict_foreach(attr_dict, collect_attribute, attrs);
+    tk_order_foreach(attr_dict, tk_node_order(node), collect_attribute, attrs);
     if (attrs->failed) {
         locate_error(b, line);
         *ok = false;
@@ -217,33 +218,50 @@ static bool is_text_value(KValue v) {
 
 // Los trozos de texto seguidos desde `children[*i]` (texto, número o
 // booleano), en uno solo: «Hello {name}!» es una frase, no tres líneas. Con el
-// número de su elemento; deja *i en el siguiente que no es texto (o que ya no
-// cabe en este trozo).
+// número de su elemento; deja *i en el siguiente que no es texto.
 static MarkupNode* build_text(Builder* b, KValue children, uint32_t* i, unsigned line, bool* ok) {
-    char text[MARKUP_MAX_VALUE_LENGTH];
-    size_t length = 0;
-    uint32_t first = *i, n = dc_array_len(children);
+    // Casi siempre cabe en `small`; si no, crece (un texto no tiene límite).
+    char small[MARKUP_MAX_VALUE_LENGTH];
+    char* text = small;
+    size_t length = 0, cap = sizeof small;
+    uint32_t n = dc_array_len(children);
+    MarkupNode* node = NULL;
     for (; *i < n; ++*i) {
         KValue child = dc_array_get(children, *i);
         if (kv_is_null(child)) continue;
         if (!is_text_value(child)) break;
-        char piece[MARKUP_MAX_VALUE_LENGTH];
-        if (!tk_value_text(child, piece, sizeof piece)) {
+        char number[64];
+        const char* piece = number;
+        if (dc_is_string(child)) {
+            piece = dc_string_chars(child);
+        } else if (!tk_value_text(child, number, sizeof number)) {
             *ok = set_error(b, "child not supported", dc_kind_name(child));
             locate_error(b, line);
-            return NULL;
+            goto done;
         }
         size_t extra = strlen(piece);
-        if (*i > first && length + extra >= sizeof text) break;
+        if (length + extra >= cap) {
+            size_t grown_cap = (length + extra + 1) * 2;
+            char* grown = realloc(text == small ? NULL : text, grown_cap);
+            if (!grown) {
+                *ok = set_error(b, "out of memory for the document", NULL);
+                goto done;
+            }
+            if (text == small) memcpy(grown, small, length);
+            text = grown;
+            cap = grown_cap;
+        }
         memcpy(text + length, piece, extra);
         length += extra;
     }
     text[length] = '\0';
-    MarkupNode* node = markup_build_text(&b->doc->page.document, text, line);
+    node = markup_build_text(&b->doc->page.document, text, line);
     if (b->doc->page.document.failed) {
         *ok = set_error(b, b->doc->page.document.error, NULL);
         locate_error(b, line);
     }
+done:
+    if (text != small) free(text);
     return node;
 }
 

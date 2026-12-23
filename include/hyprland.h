@@ -75,9 +75,10 @@ bool trama_hypr_available(void);
 
 // Paso 1: reglas para la clase, antes de crear la ventana (width × height:
 // el tamaño que tendrá; 0 si no se sabe). Sin Hyprland, avisa una vez y deja
-// widget->active en false (la ventana es normal).
+// widget->active en false (la ventana es normal). `blur`: que Hyprland
+// desenfoque lo de detrás (una ventana transparente).
 void trama_hypr_widget_begin(TramaHyprWidget *widget, const char *window_class,
-                             unsigned anchor, int margin, int width, int height);
+                             unsigned anchor, int margin, int width, int height, bool blur);
 
 // Paso 2: llamar en cada frame hasta que devuelva true (colocada o se
 // rindió tras unos segundos sin encontrarla).

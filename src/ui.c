@@ -28,12 +28,29 @@ static const char *field_value;               // lo que ve onChange u onSubmit m
 // el de un botón, su clave.
 typedef struct {
     uint64_t key;
+    uint64_t modal;   // el modal en el que está (0: ninguno)
     bool focused;
 } Focusable;
 static Focusable *focusables;
 static size_t focusable_count, focusable_capacity;
 static uint64_t focused_button;
 static uint64_t focus_request;                // el que lo recibe al dibujarse (0: ninguno)
+// El anillo de lo que tiene el foco (trama_ui_focus_ring), por su id de Clay.
+static struct { uint32_t id; Clay_Color color, gap; float width; } focus_ring;
+// Lo que acaba de recibir el foco con el tabulador y los <scroll> en los que
+// está, de fuera adentro: tras el layout se desplazan hasta que se vea.
+#define REVEAL_MAX_SCROLLS 16
+static struct { uint32_t id; uint32_t scrolls[REVEAL_MAX_SCROLLS]; size_t count; } reveal;
+// Los <column modal> que se dibujan, el de arriba el último: el tabulador no
+// sale de él. `origin` tenía el foco al abrirse y lo recupera al cerrarse.
+#define MODAL_MAX 8
+static struct { uint64_t key, origin; bool drawn; } modals[MODAL_MAX];
+static size_t modal_count;
+static uint64_t frame_modal;                  // el de más arriba en este fotograma
+static int16_t frame_modal_z;
+static bool focus_moves;                      // al empezar el siguiente, el foco pasa a focus_next
+static uint64_t focus_next;                   // (0: a nada)
+static uint64_t keys_modal;                   // en qué modal está el onkey (keys_wanted)
 static bool keys_wanted;                      // hay un onkey: el tabulador es suyo (una terminal)
 static const MarkupNode *focused_input_node;
 static TramaScope *focused_input_scope;
@@ -248,6 +265,8 @@ void trama_ui_destroy(void) {
     free(focusables);
     focusables = NULL;
     focusable_count = focusable_capacity = 0;
+    modal_count = 0;
+    focus_moves = false;
     focused_button = 0;
     selected_text_node = NULL;
     selected_text_scope = NULL;
@@ -265,7 +284,14 @@ void trama_ui_destroy(void) {
 
 static void drag_reset(void);
 
+static void modals_reset(void) {
+    modal_count = 0;
+    frame_modal = 0;
+    focus_moves = false;
+}
+
 void trama_ui_reset_page_state(void) {
+    modals_reset();
     last_hover_node = NULL;
     menu_target.found = false;   // su documento ya no está
     selected_text_node = NULL;
@@ -297,7 +323,8 @@ void trama_ui_forget_nodes(void) {
     selection_dragging = false;
     focused_input_node = NULL;
     text_render_state_count = 0;
-    scroll_container_count = 0;
+    // Los <scroll> no se olvidan: son identificadores de Clay, no nodos, y
+    // este fotograma aún tiene que dibujar sus barras (y seguir un arrastre).
     invalidate_responsive_program();
 }
 
@@ -676,6 +703,9 @@ static bool emit_text_run(
     if (!text || !text[0]) {
         return true;
     }
+    // El texto partido en varias líneas ocupa el ancho entero: dentro de él,
+    // cada línea va también a su lado.
+    const char *align = ui_style_attribute(node, "align");
     TramaTextRenderState *state = next_text_state(error, error_size);
     if (!state) return false;
     *state = (TramaTextRenderState) {
@@ -699,7 +729,9 @@ static bool emit_text_run(
         .fontSize = font_size,
         .fontId = text_font_id,
         .wrapMode = CLAY_TEXT_WRAP_WORDS,
-        .textAlignment = CLAY_TEXT_ALIGN_LEFT
+        .textAlignment = !align ? CLAY_TEXT_ALIGN_LEFT
+            : strcmp(align, "center") == 0 ? CLAY_TEXT_ALIGN_CENTER
+            : strcmp(align, "right") == 0 ? CLAY_TEXT_ALIGN_RIGHT : CLAY_TEXT_ALIGN_LEFT
     });
     return true;
 }
@@ -755,36 +787,31 @@ static bool emit_plain_text(
     return true;
 }
 
-static bool get_text_content(
-    const MarkupNode *node,
-    const TramaScope *scope,
-    char *text,
-    size_t text_size,
-    size_t *text_length
-) {
+// El texto de un <text>, a trozos (el de bind o el de sus hijos): copia en
+// `out` lo que hay entre start y end, sin pasar de out_size, y devuelve cuánto
+// mide todo. Con out NULL solo mide. SIZE_MAX: bind sin valor.
+static size_t copy_text_range(const MarkupNode *node, const TramaScope *scope,
+                              size_t start, size_t end, char *out, size_t out_size) {
     const char *binding = markup_get_attribute(node, "bind");
-    if (binding) {
-        const char *value = trama_scope_get(scope, binding);
-        if (!value || strlen(value) >= text_size) {
-            return false;
+    const MarkupNode *child = binding ? NULL : node->children;
+    const char *piece = binding ? trama_scope_get(scope, binding) : child ? child->text : "";
+    if (!piece) return SIZE_MAX;
+    size_t length = 0, used = 0;
+    while (piece) {
+        size_t piece_length = strlen(piece);
+        size_t from = start > length ? start - length : 0;
+        size_t to = end > length ? end - length : 0;
+        if (to > piece_length) to = piece_length;
+        if (out && from < to && used + (to - from) < out_size) {
+            memcpy(out + used, piece + from, to - from);
+            used += to - from;
         }
-        *text_length = strlen(value);
-        memcpy(text, value, *text_length + 1);
-        return true;
+        length += piece_length;
+        child = child ? child->next : NULL;
+        piece = child ? child->text : NULL;
     }
-
-    size_t length = 0;
-    for (const MarkupNode *child = node->children; child; child = child->next) {
-        size_t child_length = strlen(child->text);
-        if (length + child_length >= text_size) {
-            return false;
-        }
-        memcpy(text + length, child->text, child_length);
-        length += child_length;
-    }
-    text[length] = '\0';
-    *text_length = length;
-    return true;
+    if (out && out_size > 0) out[used] = '\0';
+    return length;
 }
 
 static size_t utf8_next_offset(const char *text, size_t length, size_t offset) {
@@ -968,6 +995,7 @@ static const Clay_RenderCommand *find_selectable_text_command(
 typedef struct {
     bool text, button, input, textarea, grid, spacer, separator, row, rect;
     bool video, image, scroll, outlet, container, canvas;
+    bool pressable;   // se pulsa, también con el teclado (is_pressable)
 } ElementKind;
 
 typedef struct {
@@ -1002,6 +1030,15 @@ static ElementKind element_kind(const char *name) {
     k.container = strcmp(name, "ui") == 0 || strcmp(name, "column") == 0 ||
         k.row || k.scroll || k.grid || k.outlet;
     return k;
+}
+
+// Un botón, o lo que tiene onClick. Un contenedor vacío no: es un fondo que
+// se pulsa para cerrar lo que va encima, no algo a lo que ir con el tabulador.
+static bool is_pressable(const MarkupNode *node, const ElementKind *k) {
+    if (k->button) return true;
+    const char *action = markup_get_attribute(node, "onClick");
+    return action && action[0] && !k->input && !k->spacer && !k->separator &&
+           markup_can_focus(node->name) && !(k->container && !node->children);
 }
 
 static ElementStyle default_style(const ElementKind *k) {
@@ -1041,16 +1078,21 @@ static void focus_input(const MarkupNode *node, TramaScope *scope, const char *v
     selection_dragging = false;
 }
 
-// El que sigue al del foco (o el anterior, con mayúsculas); 0 si no hay.
+// El que sigue al del foco (o el anterior, con mayúsculas); 0 si no hay. Con
+// un modal abierto, solo entre los suyos.
 static uint64_t next_focusable(bool backwards) {
-    if (!focusable_count) return 0;
+    uint64_t modal = modal_count ? modals[modal_count - 1].key : 0;
     size_t at = 0;
-    while (at < focusable_count && !focusables[at].focused) at++;
-    if (at == focusable_count) return focusables[backwards ? focusable_count - 1 : 0].key;
-    return focusables[(at + (backwards ? focusable_count - 1 : 1)) % focusable_count].key;
+    while (at < focusable_count && !(focusables[at].focused && focusables[at].modal == modal)) at++;
+    if (at == focusable_count) at = backwards ? 0 : focusable_count - 1;   // sin foco: el primero (o el último)
+    for (size_t i = 0; i < focusable_count; i++) {
+        at = (at + (backwards ? focusable_count - 1 : 1)) % focusable_count;
+        if (focusables[at].modal == modal) return focusables[at].key;
+    }
+    return 0;
 }
 
-static void note_focusable(uint64_t key, bool focused) {
+static void note_focusable(uint64_t key, uint64_t modal, bool focused) {
     if (focusable_count == focusable_capacity) {
         size_t capacity = focusable_capacity ? focusable_capacity * 2 : 32;
         Focusable *grown = realloc(focusables, capacity * sizeof *grown);
@@ -1058,7 +1100,7 @@ static void note_focusable(uint64_t key, bool focused) {
         focusables = grown;
         focusable_capacity = capacity;
     }
-    focusables[focusable_count++] = (Focusable){ key, focused };
+    focusables[focusable_count++] = (Focusable){ key, modal, focused };
 }
 
 // Un clic fuera de un <input> o texto seleccionable quita el foco y la selección.
@@ -1103,6 +1145,7 @@ typedef struct {
     bool between, between_row;
     float between_gap;
     uint32_t placed;       // hijos ya puestos (sin los flotantes)
+    uint64_t modal;        // el modal en el que está (0: ninguno)
 } OpenFrame;
 static OpenFrame open_frames[BACKDROP_MAX];
 static size_t backdrop_depth;
@@ -1122,7 +1165,7 @@ static void backdrop_push(Clay_Color background, float opacity, uint64_t key, bo
     if (backdrop_depth < BACKDROP_MAX) {
         open_frames[backdrop_depth] = (OpenFrame){
             effective, opacity, key, 0, Clay_GetOpenElementId(), outer->z, outer->drag_owner, outer->lifted,
-            replay, false, false, 0.0f, 0,
+            replay, false, false, 0.0f, 0, outer->modal,
         };
     }
     backdrop_depth++;
@@ -1168,7 +1211,7 @@ typedef struct {
     TramaTransition transition;
     MarkupState state;   // del puntero: NONE, HOVER o ACTIVE
     bool focused;        // un campo o un botón con el foco (focus:)
-    bool disabled;       // no responde y se ve a media tinta
+    bool disabled;       // no responde y se ve a media tinta (o como diga disabled:)
     bool has_states;     // ¿lleva algún hover:/active:/focus:?
     // Capa (apply_layer): su zIndex, el drag que pasa a los hijos y lo que
     // se ha movido arrastrándolo (si no es flotante va como translate).
@@ -1202,6 +1245,7 @@ static void motion_set_pointer(Motion *m, bool hovered) {
 // Valor del estado (dragging:, drop:, hover:/active:...) si lo hay; si no, NULL.
 static const char *motion_state_value(const MarkupNode *node, const Motion *m, const char *name) {
     if (!m->has_states) return NULL;
+    if (m->disabled) return markup_get_state_attribute(node, MARKUP_STATE_DISABLED, name);
     if (m->dragging || m->drop_over) {
         const char *value =
             markup_get_state_attribute(node, m->dragging ? MARKUP_STATE_DRAGGING : MARKUP_STATE_DROP, name);
@@ -1235,7 +1279,7 @@ static float motion_opacity(const MarkupNode *node, const Motion *m, float anima
         own = trama_animation_number(m->key, TRAMA_ANIMATED_OPACITY, &m->transition, own);
     }
     own = own < 0.0f ? 0.0f : (own > 1.0f ? 1.0f : own);
-    if (m->disabled) own *= 0.5f;
+    if (m->disabled && !value) own *= 0.5f;
     return own * animated * inherited_opacity();
 }
 
@@ -1990,7 +2034,26 @@ bool trama_ui_key_info(TramaKeyInfo *info) {
         .shift = frame_events->shift_down,
         .alt = frame_events->alt_down,
         .field = focused_input[0] != '\0',
+        .paste = frame_events->paste ? frame_events->paste_text : NULL,
     };
+    return true;
+}
+
+bool trama_ui_wheel_info(float *dx, float *dy) {
+    if (!frame_events || !frame_events->wheel_moved) return false;
+    *dx = frame_events->wheel_delta.x;
+    *dy = frame_events->wheel_delta.y;
+    return true;
+}
+
+bool trama_ui_measure_text(const char *text, size_t length, uint16_t font_size, bool mono,
+                           float *width, float *height) {
+    if (!clay_memory || !measure_text_function || length > INT32_MAX) return false;
+    uint16_t previous = text_font_id;   // puede llamarse a mitad de un fotograma
+    text_font_id = mono ? TRAMA_FONT_MONO : 0;
+    *width = measure_text_prefix(text, length, font_size);
+    *height = measure_line_height(font_size);
+    text_font_id = previous;
     return true;
 }
 
@@ -2121,6 +2184,7 @@ static void apply_layer(const MarkupNode *node, const ElementKind *k, Clay_Eleme
     if (clip && !k->scroll && !k->input && !k->text) {
         d->clip.horizontal = true;
         d->clip.vertical = true;
+        d->clip.fixedView = enter != TRAMA_PRESENCE_EXPAND && enter != TRAMA_PRESENCE_EXPAND_X;
     }
 }
 
@@ -2134,6 +2198,32 @@ static void layer_frame(const Motion *m) {
 }
 
 static void note_cursor(const MarkupNode *node, const ElementKind *k, const Motion *m, bool hovered);
+static void update_focus(const MarkupNode *node, const ElementKind *k, TramaScope *scope, Motion *m);
+static bool dispatch_focus_events(const MarkupNode *node, const ElementKind *k, const Motion *m, TramaScope *scope,
+                                  char *error, size_t error_size);
+// Un campo o un botón con solo texto y poco alto (h-7): si la línea no cabe con
+// su relleno, el de arriba y el de abajo ceden por igual. Si no, el texto
+// quedaría abajo y cortado.
+static void fit_vertical_padding(const MarkupNode *node, const ElementKind *k, ElementStyle *st) {
+    float size = trama_theme_get()->button_text_size;
+    if (k->input && !k->textarea) {
+        size = st->font_size;
+    } else if (k->button) {
+        for (const MarkupNode *child = node->children; child; child = child->next) {
+            if (child->type != MARKUP_NODE_TEXT) return;
+        }
+        (void)ui_style_number(node, "size", size, &size);
+    } else {
+        return;
+    }
+    float sides = st->pad_top + st->pad_bottom;
+    if (st->height <= 0.0f || sides <= 0.0f || size < 1.0f || size > 256.0f) return;
+    float room = fmaxf(0.0f, st->height - measure_line_height((uint16_t)size));
+    if (room >= sides) return;
+    st->pad_top = floorf(st->pad_top * room / sides);
+    st->pad_bottom = room - st->pad_top;
+}
+
 static bool read_element_style(const MarkupNode *node, const ElementKind *k, TramaScope *scope,
                                ElementStyle *st, char *error, size_t error_size);
 static bool build_declaration(const MarkupNode *node, const ElementKind *k, const ElementStyle *st,
@@ -2279,6 +2369,12 @@ static bool colored_emit_row_close(ColoredWalk *walk) {
     return true;
 }
 
+// Una flecha de powerline (U+E0B0 a U+E0BF) sigue el fondo de al lado: es una
+// forma, no una letra, y con otro color no se uniría con él.
+static bool is_powerline(const TramaAnsiPiece *piece) {
+    return piece->length == 3 && memcmp(piece->chars, "\xEE\x82", 2) == 0 && (unsigned char)piece->chars[2] >= 0xB0;
+}
+
 static bool colored_emit_run(ColoredWalk *walk, const TramaAnsiPiece *piece) {
     static const char blank[] = " ";   // un trozo vacío también ocupa su alto
     ColoredEmit *e = (ColoredEmit *)walk;
@@ -2332,7 +2428,7 @@ static bool colored_emit_run(ColoredWalk *walk, const TramaAnsiPiece *piece) {
             paper = swap;
         }
         paper.a = e->color.a;
-        color = trama_color_readable(ink, paper);
+        color = is_powerline(piece) ? ink : trama_color_readable(ink, paper);
         // Clay no da tamaño a un texto que solo son espacios (el cursor
         // sobre una celda vacía): la caja mide al menos el texto y una línea.
         float width = measure_text_prefix(chars, piece->length ? piece->length : 1, e->font_size);
@@ -2342,7 +2438,8 @@ static bool colored_emit_run(ColoredWalk *walk, const TramaAnsiPiece *piece) {
             .backgroundColor = paper,
         });
     } else if (piece->color.kind != TRAMA_ANSI_COLOR_DEFAULT) {
-        color = trama_color_readable(trama_ansi_resolve(piece->color, e->color), backdrop());
+        color = trama_ansi_resolve(piece->color, e->color);
+        if (!is_powerline(piece)) color = trama_color_readable(color, backdrop());
     }
     Clay__OpenTextElement(text, (Clay_TextElementConfig){
         .userData = state,
@@ -2446,6 +2543,7 @@ static bool emit_text_element(const MarkupNode *node, TramaScope *scope, char *e
         return false;
     }
     ElementKind k = { .text = true };
+    k.pressable = is_pressable(node, &k);
     ElementStyle st = default_style(&k);
     Clay_ElementDeclaration declaration;
     Motion motion;
@@ -2455,6 +2553,7 @@ static bool emit_text_element(const MarkupNode *node, TramaScope *scope, char *e
         return false;
     }
     if (!open_element_with_attribute_id(node)) Clay__OpenElement();
+    if (k.pressable) update_focus(node, &k, scope, &motion);
     bool hovered = Clay_Hovered();
     note_cursor(node, &k, &motion, hovered);
     st.text_color = text_color;
@@ -2474,7 +2573,8 @@ static bool emit_text_element(const MarkupNode *node, TramaScope *scope, char *e
     } else if (clicked) {
         clear_focus_and_selection();
     }
-    if (!dispatch_element_events(node, hovered, true, scope, error, error_size)) {
+    if (!dispatch_element_events(node, hovered, true, scope, error, error_size) ||
+        !dispatch_focus_events(node, &k, &motion, scope, error, error_size)) {
         backdrop_pop();
         Clay__CloseElement();
         return false;
@@ -2676,7 +2776,9 @@ static bool read_element_style(const MarkupNode *node, const ElementKind *k, Tra
     else if (k->separator) return read_separator_style(node, st, error, error_size);
     else if (k->rect) return read_rect_style(node, st, error, error_size);
     else ok = read_box_style(node, k, st, error, error_size);
-    return ok && read_padding_sides(node, st, error, error_size);
+    if (!ok || !read_padding_sides(node, st, error, error_size)) return false;
+    fit_vertical_padding(node, k, st);
+    return true;
 }
 
 // ---------------------------------------------------------------- declaración
@@ -2687,7 +2789,12 @@ static Clay_Sizing base_sizing(const MarkupNode *node, const ElementKind *k, con
     if (k->rect || k->image) {
         return (Clay_Sizing){ CLAY_SIZING_FIXED(st->width), CLAY_SIZING_FIXED(st->height) };
     }
-    if (k->text) return (Clay_Sizing){ CLAY_SIZING_FIT(0), CLAY_SIZING_FIT(0) };
+    if (k->text) {   // sin decirlo, lo que mide el texto
+        return (Clay_Sizing){
+            has_width ? ui_style_sizing(node, "width", st->width) : CLAY_SIZING_FIT(0),
+            has_height ? ui_style_sizing(node, "height", st->height) : CLAY_SIZING_FIT(0),
+        };
+    }
     if (k->textarea) {
         // Sin alto: crece con el texto (al menos tres líneas).
         float minimum = 3.0f * st->line_height + st->pad_top + st->pad_bottom;
@@ -2798,7 +2905,7 @@ static bool build_declaration(const MarkupNode *node, const ElementKind *k, cons
         d->layout.childGap = ui_style_attribute(node, "justify") ? 0 : (uint16_t)st->gap;
     }
     d->backgroundColor = st->background;
-    if (boxed && !k->text && !ui_style_alignment(node, &d->layout.childAlignment, error, error_size)) {
+    if (boxed && !ui_style_alignment(node, &d->layout.childAlignment, error, error_size)) {
         return false;
     }
     if (k->input && !k->textarea) d->layout.childAlignment.y = CLAY_ALIGN_Y_CENTER;
@@ -3060,7 +3167,7 @@ static void apply_border(const MarkupNode *node, const ElementKind *k, Clay_Elem
     bool bordered = d->border.width.left > 0;
     bool color_changes = has_state_value(node, m, "border");
     bool width_changes = has_state_value(node, m, "border-width");
-    bool field_focus = (k->input || k->button) && m->focused;
+    bool field_focus = (k->input || k->pressable) && m->focused;
     if (!bordered && !color_changes && !width_changes && !field_focus) return;
 
     Clay_Color base = bordered ? d->border.color
@@ -3076,6 +3183,31 @@ static void apply_border(const MarkupNode *node, const ElementKind *k, Clay_Elem
         MarkupState pointer = m->state == MARKUP_STATE_ACTIVE ? MARKUP_STATE_ACTIVE : MARKUP_STATE_NONE;
         color_text = markup_get_attribute_in_state(node, "border", pointer, true);
         width_text = markup_get_attribute_in_state(node, "border-width", pointer, true);
+    }
+    // Un botón es del color del foco (primary): un borde dentro no se vería.
+    // Lo que se pulsa lleva un anillo por fuera, que se lee sobre lo que
+    // tiene detrás, salvo que focus:border-* diga otra cosa; focus:ring-* lo
+    // cambia (y se lo pone a un campo). Va con la orden del borde: si el
+    // elemento no tiene, uno transparente.
+    const char *ring_color = m->focused ? markup_get_state_attribute(node, MARKUP_STATE_FOCUS, "ring") : NULL;
+    const char *ring_width = m->focused ? markup_get_state_attribute(node, MARKUP_STATE_FOCUS, "ring-width") : NULL;
+    bool own_border = markup_get_state_attribute(node, MARKUP_STATE_FOCUS, "border") ||
+        markup_get_state_attribute(node, MARKUP_STATE_FOCUS, "border-width");
+    if (field_focus && (ring_color || ring_width || (k->pressable && !own_border))) {
+        focus_ring.width = ring_width ? strtof(ring_width, NULL) : 2.0f;
+        focus_ring.gap = backdrop();
+        focus_ring.color = trama_color_readable(theme->input_border_focused, backdrop());
+        if (ring_color) (void)trama_parse_color(ring_color, &focus_ring.color);
+        focus_ring.id = focus_ring.width >= 1.0f ? Clay_GetOpenElementId() : 0;
+    }
+    if (field_focus && k->pressable && !own_border) {
+        field_focus = false;
+        if (!bordered) {
+            base = target = (Clay_Color){ 0, 0, 0, 0 };
+            width = 1.0f;
+        }
+    }
+    if (field_focus) {
         if (!color_text) target = theme->input_border_focused;
         if (!width_text && !ui_style_attribute(node, "border-width")) width = 2.0f;
     } else {
@@ -3093,6 +3225,10 @@ static void apply_border(const MarkupNode *node, const ElementKind *k, Clay_Elem
     }
     uint16_t w = (uint16_t)width;
     d->border.color = target;
+    if (focus_ring.id && focus_ring.id == Clay_GetOpenElementId() && w == 0) {   // border-0
+        w = 1;
+        d->border.color = (Clay_Color){ 0, 0, 0, 0 };
+    }
     d->border.width = (Clay_BorderWidth){ w, w, w, w, 0 };
 }
 
@@ -3258,6 +3394,7 @@ static float apply_motion(const MarkupNode *node, const ElementKind *k, ElementS
     float opacity = motion_opacity(node, m, apply_transform(node, d, m));
     d->backgroundColor = faded(background, opacity);
     d->border.color = faded(d->border.color, opacity);
+    if (m->focused) focus_ring.color = faded(focus_ring.color, opacity);
     if (!k->image && !k->spacer && !k->separator) apply_shadow(node, d, m, opacity);
     if (k->image && opacity < 1.0f) {
         // En <image> y <video> el fondo es el tinte: blanco con alfa = opacidad (render_image_command).
@@ -3278,6 +3415,112 @@ static void note_cursor(const MarkupNode *node, const ElementKind *k, const Moti
     else if (k->button || markup_get_attribute(node, "onClick")) frame_cursor = TRAMA_CURSOR_POINTER;
 }
 
+bool trama_ui_focus_ring(TramaFocusRing *ring) {
+    if (!focus_ring.id) return false;
+    Clay_ElementData element = Clay_GetElementData((Clay_ElementId){ .id = focus_ring.id });
+    if (!element.found) return false;
+    *ring = (TramaFocusRing){ focus_ring.id, element.boundingBox, focus_ring.color, focus_ring.gap, focus_ring.width };
+    return true;
+}
+
+// ---------------------------------------------------------------- modal
+
+// Un contenedor modal ya abierto (con su OpenFrame): lo de dentro es suyo. Si
+// se dibujan varios, manda el de más arriba. Escape, en ese: onClose.
+static bool open_modal(const MarkupNode *node, const Motion *m, TramaScope *scope, char *error, size_t error_size) {
+    if (!ui_style_enabled(node, "modal")) return true;
+    if (backdrop_depth <= BACKDROP_MAX) top_frame()->modal = m->key;
+    if (!frame_modal || m->z >= frame_modal_z) {
+        frame_modal = m->key;
+        frame_modal_z = m->z;
+    }
+    for (size_t i = 0; i < modal_count; i++) {
+        if (modals[i].key == m->key) modals[i].drawn = true;
+    }
+    bool active = modal_count && modals[modal_count - 1].key == m->key;
+    return !active || !frame_events->key_typed || strcmp(frame_events->key_name, "Escape") != 0 ||
+           dispatch_markup_event(node, "onClose", scope, error, error_size);
+}
+
+// Con el fotograma construido: los modales que se abrieron y se cerraron, y a
+// dónde va el foco en el siguiente. Al abrir uno con el ratón (sin foco) no
+// se le da a nada: el tabulador empezará por el primero de dentro.
+static void update_modals(void) {
+    uint64_t origin = 0;
+    bool closed = false;
+    for (size_t i = modal_count; i-- > 0;) {
+        if (modals[i].drawn) continue;
+        if (i + 1 == modal_count) {
+            origin = modals[i].origin;
+            closed = true;
+        } else {
+            modals[i + 1].origin = modals[i].origin;   // el de encima vuelve a donde volvería este
+        }
+        memmove(modals + i, modals + i + 1, (--modal_count - i) * sizeof *modals);
+    }
+    bool known = !frame_modal;
+    for (size_t i = 0; i < modal_count && !known; i++) known = modals[i].key == frame_modal;
+    if (!known && modal_count < MODAL_MAX) {
+        for (size_t i = 0; i < focusable_count && !closed; i++) {
+            if (focusables[i].focused) origin = focusables[i].key;
+        }
+        modals[modal_count].key = frame_modal;
+        modals[modal_count++].origin = origin;
+        focus_next = origin ? next_focusable(false) : 0;
+        focus_moves = true;
+    } else if (closed) {
+        focus_next = origin;
+        focus_moves = true;
+    }
+    if (focus_moves) trama_animation_keep_running();   // que haya un fotograma más
+}
+
+// El elemento abierto recibe el foco: se apunta en qué <scroll> está.
+static void note_reveal(void) {
+    reveal.id = Clay_GetOpenElementId();
+    reveal.count = 0;
+    size_t depth = backdrop_depth < BACKDROP_MAX ? backdrop_depth : BACKDROP_MAX;
+    for (size_t i = 0; i < depth; i++) {
+        for (size_t j = 0; j < scroll_container_count; j++) {
+            if (scroll_container_ids[j].id != open_frames[i].clay_id) continue;
+            if (reveal.count == REVEAL_MAX_SCROLLS) {   // muchos: los más interiores
+                memmove(reveal.scrolls, reveal.scrolls + 1, --reveal.count * sizeof *reveal.scrolls);
+            }
+            reveal.scrolls[reveal.count++] = open_frames[i].clay_id;
+            break;
+        }
+    }
+}
+
+// Tras el layout: mueve cada <scroll> lo justo, de dentro afuera. Se ve en el
+// fotograma siguiente (el desplazamiento se lee al construirlo).
+static void reveal_focus(void) {
+    if (!reveal.id) return;
+    const float margin = 8.0f;   // que se vea también el anillo
+    Clay_ElementData element = Clay_GetElementData((Clay_ElementId){ .id = reveal.id });
+    reveal.id = 0;
+    if (!element.found) return;
+    float top = element.boundingBox.y - margin;
+    float bottom = element.boundingBox.y + element.boundingBox.height + margin;
+    for (size_t i = reveal.count; i-- > 0;) {
+        Clay_ElementId id = { .id = reveal.scrolls[i] };
+        Clay_ScrollContainerData scroll = Clay_GetScrollContainerData(id);
+        Clay_ElementData view = Clay_GetElementData(id);
+        if (!scroll.found || !scroll.scrollPosition || !view.found) continue;
+        float view_top = view.boundingBox.y, view_bottom = view_top + view.boundingBox.height;
+        float shift = 0.0f;
+        if (bottom > view_bottom) shift = view_bottom - bottom;
+        if (top + shift < view_top) shift = view_top - top;   // no cabe: se ve el principio
+        float limit = fmaxf(0.0f, scroll.contentDimensions.height - scroll.scrollContainerDimensions.height);
+        float before = scroll.scrollPosition->y;
+        scroll.scrollPosition->y = fminf(0.0f, fmaxf(-limit, before + shift));
+        shift = scroll.scrollPosition->y - before;
+        if (shift != 0.0f) trama_animation_keep_running();
+        top += shift;
+        bottom += shift;
+    }
+}
+
 // El foco de un campo o un botón: el que pide el tabulador y el que tiene.
 static void update_focus(const MarkupNode *node, const ElementKind *k, TramaScope *scope, Motion *m) {
     if (m->disabled) {
@@ -3287,19 +3530,20 @@ static void update_focus(const MarkupNode *node, const ElementKind *k, TramaScop
     }
     if (focus_request == m->key) {
         focus_request = 0;
-        if (k->button) focused_button = m->key;
+        note_reveal();
+        if (k->pressable) focused_button = m->key;
         else focus_input(node, scope, trama_scope_get(scope, markup_get_attribute(node, "bind")), true);
     }
-    m->focused = k->button ? focused_button == m->key : input_has_focus(node, scope);
-    note_focusable(m->key, m->focused);
+    m->focused = k->pressable ? focused_button == m->key : input_has_focus(node, scope);
+    note_focusable(m->key, top_frame()->modal, m->focused);
 }
 
-// onChange (el campo cambió), onSubmit (Intro en un <input>) y el botón con
-// el foco, que se pulsa con Intro o el espacio.
+// onChange (el campo cambió), onSubmit (Intro en un <input>) y el botón (o
+// lo que tenga onClick) con el foco, que se pulsa con Intro o el espacio.
 static bool dispatch_focus_events(const MarkupNode *node, const ElementKind *k, const Motion *m, TramaScope *scope,
                                   char *error, size_t error_size) {
     if (!m->focused) return true;
-    if (k->button) {
+    if (k->pressable) {
         bool pressed = frame_events->key_pressed &&
             (frame_events->newline || strcmp(frame_events->text_input, " ") == 0);
         return !pressed || dispatch_markup_event(node, "onClick", scope, error, error_size);
@@ -3339,7 +3583,10 @@ static bool emit_layout_element(
     const char *font = ui_style_attribute(node, "font");
     text_font_id = (uint16_t)((font && strcmp(font, "mono") == 0 ? TRAMA_FONT_MONO : 0) |
                               (ui_style_enabled(node, "bold") ? TRAMA_FONT_BOLD : 0));
-    if (markup_get_attribute(node, "onkey")) keys_wanted = true;
+    if (markup_get_attribute(node, "onkey")) {
+        keys_wanted = true;
+        if (top_frame()->modal) keys_modal = top_frame()->modal;
+    }
     place_between(node);
 
     ElementKind k = element_kind(node->name);
@@ -3347,6 +3594,7 @@ static bool emit_layout_element(
         snprintf(error, error_size, "bytecode instruction not valid for <%s>", node->name);
         return false;
     }
+    k.pressable = is_pressable(node, &k);
     if (k.text) return emit_text_element(node, scope, error, error_size);
 
     ElementStyle st = default_style(&k);
@@ -3359,7 +3607,7 @@ static bool emit_layout_element(
     }
     open_element(node, &k);
     motion.disabled = (k.input || k.button) && ui_style_enabled(node, "disabled");
-    if (k.input || k.button) update_focus(node, &k, scope, &motion);
+    if (k.input || k.pressable) update_focus(node, &k, scope, &motion);
     if (k.input && motion.focused) keep_caret_visible(&st, &d);
     if (k.scroll) {
         d.clip = (Clay_ClipElementConfig){
@@ -3385,6 +3633,11 @@ static bool emit_layout_element(
     // deja puesto hasta su CLOSE_ELEMENT).
     backdrop_push(d.backgroundColor, opacity, motion.key, motion.replay);
     layer_frame(&motion);
+    if (k.container && !open_modal(node, &motion, scope, error, error_size)) {
+        backdrop_pop();
+        Clay__CloseElement();
+        return false;
+    }
     if (k.container && ui_style_attribute(node, "justify")) {
         OpenFrame *frame = top_frame();
         frame->between = true;
@@ -3509,12 +3762,20 @@ bool trama_ui_build(
         ? focused_input_scope
         : scope;
     input_changed = false;
+    bool moved = focus_moves;   // se abrió o se cerró un modal (update_modals)
+    if (moved) {
+        clear_input_focus();
+        focused_button = 0;
+        focus_moves = false;
+    }
     bool typing_tab = focused_input[0] && focused_input_multiline;
     if (!process_input_events(events, input_scope, error, error_size)) {
         return false;
     }
-    focus_request = 0;
-    if (events->tab && !typing_tab && !keys_wanted && !events->ctrl_down && !events->alt_down) {
+    focus_request = moved ? focus_next : 0;
+    // El onkey de algo tapado por un modal no se queda con el tabulador.
+    bool tab_free = !keys_wanted || (modal_count && keys_modal != modals[modal_count - 1].key);
+    if (events->tab && !typing_tab && tab_free && !events->ctrl_down && !events->alt_down) {
         focus_request = next_focusable(events->shift_down);
         if (focus_request) {
             clear_input_focus();
@@ -3522,19 +3783,16 @@ bool trama_ui_build(
         }
     }
     focusable_count = 0;
+    focus_ring.id = 0;
+    reveal.id = 0;
     keys_wanted = false;
+    keys_modal = 0;
+    frame_modal = 0;
+    for (size_t i = 0; i < modal_count; i++) modals[i].drawn = false;
     if (events->select_all && selected_text_node && !focused_input[0]) {
-        char content[MARKUP_MAX_VALUE_LENGTH];
-        size_t content_length = 0;
-        TramaScope *selection_scope = selected_text_scope
-            ? selected_text_scope
-            : scope;
-        if (!get_text_content(
-                selected_text_node,
-                selection_scope,
-                content,
-                sizeof(content),
-                &content_length)) {
+        size_t content_length = copy_text_range(selected_text_node,
+            selected_text_scope ? selected_text_scope : scope, 0, 0, NULL, 0);
+        if (content_length == SIZE_MAX) {
             snprintf(error, error_size, "could not select the whole text");
             return false;
         }
@@ -3565,7 +3823,9 @@ bool trama_ui_build(
         responsive_program_breakpoint = breakpoint;
     }
     open_frames_reset();
-    return execute_layout_bytecode(&responsive_program, scope, error, error_size);
+    if (!execute_layout_bytecode(&responsive_program, scope, error, error_size)) return false;
+    update_modals();
+    return true;
 }
 
 bool trama_ui_copy_selection(const TramaScope *scope, char *text, size_t text_size) {
@@ -3598,35 +3858,22 @@ bool trama_ui_copy_selection(const TramaScope *scope, char *text, size_t text_si
     if (!selected_text_node) {
         return false;
     }
-    size_t content_length = 0;
     const TramaScope *selection_scope = selected_text_scope
         ? selected_text_scope
         : scope;
-    if (!get_text_content(
-            selected_text_node,
-            selection_scope,
-            text,
-            text_size,
-            &content_length)) {
-        text[0] = '\0';
-        return false;
-    }
     size_t start = selection_anchor < selection_caret ? selection_anchor : selection_caret;
     size_t end = selection_anchor > selection_caret ? selection_anchor : selection_caret;
+    size_t content_length = copy_text_range(selected_text_node, selection_scope, 0, 0, NULL, 0);
+    if (content_length == SIZE_MAX) {
+        return false;
+    }
     if (end > content_length) {
         end = content_length;
     }
-    if (end <= start) {
-        text[0] = '\0';
+    if (end <= start || end - start >= text_size) {
         return false;
     }
-    size_t selected_length = end - start;
-    if (selected_length >= text_size) {
-        text[0] = '\0';
-        return false;
-    }
-    memmove(text, text + start, selected_length);
-    text[selected_length] = '\0';
+    copy_text_range(selected_text_node, selection_scope, start, end, text, text_size);
     // <text ansi>: la selección empieza en texto real; se copia sin
     // secuencias ni texto virtual.
     if (ui_style_enabled(selected_text_node, "ansi")) trama_ansi_strip(text);
@@ -3636,6 +3883,7 @@ bool trama_ui_copy_selection(const TramaScope *scope, char *text, size_t text_si
 Clay_RenderCommandArray trama_ui_end_frame(float delta_time) {
     Clay_RenderCommandArray commands = Clay_EndLayout(delta_time);
     if (frame_events) dnd_frame_end();
+    reveal_focus();
     if (focused_input_id_found) {
         Clay_ElementData input = Clay_GetElementData(focused_input_id);
         if (input.found) {
@@ -3882,8 +4130,10 @@ bool trama_ui_handle_scrollbar_input(const TramaEventState *events) {
     if (events->mouse_clicked) {
         const TramaScrollbarInfo *hit = NULL;
         for (size_t i = 0; i < count; i++) {
+            // Clay_PointerOver: la barra de algo tapado (un modal) o recortado no se coge.
             if (scrollbars[i].thumb.height > 0.0f &&
-                point_inside_box(events->mouse_position, scrollbars[i].track)) {
+                point_inside_box(events->mouse_position, scrollbars[i].track) &&
+                Clay_PointerOver(scrollbars[i].id)) {
                 hit = &scrollbars[i];
             }
         }
