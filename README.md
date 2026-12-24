@@ -240,7 +240,7 @@ de antes.
   `onkeydown` y `onkeyup`): `key` es el nombre de SDL (`"Return"`, `"A"`,
   `"Up"`), `text` lo escrito y `field` si un campo tiene el foco.
 
-Con el plugin `terminal` de la VM (`docs/vm/TERMINAL.md`) se hace un emulador
+Con el plugin `terminal` (proyecto KintsugiPlugins) se hace un emulador
 de terminal: `terminal.screen` da la pantalla con estas secuencias y
 `terminal.key` traduce el evento de `onkey` (`examples/interfaces/terminal.pz`).
 

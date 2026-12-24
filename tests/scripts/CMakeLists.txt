@@ -1,7 +1,17 @@
 # Pruebas con scripts .pz: Kintsugi (el del SDK) con el plugin recién compilado,
 # sin instalarlo (KINTSUGI_PLUGIN_PATH).
 set(EXAMPLES ${TRAMA_SOURCE_DIR}/examples)
+get_filename_component(_preset ${CMAKE_BINARY_DIR} NAME)
 set(PLUGINS "${CMAKE_BINARY_DIR}/plugins")
+# Con los de KintsugiPlugins se prueban también las terminales en una ventana.
+set(TRAMA_EXTRA_PLUGINS "${TRAMA_SOURCE_DIR}/../KintsugiPlugins/out/build/${_preset}/plugins" CACHE PATH "Carpeta con el plugin terminal, para las pruebas")
+set(NO_TERMINAL)
+if(EXISTS "${TRAMA_EXTRA_PLUGINS}/libterminal.so")
+    string(APPEND PLUGINS ":${TRAMA_EXTRA_PLUGINS}")
+else()
+    set(NO_TERMINAL terminal.pz terminal-tabs.pz)
+    message(STATUS "Sin las pruebas con terminales: falta ${TRAMA_EXTRA_PLUGINS}/libterminal.so")
+endif()
 set(QUIET "KINTSUGI_PLUGIN_PATH=${PLUGINS};ASAN_OPTIONS=detect_leaks=0")
 
 function(trama_script_test name timeout)
@@ -21,7 +31,7 @@ endforeach()
 # Los ejemplos se abren unos fotogramas sin pantalla: no deben dar errores.
 # (board y particles necesitan el demonio: particles se prueba en TramaParticles).
 trama_script_test(TramaExamples 180
-    COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/run_examples.sh ${EXAMPLES}/interfaces ${Kintsugi_CTL} board.pz particles.pz
+    COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/run_examples.sh ${EXAMPLES}/interfaces ${Kintsugi_CTL} board.pz particles.pz ${NO_TERMINAL}
     ENV "SDL_VIDEODRIVER=dummy;TRAMA_FRAMES=3")
 # Scripts con marcado, comparados con su .esperado.
 trama_script_test(TramaLanguage 60
@@ -32,7 +42,7 @@ trama_script_test(TramaParticles 120
             ${EXAMPLES}/interfaces ${CMAKE_CURRENT_SOURCE_DIR}/space)
 # Formularios con el teclado grabado y ventanas con miles de elementos.
 trama_script_test(TramaForms 120
-    COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/forms/run.sh ${Kintsugi_CTL} ${CMAKE_CURRENT_SOURCE_DIR}/forms)
+    COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/forms/run.sh ${Kintsugi_CTL} ${CMAKE_CURRENT_SOURCE_DIR}/forms ${NO_TERMINAL})
 # Lo que captura una función no se puede cambiar con bind.
 trama_script_test(TramaClosureBind 60
     COMMAND ${Kintsugi_CTL} ${CMAKE_CURRENT_SOURCE_DIR}/forms/closure_bind.pz
@@ -54,18 +64,17 @@ trama_script_test(TramaDocumentCheck 60 COMMAND ${Kintsugi_CTL} --check ${EXAMPL
 set_tests_properties(TramaDocumentCheck PROPERTIES PASS_REGULAR_EXPRESSION "Valid document")
 
 # La guía (KintsugiGuide): sus páginas y ejemplos. Alguno usa Karakuri, así que
-# solo se registra si está su plugin, compilado con el mismo preset.
-get_filename_component(_preset ${CMAKE_BINARY_DIR} NAME)
+# solo se registra si está su plugin, compilado con el mismo preset (y el de terminal).
 set(TRAMA_GUIDE_DIR "${TRAMA_SOURCE_DIR}/../KintsugiGuide" CACHE PATH "Carpeta de KintsugiGuide")
 set(TRAMA_KARAKURI_PLUGINS "${TRAMA_SOURCE_DIR}/../Karakuri/out/build/${_preset}/plugins" CACHE PATH "Carpeta con el plugin karakuri, para probar la guía")
-if(EXISTS "${TRAMA_GUIDE_DIR}/tests/pages.sh" AND EXISTS "${TRAMA_KARAKURI_PLUGINS}/libkarakuri.so")
+if(NOT NO_TERMINAL AND EXISTS "${TRAMA_GUIDE_DIR}/tests/pages.sh" AND EXISTS "${TRAMA_KARAKURI_PLUGINS}/libkarakuri.so")
     foreach(_part pages ui)
         trama_script_test(TramaGuide_${_part} 400 COMMAND sh ${TRAMA_GUIDE_DIR}/tests/${_part}.sh ${Kintsugi_CTL})
         set_tests_properties(TramaGuide_${_part} PROPERTIES
             ENVIRONMENT "KINTSUGI_PLUGIN_PATH=${PLUGINS}:${TRAMA_KARAKURI_PLUGINS};ASAN_OPTIONS=detect_leaks=0")
     endforeach()
 else()
-    message(STATUS "Sin las pruebas de la guía: hacen falta ${TRAMA_GUIDE_DIR} y ${TRAMA_KARAKURI_PLUGINS}/libkarakuri.so")
+    message(STATUS "Sin las pruebas de la guía: hacen falta ${TRAMA_GUIDE_DIR}, el plugin terminal y ${TRAMA_KARAKURI_PLUGINS}/libkarakuri.so")
 endif()
 
 # Un aviso de un sanitizer hace fallar también a las que solo miran un texto.

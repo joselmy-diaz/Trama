@@ -49,6 +49,8 @@ out=$(TRAMA_INPUT="$SRC/types_mouse.txt" TRAMA_FRAMES=24 "$CTL" "$SRC/types_mous
 echo "$out"
 check "range, casilla y contraseña con el ratón" 'echo "$out" | grep -qx "volume 51 number 3 ok false pass ñandXú"'
 check "e.field: el range con el foco también es un campo" 'echo "$out" | grep -qxF "fields [false, true, true]"'
+# Con un tercer argumento no está el plugin terminal: esa parte se salta.
+[ $# -lt 3 ] || exit $fails
 TERMINAL_LOG=$(mktemp); export TERMINAL_LOG
 out=$(SHELL=/bin/sh TRAMA_MAX_FPS=30 TRAMA_INPUT="$SRC/terminal.txt" TRAMA_FRAMES=125 "$CTL" "$SRC/terminal.pz" 2>&1)
 echo "$out"; cat "$TERMINAL_LOG"

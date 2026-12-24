@@ -13,8 +13,8 @@ Interfaces escritas dentro del script, con estado que se actualiza solo
 | `tasks.pz` | Lista de tareas mínima: componente, `trama.each`, `trama.watch` y `bind`. |
 | `system-widget.pz` | Widget de escritorio: CPU, memoria, batería y tiempo encendido, leídos de `/proc` y `/sys` con `onframe`. Con `widget` en `trama.window`, en Hyprland sale como widget (flotante, en todos los escritorios, sin borde, en una esquina). |
 | `glass.pz` | Ventana de cristal: `transparent` en `trama.window` y colores con opacidad; el escritorio (Hyprland) desenfoca lo de detrás. |
-| `terminal.pz` | Emulador de terminal mínimo: la shell (o una orden) con el plugin `terminal`, su pantalla en `<text ansi font-mono>`, las teclas con `onkey` y el historial con Shift+RePág. |
-| `terminal-tabs.pz` | Emulador de terminal con pestañas en una ventana transparente: la shell (o `-- orden`) con el plugin `terminal`, ajustada al tamaño de la ventana (`trama.measure`), copiar y pegar, historial con la rueda y tamaño de letra. Los atajos, al principio del archivo. |
+| `terminal.pz` | Emulador de terminal mínimo: la shell (o una orden) con el plugin `terminal` de KintsugiPlugins, su pantalla en `<text ansi font-mono>`, las teclas con `onkey` y el historial con Shift+RePág. |
+| `terminal-tabs.pz` | Emulador de terminal con pestañas en una ventana transparente: la shell (o `-- orden`) con el plugin `terminal` de KintsugiPlugins, ajustada al tamaño de la ventana (`trama.measure`), copiar y pegar, historial con la rueda y tamaño de letra. Los atajos, al principio del archivo. |
 | `code-colors.pz` | Editor con colores de sintaxis (`<textarea colors={...}>`, recalculados con `trama.watch`), pistas virtuales que no están en el archivo y salida de terminal con colores (`<text ansi>`). |
 | `kanban.pz` | Tablero kanban con arrastrar y soltar (`draggable`, `ondrop`, `layout`). |
 | `inputs.pz` | Un formulario con todos los `type` de `<input>`: números, fechas, contraseña, color, casillas y `range`. |
