@@ -1,0 +1,6 @@
+3 wheel 0 -2
+5 down 60 14
+6 up 60 14
+7 key Ctrl+A
+9 key Ctrl+C
+12 key Ctrl+Shift+V

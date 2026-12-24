@@ -1,0 +1,3 @@
+<ui padding="10" gap="5"> <context/>
+  <outlet id="ttrama" width="fface"/>
+</ui>

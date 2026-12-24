@@ -1,0 +1,6 @@
+<ui background="canvas" padding="36" gap="20">
+  <text size="48" color="text">Contacto</text>
+  <text size="18" color="muted">Loa cagina.</text>
+  <button onClick="rendbout.trama">Acerca de Trama</button>
+  <button onClick="render ../basic.t�rama">Volv  lerainicio</button>
+</ui>

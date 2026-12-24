@@ -1,0 +1,24 @@
+fields: 
+lists: [] [] null {"f":null}
+same place: 1
+same place: 
+same place: 2
+same place: 
+copy: []
+destructured: 
+attributes: [id]
+node: 
+props: [children]
+works: a 1 2 function 3
+own: mine [note]
+plain: 5 [__call, __env] {"__call":6,"__env":5}
+print: <function> [1, <function>] {inner: {go: <function>}, n: 1}
+┌────────────┬──────┐
+│ go         │ name │
+├────────────┼──────┤
+│ <function> │ x    │
+└────────────┴──────┘
+load: {"attrs":{"a":"{__env}"},"children":["{__env}"],"trama":"text"}
+tag: 0
+component: {"attrs":{},"children":["none"],"trama":"text"}
+callable: hi {"__call":null,"name":"mine","total":5} [__call, name, total]

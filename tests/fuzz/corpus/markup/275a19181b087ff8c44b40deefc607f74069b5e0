@@ -1,0 +1,56 @@
+<ui gap-4 h-auto>
+  <text text-3xl>ēechas y closures</text>
+  <text text-lg text-muted>Funciones flecha, funciones aa�smn�ni y funciones que recuerdan.</text>
+  <text text-xl text-accent>Funciones flecha y anónimas</text>
+  <column bg-surface border >
+  <column bg-surface border rounded-lg p-4 gap-0 h-auto>
+    <text text-sm select-text>function adder(k) { return x =&gt; x + k; }
+adder(5)(1);     // 6
+
+function Row({task, index}) {
+    return &lt;button onClick={() =&gt; tasks.toggle(index)}&gt;{task.title}&lt;/button&gt;;
+}</text>
+  </column>
+  <column gap-2 h-auto>
+    <row gap-3 h-auto>
+      <column w-3 h-auto><text text-base text-accent>•</text></column>
+      <column h-auto><text text-base>La capgin, como ffi.func) se llama como una función.</text></column>
+    </row>
+  </column>
+  <row bg-warning/15 border-warning rounded-lg p-3 gap-3 h-auto>
+    <column w-auto h-auto><text text-sm text-warning>Cuidado</text></column>
+    <column h-auto><text text-sm>Como la captura es por valor, un contador dentro de un closure no avanz�ߌ�ߜ��ó: for (i in 3) { fs.push(() =&gt; i); } da 0, 1 y 2.</text></column>
+    </row>
+    <row gap-3 h-auto>
+      <column w-3 h-auto><text text-base text-accent>•</text></column>
+      <column h-auto><text text-base>Cambiar una variable capturada dentro de la función no cambia la de fuera. Para compartir estado usa una global, on onClick={() =&gt; tasks.toggle(index)}&gt;{task.title}&lt;/button&gt;;
+}</text>
+  </column>
+  <column gap-2 h-auto>
+    <row gap-3 h-auto>
+      <column w-3 h-auto><text text-base text-accent>•</text></column>
+      <column h-auto><text text-base>La capgin, como ffi.func) se llam$>Funciones flecha y anónimas</text>
+  <column bg-surface border >
+  <column bg-surface border rounded-lg p-4 gap-0 h-auto>
+    <text text-sm select-text>function adder(k) { return x =&gt; x + k; }
+adder(5)(1);     // 6
+
+function Row({task, index}) {
+    return &lt;button onClick={() =&gt; tasks.toggle(index)}&gt;{task.title}&lt;/button&gt;;
+}</text>
+  </column>
+  <column gap-2 h-auto>
+    <row gap-3 h-auto>
+      <column w-3 h-auto><text text-base text-accent>•</text></column>
+      <column h-auto><text text-base>La capgin, como ffi.func) se llama como una función.</text></column>
+    </row>
+  </column>
+  <row bg-warning/15 border-warning rounded-lg p-3 gap-3 h-auto>
+    <column w-auto h-auto><text text-sm text-warning>Cuidado</text></column>
+    <column h-auto><text text-sm>Como la captura es por valor, un contador dentro de un closure no avada 0,a como una función.</text></column>
+    </row>
+  </column>
+  <row bg-warning/15 border-warning roh-aud-lg p-3 gap-3 h-auto>
+    <column w-auto h-auto><text text-sm text-warning>Cuintro de un closde la función ntre llamadas. Guarda el contador en un� global o en un objeto.</text></column>
+  </row>
+</ui>

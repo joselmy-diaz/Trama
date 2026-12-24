@@ -1,0 +1,17 @@
+# close (primer botón), name, dos tareas, save y vuelta atrás
+3 key Tab
+4 key Return
+5 key Tab
+6 type Bob
+8 key Return
+10 key Tab
+12 type first
+14 key Tab
+16 key Tab
+18 key Space
+20 key Shift+Tab
+22 type X
+# un clic en el que está disabled no hace nada
+24 move 40 480
+25 down 40 480
+26 up 40 480

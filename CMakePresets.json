@@ -10,7 +10,9 @@
                 "CMAKE_C_COMPILER": "clang",
                 "CMAKE_CXX_COMPILER": "clang++",
                 "CMAKE_BUILD_TYPE": "Debug",
-                "KINTSUGI_SANITIZER": "address"
+                "KINTSUGI_SANITIZER": "address",
+                "Kintsugi_DIR": "$env{HOME}/Desktop/Kintsugi/out/build/debug-asan",
+                "CMAKE_INSTALL_PREFIX": "${sourceDir}/out/install/${presetName}"
             }
         },
         {
@@ -22,7 +24,9 @@
                 "CMAKE_C_COMPILER": "clang",
                 "CMAKE_CXX_COMPILER": "clang++",
                 "CMAKE_BUILD_TYPE": "Debug",
-                "KINTSUGI_SANITIZER": "thread"
+                "KINTSUGI_SANITIZER": "thread",
+                "Kintsugi_DIR": "$env{HOME}/Desktop/Kintsugi/out/build/debug-tsan",
+                "CMAKE_INSTALL_PREFIX": "${sourceDir}/out/install/${presetName}"
             }
         },
         {
@@ -33,7 +37,37 @@
             "cacheVariables": {
                 "CMAKE_C_COMPILER": "clang",
                 "CMAKE_CXX_COMPILER": "clang++",
-                "CMAKE_BUILD_TYPE": "Release"
+                "CMAKE_BUILD_TYPE": "Release",
+                "Kintsugi_DIR": "$env{HOME}/Desktop/Kintsugi/out/build/release",
+                "KINTSUGI_HARDEN": "OFF",
+                "CMAKE_INSTALL_PREFIX": "${sourceDir}/out/install/${presetName}"
+            }
+        },
+        {
+            "name": "fuzz",
+            "displayName": "Fuzzing (clang + libFuzzer: tests/fuzz)",
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/out/build/${presetName}",
+            "cacheVariables": {
+                "CMAKE_C_COMPILER": "clang",
+                "CMAKE_CXX_COMPILER": "clang++",
+                "CMAKE_BUILD_TYPE": "Debug",
+                "TRAMA_FUZZ": "ON",
+                "TRAMA_WITH_KINTSUGI": "OFF",
+                "CMAKE_INSTALL_PREFIX": "${sourceDir}/out/install/${presetName}"
+            }
+        },
+        {
+            "name": "system",
+            "displayName": "Para instalar en el sistema, con el Kintsugi instalado",
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/out/build/${presetName}",
+            "cacheVariables": {
+                "CMAKE_C_COMPILER": "clang",
+                "CMAKE_CXX_COMPILER": "clang++",
+                "CMAKE_BUILD_TYPE": "Release",
+                "Kintsugi_DIR": "/usr/local/lib/cmake/Kintsugi",
+                "CMAKE_INSTALL_PREFIX": "/usr/local"
             }
         }
     ],
@@ -49,6 +83,14 @@
         {
             "name": "release",
             "configurePreset": "release"
+        },
+        {
+            "name": "fuzz",
+            "configurePreset": "fuzz"
+        },
+        {
+            "name": "system",
+            "configurePreset": "system"
         }
     ],
     "testPresets": [
@@ -74,6 +116,18 @@
             "configurePreset": "release",
             "output": {
                 "outputOnFailure": true
+            }
+        },
+        {
+            "name": "fuzz",
+            "configurePreset": "fuzz",
+            "output": {
+                "outputOnFailure": true
+            },
+            "filter": {
+                "include": {
+                    "label": "fuzz"
+                }
             }
         }
     ]

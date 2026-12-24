@@ -1,0 +1,52 @@
+<ui gap-4 h-auto>
+  <text text-3xl>Lo que todavía no hay</text>
+  <text text-lg text-muted>Para no perder tiempo buscándolo.</text>
+  <column gap-2 h-auto>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-muted>Falta</text></column>
+      <column h-auto><text text-sm text-muted>Mientras tanto</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>switch, try/catch, typeof, class</text></column>
+      <column h-auto><text text-sm>if / else if; comprobar == null.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>Closures por referencia</text></column>
+      <column h-auto><text text-sm>Una global, o un arreglo u objeto compartido.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>a || b que devuelva el valor</text></column>
+      <column h-auto><text text-sm>a ? a : b.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>Valores por defecto en parámetros normales</text></column>
+      <column h-auto><text text-sm>Desestructurar: f({a, b = 2}), o comprobar b == null.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>Índices de texto ("ab"[1])</text></column>
+      <column h-auto><text text-sm>for (c in text) o text.slice(1, 2).</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>Comparar textos con &lt; y &gt;</text></column>
+      <column h-auto><text text-sm>Ordenar con sort() sin función.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>Potencia (x ^ y)</text></column>
+      <column h-auto><text text-sm>Multiplicar, o pow de libm con ffi.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>Comas al final de un arreglo u objeto</text></column>
+      <column h-auto><text text-sm>Quitar la última coma.</text></column>
+    </row>
+    <separator/>
+  </column>
+  <text text-base>Las metas que aún no funcionan están en ejemplos/por-lograr/, cada una con lo que le falta.</text>
+</ui>

@@ -1,0 +1,28 @@
+// Un modal: el tabulador no sale de él, Escape llama a onClose y el foco
+// vuelve al botón que lo abrió. Lo teclea modal.txt.
+!# import "trama"
+var open = false;
+var inner = false;
+var name = "";
+var events = [];
+function log(text) { events.push(text); }
+function App() {
+    return <column p-4 gap-2>
+        <button onClick={() => log("first")}>First</button>
+        <button onClick={() => { log("open"); open = true; }}>Open</button>
+        <button onClick={() => log("last")}>Last</button>
+        {open && <column fixed inset-0 bg-black/50 z-10 onClick={() => { open = false; }}/>}
+        {open && <column modal fixed anchor-center w-80 h-auto p-4 gap-2 bg-surface z-11
+                         onClose={() => { log("close"); open = false; }}>
+            <input bind={name}/>
+            <button onClick={() => { log("inner"); inner = true; }}>More</button>
+            {inner && <column modal fixed anchor-top w-40 h-auto p-4 bg-surface z-12
+                              onClose={() => { log("close inner"); inner = false; }}>
+                <button onClick={() => log("deep")}>Deep</button>
+            </column>}
+        </column>}
+    </column>;
+}
+trama.window(App, {title: "modal", width: 640, height: 520});
+console.log(events.join("; "));
+console.log("name", name);

@@ -1,22 +1,18 @@
 # Trama: interfaces declarativas. Sola (cmake --preset debug-asan) compila sus
-# bibliotecas y sus pruebas, sin nada de Kintsugi. El plugin `trama` de la VM
-# (bindings/kintsugi) lo compila Kintsugi, que incluye esta carpeta
-# (KINTSUGI_TRAMA_DIR): scripts .pz y documentos .trama con kintsugictl.
+# bibliotecas, el programa `trama` y sus pruebas, sin nada de Kintsugi. Si
+# encuentra el SDK de Kintsugi (Kintsugi_DIR), compila además el plugin `trama`
+# de la VM (bindings/kintsugi) y prueba los scripts .pz (tests/scripts).
 cmake_minimum_required(VERSION 3.14)
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     project(Trama C CXX)
     enable_testing()
-    # El mismo nombre que en Kintsugi, que lo fija cuando compila Trama.
-    set(KINTSUGI_SANITIZER "" CACHE STRING "Sanitizer: vacío, address o thread")
-    if(KINTSUGI_SANITIZER STREQUAL "address")
-        add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined)
+    include(cmake/Flags.cmake)
+    option(TRAMA_FUZZ "Compilar los fuzzers de tests/fuzz (clang)" OFF)
+    if(TRAMA_FUZZ)
+        add_compile_options(-fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=undefined
+                            -fno-omit-frame-pointer -O1)
         add_link_options(-fsanitize=address,undefined)
-    elseif(KINTSUGI_SANITIZER STREQUAL "thread")
-        add_compile_options(-fsanitize=thread -fno-omit-frame-pointer)
-        add_link_options(-fsanitize=thread)
-    elseif(KINTSUGI_SANITIZER)
-        message(FATAL_ERROR "KINTSUGI_SANITIZER debe ser vacío, address o thread")
     endif()
 endif()
 
@@ -162,6 +158,24 @@ target_include_directories(trama_app PUBLIC ${SDL2_INCLUDE_DIRS})
 target_link_libraries(trama_app PUBLIC trama_ui ${SDL2_LIBRARIES} ${CMAKE_DL_LIBS} pthread)
 trama_target_warnings(trama_app)
 
+# trama_document: abrir un documento .trama y la orden theme. Lo usan el
+# programa `trama` y el plugin de Kintsugi (bindings/kintsugi).
+add_library(trama_document STATIC src/document_run.c src/theme_command.c)
+target_link_libraries(trama_document PUBLIC trama_app)
+trama_target_warnings(trama_document)
+
+# El programa `trama` (sin Kintsugi). El objetivo se llama trama_cli porque
+# `trama` es el del plugin.
+set(TRAMA_VERSION "1.0.0" CACHE STRING "Versión de Trama (la del programa y la que anuncia el plugin)")
+add_executable(trama_cli src/cli.c)
+set_target_properties(trama_cli PROPERTIES OUTPUT_NAME trama)
+target_link_libraries(trama_cli PRIVATE trama_document m)
+target_compile_definitions(trama_cli PRIVATE TRAMA_VERSION="${TRAMA_VERSION}")
+trama_target_warnings(trama_cli)
+install(TARGETS trama_cli RUNTIME DESTINATION bin)
+
+add_test(NAME TramaCli COMMAND bash ${TRAMA_SOURCE_DIR}/tests/cli.sh $<TARGET_FILE:trama_cli> ${TRAMA_SOURCE_DIR})
+
 trama_add_test(TramaRenderTests tests/render_test.c trama_app)
 trama_add_test(TramaFontTests tests/font_test.c trama_app)
 # Foco con el tabulador (anillo, desplazamiento) y barras debajo de un modal.
@@ -176,3 +190,23 @@ trama_add_test(TramaAppBackendTests tests/app_backend_test.c trama_app)
 trama_add_test(TramaPointerTests tests/pointer_test.c trama_ui)
 target_include_directories(TramaPointerTests PRIVATE ${SDL2_INCLUDE_DIRS})
 target_link_libraries(TramaPointerTests PRIVATE ${SDL2_LIBRARIES} ${CMAKE_DL_LIBS} pthread)
+
+# --- Kintsugi (opcional): el plugin `trama` y las pruebas con scripts --------
+option(TRAMA_WITH_KINTSUGI "Compilar el plugin de Kintsugi si está su SDK" ON)
+if(TRAMA_WITH_KINTSUGI)
+    find_package(Kintsugi CONFIG QUIET)
+    if(NOT Kintsugi_FOUND)
+        message(STATUS "Kintsugi no está (Kintsugi_DIR=${Kintsugi_DIR}): Trama se compila sin su plugin. ${Kintsugi_NOT_FOUND_MESSAGE}")
+    elseif(NOT "${Kintsugi_SANITIZER}" STREQUAL "${KINTSUGI_SANITIZER}")
+        message(WARNING "El Kintsugi de ${Kintsugi_DIR} lleva el sanitizer '${Kintsugi_SANITIZER}' y Trama '${KINTSUGI_SANITIZER}': sin el plugin")
+    else()
+        message(STATUS "Plugin de Kintsugi con ${Kintsugi_DIR}")
+        add_subdirectory(bindings/kintsugi)
+        add_subdirectory(tests/scripts)
+    endif()
+endif()
+
+# --- Fuzzing (preset fuzz): tests/fuzz ---------------------------------------
+if(TRAMA_FUZZ)
+    add_subdirectory(tests/fuzz)
+endif()

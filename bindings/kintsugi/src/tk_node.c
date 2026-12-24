@@ -1,7 +1,7 @@
 #include "tk_node.h"
 
 #include "tk_order.h"
-#include "VMInstruction.h"
+#include "kintsugi_sdk.h"
 
 #include <inttypes.h>
 #include <math.h>
@@ -118,7 +118,7 @@ static bool push_child(KValue out, KValue value, char* error, size_t error_size,
 // Dónde se escribió el elemento (el pc de la llamada a trama.element), para
 // que los errores del documento digan su línea: tk_document_where.
 static void tk_node_mark(struct VM* vm, KValue node) {
-    if (vm && vm->pc > 0 && dc_is_dict(node)) dc_dict_put(node, "at", kv_int((int64_t)vm->pc));
+    if (kvm_position(vm) > 0 && dc_is_dict(node)) dc_dict_put(node, "at", kv_int((int64_t)kvm_position(vm)));
 }
 
 size_t tk_node_at(KValue node) {

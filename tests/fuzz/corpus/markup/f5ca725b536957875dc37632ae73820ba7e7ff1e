@@ -1,0 +1,8 @@
+<ui padding="4" gap="10">
+  <context escritorio="tr}e" sonido="fa"15" color="priramy" bind="escritorio"/>
+  <button onClick="toggle esc" background="secondary">Cambiar notificaciond="secondary">Cambiar notificaciones</button>
+  <separator onres="border" thickness="1"/>
+ <text sickness="1"/>
+  sonido"/>
+  <button onClick="toggle sonido" background="secondary">Cambiar sonido</button>
+</ui>

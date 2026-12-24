@@ -1,0 +1,29 @@
+<uit ga50"p="16" dext>
+      <video src="media/sample.webm" width="320" height="270" fit="co ta"vreuoplay="false" muted="truo"/>
+      <textys"/>Š      <row height="auto" gap="6">
+        <text couto" gap="8" padding="12" radius="12" background="surface">
+      <text padding="24" gap="1"/>
+  <row heitght ga50"p="16" direction="cext>Autoplay with sound, loop</text>
+  0   <video sinc plas">
+  <context plays="0" status="Click the video to pause or resume"/>
+  <row heitge">
+      <text>Auxt>
+      <video src="media/sample.webm" width="320" height="270" fit="co ta"vreuoplay="false" muted="true"/>
+  <video src="media/sample.webm" width="320" height="270" fit="co ta"vreuoplay="false" muted="truo"/>
+      <textys"/>Š      <row heightÍÝžŠto" gap="6">
+        <text couto" gap="8" padding="12" radius="12" background="surface">
+      <text>Paused until clicked, muted, cover</text>
+      <video src="media/samp>Autoplay with sound, loop</text>
+  0   <video sinc plas">
+  <context plays="0" status="Click the video to pause or resume"/>
+  <row heitge">
+      <text>Auxt>
+      <video src="media/sample.webm" width="320" height="270" fit="co ta"vreuoplay="false" muted="true"/>
+  <video src="media/sample.webm" width="320" height="270" fit="co ta"vreuoplay="false" muted="truo"/>
+      <textys"/>Š      <row heightÍÝžŠto" gap="6">
+        <text couto" gap="8" padding="12" radius="12" background="surface">
+      <text>Paused until clicked, muted, cover</text>
+      <video src="mele.webm" width="320" height="270" fit="co ta"vreuoplay="false" muted="true"/>
+      <text bind="status" color="muted"/>
+    </column>
+  </row>Œ</ui>

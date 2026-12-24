@@ -1,8 +1,7 @@
 #include "tk_error.h"
 #include "tk_view.h"
 
-#include "VMInstruction.h"
-#include "kintsugi_vm_api.h"
+#include "kintsugi_sdk.h"
 #include "tk_document.h"
 #include "tk_events.h"
 #include "tk_node.h"
@@ -41,7 +40,7 @@ static TkDocument* render(TkView* view, char* error, size_t error_size) {
     }
     TkDocument* document = tk_document_build(view->vm, node, view->base_path, error, error_size);
     dc_release(node);
-    view->rendered_version = vm_state_version(view->vm);
+    view->rendered_version = kvm_state_version(view->vm);
     return document;
 }
 
@@ -227,7 +226,7 @@ static bool view_update(void* self, TramaDocumentChange* change, char* error, si
         *change = TRAMA_DOCUMENT_CLOSE;
         return true;
     }
-    if (!vm_is_callable(view->view) || vm_state_version(view->vm) == view->rendered_version) return true;
+    if (!vm_is_callable(view->view) || kvm_state_version(view->vm) == view->rendered_version) return true;
 
     char detail[512] = { 0 };
     TkDocument* document = render(view, detail, sizeof detail);

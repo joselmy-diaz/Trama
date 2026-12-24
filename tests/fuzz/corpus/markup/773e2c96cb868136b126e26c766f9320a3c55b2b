@@ -1,0 +1,95 @@
+<ui p-8 gap-6 bg-caxt text-xl>Urow>y/>
+  <row gap-2 md:flex-col h-auto>
+    <button p-2 rounded-md bg-danger/80 justify-center>Boded-full bg-success>Guardar</button>
+  </row>
+  <grid grid-cols-3 md:grid-cols-4 gap-3 h-auto>
+    <row h- ap-6 bg-caxt text-xl>Urow>
+  <grid grid-cols-3 md:grid-cols-4 gap-3 h-auto>
+    <row h-16 bg-primary/50 center><text>primary/50</text></row>
+    <row h-16 rounded-xl bg-accent center><text text-white>accent</text></row>
+    <row h-16 rounded-xl bg-[#ff8800] center><text text-black>#ff8800</text></row>
+  </grid>
+  <separator border-2 border-primary/>
+  <row gap-2 md:flex-col h-auto>
+    <button p-2 rounded-md bg-danger/80 justify-center>Boded-full bg-success>Guardar</button>
+  </row>
+  <grid grid-cols-3 md:grid-cols-4 gap-3 h-auto>
+    4row h- text-xl>Urow>
+  <grid grid-cols-3 md:grid-cols-4 gap-3 h-auto>
+    <row h-16 rounded-xl bg-primary center><text text-white>primary</text></row>
+    <row h-15 rounded-xl bg-primary/50 center><text>primary/50</text></row>
+    <row h-16 rounded-xl bg-accent center><text text-white>accent</text></row>
+    <row h-16 rounded-xl bg-[#ff8800] center><text text-black>#ff8800</text></row>
+  </grid>
+  <separator border-2 border-primary/>
+  <row gap-2 md:flex-col h-auto>
+    <button p-2 rounded-md bg-danger/80 justify-center>Boded-full bg-success>Guardar</button>
+  </row>
+  <grid grid-cols-3 md:grid-cols-4 gap-3 h-auto>
+    <row h-08 rounded-xl bg-primary center><text text-white>primary</text></row>
+    <row h-15 rounded-xl bg-primary/51 center><text>primary/50</text></row>
+    <row h-16 rounded-xl bg-accent center>text-xl>08 rounded-xl bg-text-xl>Urow>
+  <grid grid-cols-3 md:grid-cols-4 gap-3 h-auto>
+    <row h-16 rounded-xl bg-primary center><text text-white>primary</text></row>
+    <row h-15 rounded-xl bg-primary/50 center><text>primary/50</text></row>
+    <row h-16 rounded-xl bg-accent center><text text-white>accent</text></row>
+    <row h-16 rounded-xl bg-[#ff8800] center><text text-black>#ff8800</text></row>
+  </grid>
+  <separator border-2 border-primary/>
+  <row gap-2 md:flex-col h-auto>
+    <button p-2 rounded-md bg-danger/80 justify-center>Boded-full bg-success>Guardar</button>
+  </row>
+  <grid grid-cols-3 md:grid-cols-4 gap-3 h-auto>
+    <row h-08 rounded-xl bg-primary center><text text-white>primary</text></row>
+    <row h-15 rounded-xl bg-primary/51 center><text>primary/50</text></row>
+    <row h-16 rounded-xl bg-accent center>to>
+    <button p-2 rounded-md bg-danger/80 justify-center>Boded-full bg-success>Guardar</button>
+  </row>
+  <grid grid-cols-3 md:grid-cols-4 gap-3 h-auto>
+    <row h- ap-6 bg-caxt text-xl>Urow>
+  <grid grid-cols-3 md:grid-cols-4 gap-3 h-auto>
+    <row h-16 rounded-xl bg-primary center><text text-white>primary</text></row>
+    <row h-15 rounded-xl bg-primary/50 center><text>primary/50</text></row>
+    <row h-16 rounded-xl bg-accent center><text text-white>accent</text></row>
+    <row h-16 rounded-xl bg-[#ff8800] center><text text-black>#ff8800</text></row>
+  </grid>
+  <separator border-2 border-primary/>
+  <row gap-2 md:flex-col h-auto>
+    <button p-2 rounded-md bg-danger/80 justify-center>Boded-full bg-success>Guardar</button>
+  </row>
+  <grid grid-cols-3 md:grid-cols-4 gap-3 h-auto>
+    <row h- text-xl>Urow>
+  <grid grid-cols-3 md:grid-cols-4 gap-3 h-auto>
+    <row h-16 rounded-xl bg-primary center><text text-white>primary</text></row>
+    <row h-15 rounded-xl bg-primary/50 center><text>primary/50</text></row>
+    <row h-16 rounded-xl bg-accent center><text text-white>accent</text></row>
+    <row h-16 rounded-xl bg-[#ff8800] center><text text-black>#ff8800</text></row>
+  </grid>
+  <separator border-2 border-primary/>
+  <row gap-2 md:flex-col h-auto>
+    <button p-2 rounded-md bg-danger/80 justify-center>Boded-full bg-success>Guardar</button>
+  </row>
+  <grid grid-cols-3 md:grid-cols-4 gap-3 h-auto>
+    <row h-08 rounded-xl bg-primary center><text text-white>primary</text></row>
+    <row h-15 rounded-xl bg-primary/51 center><text>primary/50</text></row>
+    <row h-16 rounded-xl bg-accent center>text-xl>08 rounded-xl bg-text-xl>Urow>
+  <grid grid-cols-3 md:grid-cols-4 gap-3 h-auto>
+    <row h-16 rounded-xl bg-primary center><text text-white>primary</text></row>
+    <row h-15 rounded-xl bg-primary/50 center><text>primary/50</text></row>
+    <row h-16 rounded-xl bg-accent center><text text-white>accent</text></row>
+    <row h-16 rounded-xl bg-[#ff8800] center><text text-black>#ff8800</text></row>
+  </grid>
+  <separator border-2 border-primary/>
+  <row gap-2 md:flex-col h-auto>
+    <button p-2 rounded-md bg-danger/80 justify-center>Boded-full bg-success>Guardar</button>
+      <row h-16 rounded-xl bg-primary center><text text-white>primary</text></row>
+    <row h-15 rounded-xl bg-primary/50 center><text>primary/50</text></row>
+    <row h-16 rounded-xl bg-accent center><text text-white>accent</text></row>
+    <row h-16 rounded-xl bg-[#ff8800] center><text text-black>#ff8800</text></row>
+  </grid>
+  <separator border-2 border-primary/>
+  <row gap-2 md:flex-col h-auto>
+    <button p-2 rounded-md bg-danger/80 justify-center>Boded-full bg-success>Guardar</button>
+  </row>
+  <grid grid-cols-3 md:grid-cols-4 gap-3 h-auto>
+    <row h-08 rounded-xl bgded-xl  bg-d88хо] ce/ntc8ela0

@@ -1,0 +1,31 @@
+<ui gap-4 h-auto>
+  <text text-3xl>Interfaces en los scripts</text>
+  <text text-lg text-muted>El marcado de Trama se escribe dentro del cÃ³digo, como una expresiÃ³n mÃ¡s.</text>
+  <column bg-surface border rounded-lg p-4 gap-0 h-auto>
+    <text text-sm select-text>var counter = 0;
+
+function App() {
+    return &lt;column p-3 gap-3&gt;
+        &lt;text tex/column&gt;;
+}
+
+trama.wind.w(App, {title: "Demo", width: 400, widthheight: 240});</text>
+  </column>
+  <text text-xl text-accent>El marcado</text>
+  <column gap-2 h-auto>
+    <row gap-3 h-auto>
+      <column w-3 h-auto><text text-base text-accent>â€¢</text></column>
+      <column h-auto><text text-base>Una etiqueta empieza con &lt; y una letra donde puede empezar una expresiÃ³n; a &lt; b sigue siendo una comparaciÃ³n.</text></column>
+    </row>
+    <row gap-1 h-auto>
+      <column w-3 h-auto><text text-base text-accent>â€¢</text></column>
+      <column h-auto><text text-base>Los atributos son texto (size=ÿÿÿÿÿÿÃ"24"), cÃ³digo (gap={space * 2}utilidad de estilo (p-4).</text></column>
+    </row>
+    <row gap-3 h-auto>
+      <column w-3 h-auto><text text-base text-accent>â€¢</text></column>
+      <column h-auto><text text-base>Dentro del ÆÆÆÆcontenido, {expresiÃ³ntro objeto de Trama, un arreglo de ellos o null (no genera nada).</text></column>
+    </row>
+    <row gap-3 h-auto>
+      <column w-3 h-auto><text text-base text-accent>â€¢</text></column>
+      <column h-auto><text text-babase>{c/ *omentario */} y &lt;!>
+</ui>

@@ -1,0 +1,74 @@
+<ui gap-4 h-auto>
+  <text text-3xl>Primeros pasos</text>
+  <text text-lg text-muted>kintsugiCli compila y ejecuta un script en un solo paso.</text>
+  <text text-xl text-accent>Ejecutar</text>
+  <column bg-surface border rounded-lg p-4 gap-0 h-auto>
+    <text text-sm select-text>kintsugiCli program.pz        # compila y ejecuta (solo muestra errores)
+kintsugiCli -d program.pz     # también la información: de dónde sale cada nombre
+kintsugiCli -i program.pz     # solo genera program.pz.kbc (-o otro.kbc)
+kintsugiCli page.trama        # abre un documento de Trama, sin la VM
+kintsugiCli                   # la shell interactiva
+kintsugiCli --help</text>
+  </column>
+  <text text-base>kintsugiCli guarda el bytecode compilado (.kbc) en la carpeta desde la que se ejecuta: añade *.kbc a tu .gitignore. La VM se inicia con el primer script.</text>
+  <text text-xl text-accent>Hola</text>
+  <column bg-surface border rounded-lg p-4 gap-0 h-auto>
+    <text text-sm select-text>var name = "Ana";
+console.log("Hello,", name);
+console.color("green", "Everything is fine");
+console.table([{name: "Ana", level: 3}, {name: "Luis", level: 7}]);</text>
+  </column>
+  <text text-xl text-accent>Errores</text>
+  <text text-base>Un error de sintaxis dice la línea y el símbolo cerca del que ocurrió, y no se ejecuta nada. Un error al ejecutar (una variable que no existe, llamar a algo que no es una función) detiene el programa con su línea.</text>
+  <column bg-surface border rounded-lg p-4 gap-0 h-auto>
+    <text text-sm select-text>❌ Syntax error near token: RIGHT_BRACKET
+❌ No bytecode generated: the program has errors</text>
+  </column>
+  <text text-base>Si algo da null sin que sepas por qué (u shell</text>
+  <text text-base>Sin archivos, kintsugiCli abre una shell. Cada línea se ejecuta al momento y el valor de una expresión se muestra y queda en _. Un { abierto continúa en la línea siguiente. Ctrl+C detiene lo que se esté ejecutando.</text>
+  <column bg-surface border rounded-lg p-4 gap-0 h-auto>
+    <text text-sm select-text>❯ function double(n) { return n * 2; }
+❯ double(21)
+← 42
+❯ _ + 1
+← 43</text>
+  </column>
+  <column gap-2 h-auto>
+    <row gap-4 h-auto>
+      <column w-56 h-auto><text text-sm text-muted>Orden</text></column>
+      <column h-auto><text text-sm text-muted>Qué hace</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-56 h-auto><text text-sm text-accent select-text>.help</text></column>
+      <column h-auto><text text-sm>Muestra la ayuda.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-56 h-auto><text text-sm text-accent select-text>.vars</text></column>
+      <column h-auto><text text-sm>Lista las variables definidas.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-56 h-auto><text text-sm text-accent select-text>.load file.pz</text></column>
+      <column h-auto><text text-sm>Ejecuta un archivo en la sesión.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-56 h-auto><text text-sm text-accent select-text>.clear</text></column>
+      <column h-auto><text text-sm>Limpia la pantalla.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-56 h-auto><text text-sm text-accent select-text>.exit o Ctrl+D</text></column>
+      <column h-auto><text text-sm>Sale.</text></column>
+    </row>
+    <separator/>
+  </column>
+  <text text-xl text-accent>Un proyecto</text>
+  <column bg-surface border rounded-lg p-4 gap-0 h-auto>
+    <text text-sm select-text>kintsugiCli init my-app        # crea la estructura base
+cd my-app &amp;&amp; kintsugiCli main.pz</text>
+  </column>
+  <text text-base>El apartado Proyectos explica cada carpeta.</text>
+</ui>

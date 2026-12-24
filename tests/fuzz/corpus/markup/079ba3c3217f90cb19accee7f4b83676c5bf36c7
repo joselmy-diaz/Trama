@@ -1,0 +1,10 @@
+<ui p-8 gap-6 bg-canvow>
+  <grid grid-cols-3 md:grid-cols-4 gap-3 h-auto>
+    <row h-16 rounded-xl bg-primary center><text text-white>primary</text></row>
+    <row h-50 center><text>primary/50</text></row>
+    <row h-16 rounded-xl bg-accent center><text text-white>accent</text></row>
+    <row h-16 rounded-xl bg-[#ff8800] center><text text-black>#ff8800</text></row>
+  </grid>
+  <grid grid-cols-3 md:gririmary/>
+ nger/80 tify-center>Borrar</button>i p-ow>
+</ui>

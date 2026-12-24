@@ -1,0 +1,4 @@
+<ui padding="4" gap>
+  <input bheighAind="ciar_sesion"/>
+  <button onckground="secondary">Cambi r preferencia</button>
+</ui>

@@ -1,6 +1,6 @@
 #include "tk_values.h"
 
-#include "VMInstruction.h"
+#include "kintsugi_sdk.h"
 #include "actions.h"
 #include "tk_node.h"
 

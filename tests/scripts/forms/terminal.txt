@@ -1,0 +1,11 @@
+# El ejemplo de terminal: el tamaño, otra pestaña con otra letra y cerrarla
+20 type echo first $(stty size) >> "$TERMINAL_LOG"
+22 key Return
+30 key Ctrl+Shift+T
+32 key Ctrl+=
+50 type echo second $(stty size) >> "$TERMINAL_LOG"
+52 key Return
+70 type exit
+72 key Return
+95 type echo third >> "$TERMINAL_LOG"
+97 key Return

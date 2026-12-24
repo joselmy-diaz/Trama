@@ -1,0 +1,14 @@
+<ui>
+ <image
+    src="im count"/>
+  <image
+    src="sharkcontain�"/>
+  <image
+src="image.png"
+    width  fit="cover"
+    onClick="inc count"/>
+  <image
+    src="shark.jg"
+    fit="contain"/>="43t="24"
+    fit="fill"/>
+</ui>

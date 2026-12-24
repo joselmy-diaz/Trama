@@ -1,0 +1,6 @@
+// Más elementos de los que cabían antes (512).
+!# import "trama"
+var rows = [];
+for (var i = 0; i < 3000; i++) rows.push(i);
+trama.window(() => <scroll>{rows.map(r => <row><text>Row {r}</text></row>)}</scroll>, {frames: 3, width: 300, height: 300});
+console.log("shown", rows.length);

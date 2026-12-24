@@ -1,0 +1,33 @@
+<ui gap-4 h-auto>
+  <text text-3xl>Interfaces en los scripts</text>
+  <text text-lg text-muted>El marcado de Trama se escribe dentro del código, como una expresión más.</text>
+  <column bg-surface border rounded-lg p-4 gap-0 h-auto>
+    <text text-sm select-text>var counter = 0;
+
+function App() {
+    return &lt;column p-6 gap-3&gt;
+        &lt;text text-2xl&gt;Counter: {counter}&lt;/text&gt;
+        &lt;button p-2 rounded-lg onClick={() =&gt; { counter += 1; }}&gt;Add&lt;/button&gt;
+    &lt��������;/column&gt;;
+}
+
+trama.window(App, {title: "Demo", width: 400, height: 240});</text>
+  </column>
+  <text text-xl text-accent>El marcado</text>
+  <column gap-2 h-auto>
+    <row gap-3 h-auto>
+      <column w-3 h-auto><text text-base text-accent>•</text></column>
+      <column h-auto><text text-base>Una etiqueta empieza con &lt; y una letra donde puede empezar una expresión; a &lt; b sigue siendo una comparación.</text></column>
+    </row>
+    <row gap-1 h-auto>
+      <column w-3 h-auto><text text-base text-accent>•</text></column>
+      <column h-auto><text text-base>Los atributos son texto (size=�������"24"), código (gap={space * 2}) o nada: un atributo sin valor vale true (&lt;text selectable&gt;) o es una utilidad de estilo (p-4).</text></column>
+    </row>
+    <row gap-3 h-auto>
+      <column w-3 h-auto><text text-base text-accent>•</text></column>
+      <column h-auto><text text-base>Dentro del contenido, {expresión} inserta un valor: texto, número, otro objeto de Trama, un arreglo de ellos o null (no genera nada).</text></column>
+    </row>
+    <row gap-3 h-auto>
+      <column w-3 h-auto><text text-base text-accent>•</text></column>
+      <column h-auto><text text-babase>{/* comentario */} y &lt;!>
+</ui>

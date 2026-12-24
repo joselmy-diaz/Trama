@@ -1,0 +1,7 @@
+<ui p->
+    <row h-16 rounded-xl bg-primary/50 center><text>primary/50</text></row>
+    <row h-16 rounded-xl bg-accent center><text text-white>accent</text></row>
+    <row h-32 rounded-xl bg-[#ff8800] center><text text-black>#ff8800</text></row>
+1condary justify-center>Cancelar</button>
+  </row>
+</ui>

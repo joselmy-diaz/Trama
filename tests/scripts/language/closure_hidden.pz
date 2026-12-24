@@ -1,0 +1,57 @@
+// Lo que captura una función no se ve ni se cambia desde fuera: quien la
+// recibe solo puede llamarla.
+!# import "trama"
+
+function make() {
+    var state = {allowed: ["a"], count: 0};
+    return {
+        get: () => state.allowed.join(","),
+        add: () => { state.count += 1; return state.count; }
+    };
+}
+var api = make();
+var f = api.get;
+
+console.log("fields:", f.__env, f.__call, f["__env"], f["__e" + "nv"], api.get.__env, make().get.__env);
+console.log("lists:", f.keys(), f.values(), to_json(f), to_json({f: f}));
+for (k in f) { console.log("for:", k); }
+for (var i = 0; i < 300; i += 1) {                        // también en código máquina
+    if (f.__env != null || api.get.__env != null || f["__env"] != null) { console.log("seen at", i); break; }
+}
+// El mismo sitio lee antes de un objeto corriente que sí tiene ese campo.
+for (x in [{__env: 1}, f, {__env: 2}, f]) { console.log("same place:", x.__env); }
+
+var copy = {...f};
+console.log("copy:", copy.keys());
+var {__env, __call} = f;
+console.log("destructured:", __env, __call);
+var node = <row {...f} id="a"/>;
+console.log("attributes:", node.attrs.keys());
+var fake = {trama: "row", attrs: f, children: []};
+var wrapped = <fake id="b"/>;
+console.log("node:", wrapped?.attrs?.__env);
+function Show(props) { console.log("props:", props.keys()); return null; }
+<Show {...f}/>;
+
+console.log("works:", f(), api.add(), api.add(), type(f), [3, 1, 2].map(f).length);
+f.note = "mine";                                          // un campo propio, como siempre
+console.log("own:", f.note, f.keys());
+var plain = {__env: 5, __call: 6};                        // un objeto corriente no cambia
+console.log("plain:", plain.__env, plain.keys(), to_json(plain));
+
+// Lo que se imprime tampoco enseña lo capturado, esté donde esté.
+console.log("print:", api.add, [1, api.add], {n: 1, inner: {go: api.add}});
+console.table([{name: "x", go: api.add}]);
+// Los plugins que leen un campo con un nombre que elige el programa.
+console.log("load:", to_json(trama.load("<text a='{__env}'>{__env}</text>", api.add)));
+var shown = [];
+function note() { var text = "captured"; return () => { shown.push(text); return <text>x</text>; }; }
+var tag = note();
+trama.load("<tag.__call/>");                               // no es un componente
+console.log("tag:", shown.length);
+var ui = trama.components(`<component name="Card" __env="none"><text>{__env}</text></component>`);
+console.log("component:", to_json(ui.Card(api.add)));
+// Un objeto del programa con una función en __call son datos: no pierde nada.
+function hi() { return "hi"; }
+var callable = {__call: hi, name: "mine", total: 5};
+console.log("callable:", callable(), to_json(callable), callable.keys());

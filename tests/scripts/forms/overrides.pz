@@ -1,0 +1,46 @@
+// Entre utilidades gana la última escrita, igual que en un .trama, también
+// con {...props} (tk_order.c). Cada línea: lo escrito y cómo queda.
+!# import "trama"
+function same(name, node, source) {
+    var script = trama.markup(node);
+    var file = trama.markup(trama.parse(source));
+    console.log(name, script == file ? "same" : "DIFFERENT\n" + script + file);
+}
+function Util(props) { return <button w-40 p-4 bg-secondary {...props}/>; }
+function Attr(props) { return <button width="160" padding="16" background="secondary" {...props}/>; }
+function Class(props) { return <button class="w-40 p-4 bg-secondary" {...props}/>; }
+function First(props) { return <button {...props} w-40 p-4 bg-secondary/>; }
+var card = "w-40 p-4 bg-secondary";
+function Dynamic(props) { return <button class={card} {...props}/>; }
+function Flag(props) { return <text>{"border " + props.border + ", class " + props["class"]}</text>; }
+var Node = <button w-40 p-4 bg-secondary/>;
+var red = `<button width="160" padding="4" background="danger"/>`;
+var gray = `<button width="160" padding="16" background="secondary"/>`;
+
+same("colors 1", <button bg-secondary bg-danger/>, `<button bg-secondary bg-danger/>`);
+same("colors 2", <button bg-danger bg-secondary/>, `<button bg-danger bg-secondary/>`);
+same("spacing 1", <button p-4 p-10/>, `<button p-4 p-10/>`);
+same("spacing 2", <button p-10 p-4/>, `<button p-10 p-4/>`);
+same("sides", <button px-4 pl-2/>, `<button px-4 pl-2/>`);
+same("size 1", <rect size-4 h-8/>, `<rect size-4 h-8/>`);
+same("size 2", <rect h-8 size-4/>, `<rect h-8 size-4/>`);
+same("class", <button class="p-4 bg-secondary" p-1/>, `<button class="p-4 bg-secondary" p-1/>`);
+same("condition", <button bg-secondary bg-danger={1 > 2}/>, `<button bg-secondary/>`);
+
+function box(name, node, source) {
+    var text = trama.markup(node), wanted = trama.markup(trama.parse(source));
+    var fields = ["width", "padding", "background"].map(f => `${f}="${(text.split(f + "=\"")[1] ?? "?\"").split("\"")[0]}"`);
+    var expected = ["width", "padding", "background"].map(f => `${f}="${(wanted.split(f + "=\"")[1] ?? "?\"").split("\"")[0]}"`);
+    console.log(name, fields.join(" ") == expected.join(" ") ? "ok" : text);
+}
+box("util", <Util bg-danger p-1/>, red);
+box("attr", <Attr bg-danger p-1/>, red);
+box("class", <Class bg-danger p-1/>, red);
+box("class + class", <Class class="bg-danger p-1"/>, red);
+box("class={}", <Dynamic class="bg-danger p-1"/>, red);
+box("node", <Node bg-danger p-1/>, red);
+box("props first", <First bg-danger p-1/>, gray);
+box("reversed", <Util p-4 p-1 bg-secondary bg-danger/>, red);
+box("null props", <button w-40 p-4 {...null} p-1 bg-danger/>, red);
+box("two spreads", <button w-40 {...{"bg-secondary": true, "p-4": true}} {...{"bg-danger": true, "p-1": true}}/>, red);
+console.log(trama.markup(<Flag border border-primary class="p-1"/>));

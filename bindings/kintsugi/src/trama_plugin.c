@@ -22,12 +22,7 @@
 
 #include "ui.h"
 #include "tk_error.h"
-#include "plugin_autoload.h"
-#include "kintsugi_plugin_api.h"
-#include "kintsugi_vm_api.h"
-#include "logging.h"
-#include "VMInstruction.h"
-#include "utils/num_cast.h"
+#include "kintsugi_sdk.h"
 
 #include "animation.h"
 #include "app.h"
@@ -51,8 +46,8 @@ KFN_PLUGIN_VERSION("0.1.0");
 KFN_PLUGIN_DESC("Declarative interfaces with Trama: markup in scripts, windows and state");
 
 static const char* script_path(KContext* ctx) {
-    VM* vm = kctx_vm(ctx);
-    return vm && vm->file ? vm->file : "";
+    const char* path = kvm_script_path(kctx_vm(ctx));
+    return path ? path : "";
 }
 
 // En el demonio solo valen element, each y watch: las demás leen archivos

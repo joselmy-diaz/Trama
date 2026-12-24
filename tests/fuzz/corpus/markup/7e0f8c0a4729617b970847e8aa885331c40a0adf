@@ -1,0 +1,44 @@
+<ui gap-4 h-auto>
+  <text text-3xl>Operadores</text>
+  <text text-lg text-muted>Aritmética, comparaciólógica, asignación y el condicional.</text>
+  <column gap-2 h-auto>
+    <row gap-4 h-auto>
+      <column w-36 h-auto><text text-sm text-muted>Grupo</text></column>
+      </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-36 h-auto><text text-sm text-accent select-text>Comparación</text></column>
+      <column h-auto><text text-sm>== != &lt; &lt;= &gt; &gt;=. &lt; y &gt; solo comparan números.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-36 h-auto><text text-sm text-accent select-text>Lógicos</text></column>
+      <column h-auto><text text-sm>&amp;&amp; || ! con cortocircuito. Dan true o false: null || "x" es true.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-36 h-auto><text text-sm text-accent select-text>Asignación</text></column>
+      <column h-auto><text text-sm> y o.campo (el índice se evalúa una vez).</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-36 h-auto><text text-sm text-accent select-text>Condicional</text></column>
+      <column h-auto><text text-sm>c ? a : b. Se puede anidar: n &gt; 10 ? "a" : n &gt; 5 ? "b" : "c".</text></column>
+    </row>
+    <separator/>
+  </column>
+  <text text-xl text-accent>Igualdad</text>
+  <text text-base>== compara valores simples y no convierte tipos: "1" == 1 es false. Dos arreglostintos no son iguales aunque tengan lo mismo: [3] == [3] es false.</text>
+  <column bg-surface border rounded-lg p-4 gap-0 h-auto>�    <text text-sm select-text>7 / 4 == 1.75      // la división no trunca
+8 / 4 == 2
+"a" + 1 + 2        // "a12"
+1 + 2 + "a"        // "3a"
+var t = {n: 1};
+t.n += 4;          // 5
+items[i] *= 2;     // i se evalúa una sola vez</text>
+  </column>
+  <row bg-warning/15 border-warning rounded-lg p-3 gap-3 h-auto>
+    <column w-auto h-auto><text text-sm text-warning>Cuidado</text></column>
+    <column h-auto><text text-sm>a || b devuelve true o false, no el valor. Para un valor por defecto usa a ? a : b. Tampoco hay potencia (x ^ y): multiplica o usa pow de libm con ffi.</text></column>
+  </row>
+</ui>

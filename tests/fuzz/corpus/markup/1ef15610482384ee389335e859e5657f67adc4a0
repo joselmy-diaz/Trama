@@ -1,0 +1,39 @@
+<ui gap-4 h-auto>
+  <text text-3xl>Funciones</text>
+  <text text-lg text-muted>Declaraciones, parámetros desestructurados y recursión.</text>
+  <column bg-surface border rounded-lg p-4 gap-0 h-auto>
+    <text text-sm select-text>function add(a, b) {
+    return a + b;
+}
+add(2, 3);     // 5
+add(2);        // b vale null: 2 + null
+
+function fact(n) { return n &lt;= 1 ? 1 : n * fact(n - 1); }</text>
+  </column>
+  <column gap-2 h-auto>
+    <row gap-3 h-auto>
+      <column w-3 h-auto><text text-base text-accent>•</text></column>
+      <column h-auto><text text-base>Se pueden llamar antes de su definición y pasar como valor: var g = add; g(1, 2).</text></column>
+    </row>
+    <row gap-3 h-auto>
+      <column w-3 h-auto><text text-base text-accent>•</text></column>
+      <column h-auto><text text-base>Un parámetro que no se pasa vale null.</text></column>
+    </row>
+    <row gap-3 h-auto>
+      <column w-3 h-auto><text text-base text-accent>•</text></column>
+      <column h-auto><text text-base>La recursión funciona (el límite de llamadas anidadas es 256).</text></column>
+    </row>
+  </column>
+  <text text-xl text-accent>Paráue/false o []). Se usa si el campo falta o vale null.</text>
+  <column bg-surface border rounded-lg p-4 gap-0 h-auto>
+    <text text-sm select-text>function Card({title, size = 12}) {
+    return title + "/" + size;
+}
+Card({title: "hello"});            // "hello/12"
+Card({title: "hi", size: 20});     // "hi/20"</text>
+  </column>
+  <row bg-warning/15 border-warning rounded-lg p-3 gap-3 h-auto>
+    <column w-auto h-auto><text text-sm text-warning>Cuidado</text></column>
+    <column h-auto><text text-sm>Los parámetros normales no admitesestructura un objeto o comprueba b == null.</text></column>
+  </row>
+</ui>

@@ -1,0 +1,64 @@
+<ui gap-4 h-auto>
+  <text text-3xl>Directivas !#</text>
+  <text text-lg text-muted>Se escriben al principio de una línea y se resuelven al compilar.</text>
+  <column gap-2 h-auto>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-muted>Directiva</text></column>
+      <column h-auto><text text-sm text-muted>Qué hace</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>!# include "f.pz"</text></column>
+      <column h-auto><text text-sm>Pega el archivo aquí;.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>!# import "f.pz" in name</text></column>
+      <column h-auto><text text-sm>Carga el archivo con su propio espacio: name.x, name.f().</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>!# connect "module" in name</text></column>
+      <column h-auto><text text-sm>Usa un módulo instalado en el demonio (datos compartidos).</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>!# charget "./data.json" in v</text></column>
+      <column h-auto><text text-sm>Carga un JSON al compilar (ruta relativa al script).</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>!# define NAME valor</text></column>
+      <column h-auto><text text-sm>Una constante de compilación.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>!# permission state.read "home.*"</text></column>
+      <column h-auto><text text-sm>Declara un permiso del plugin daemon.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>!# module</text></column>
+      <column h-auto><text text-sm>El script, instalado, es un módulo del demonio.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>!# export a, f</text></column>
+      <column h-auto><text text-sm>Lo que el archivo deja ver a quien lo importa o conecta.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>!# app</text></column>
+      <column h-auto><text text-sm>El script, instalado, es una app que se abre con kintsugiCli run.</text></column>
+    </row>
+    <separator/>
+  </column>
+  <text text-base>Todas las rutas son relativas al archivo que las escribe, así que el programa funciona lo ejecutes desde donde lo ejecutes. Los nombres en español de antes siguen valiendo: !# importar, !# conectar, !# permiso, !# exportar.</text>
+  <column bg-surface border rounded-lg p-4 gap-0 h-auto>
+    <text text-sm select-text>!# import "./lib/format.pz" in fmt
+!# charget "./data/config.json" in config
+!# define VERSION "1.2"
+
+console.log(config.title, VERSION, fmt.progress(2, 3));</text>
+  </column>
+</ui>

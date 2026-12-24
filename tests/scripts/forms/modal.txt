@@ -1,0 +1,21 @@
+# First, Open: se abre y el foco va al campo
+3 key Tab
+5 key Tab
+7 key Return
+12 type Ana
+# More y, dando la vuelta, el campo y More otra vez
+14 key Tab
+16 key Tab
+18 key Tab
+20 key Return
+# el de dentro: solo Deep
+25 key Tab
+27 key Return
+30 key Escape
+# de vuelta en More
+35 key Return
+40 key Escape
+45 key Escape
+# de vuelta en Open; el siguiente es Last
+50 key Tab
+52 key Return

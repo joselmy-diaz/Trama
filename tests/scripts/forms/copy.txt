@@ -1,0 +1,8 @@
+# Arrastrar sobre "copyme", copiarlo y pegarlo en lo que espera read
+20 down 13 56
+24 move 40 56
+28 move 140 56
+30 up 140 56
+34 key Ctrl+Shift+C
+40 key Ctrl+Shift+V
+44 key Return

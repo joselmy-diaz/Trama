@@ -3,8 +3,8 @@
 
 #include "tk_host.h"
 
-#include "tk_theme_command.h"
-#include "tk_trama_file.h"
+#include "document_run.h"
+#include "theme_command.h"
 
 #ifndef TRAMA_VERSION
 #define TRAMA_VERSION "0.0.0"
@@ -17,7 +17,7 @@
 #endif
 
 static int open_file(const char* path, const TramaHostOpenOptions* options) {
-    TkTramaFileOptions o = { 0 };
+    TramaDocumentRunOptions o = { 0 };
     // Un anfitrión más viejo manda una estructura más corta: los campos que
     // no conoce quedan en cero.
     TramaHostOpenOptions in = { 0 };
@@ -35,7 +35,11 @@ static int open_file(const char* path, const TramaHostOpenOptions* options) {
     o.capture_path = in.capture_path;
     o.screen = in.screen;
     o.max_fps = in.max_fps;
-    return tk_trama_file_run(path, &o);
+    return trama_document_run(path, &o);
+}
+
+static int theme_command(int argc, const char* argv[]) {
+    return trama_theme_command("kintsugictl", argc, argv);
 }
 
 // La capa de la próxima ventana de este hilo (la recoge tk_host_take_layer).
@@ -61,7 +65,7 @@ static const TramaHostApi API = {
     .version = TRAMA_VERSION,
     .features = TRAMA_FEATURES,
     .open_file = open_file,
-    .theme_command = tk_theme_command,
+    .theme_command = theme_command,
     .set_layer = set_layer,
 };
 

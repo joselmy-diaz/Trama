@@ -1,0 +1,24 @@
+<ui padding="16" gap="12" md:gap="20" onkeydown="inc keys">
+  <context count="0" name="" keys="0"/>
+  <row gap="8" height="auto" valign="center">
+    <text size="20" color="primary">Web & "Trama"</text>
+    <spacer width="fill"/>
+    <button id="plus" onClick="inc count" background="success">+1</button>
+    <button id="next" onClick="render web_page2.trama">Next</button>
+  </row>
+  <column height="auto" onClick="inc count" padding="8" radius="10" border="border">
+    <button id="nested" onClick="inc count" width="auto">Nested</button>
+  </column>
+  <text bind="count" selectable="true"/>
+  <input bind="name" placeholder="Your name" width="240"/>
+  <text bind="name"/>
+  <grid columns="2" gap="6">
+    <rect width="20" height="10" color="#FF0000"/>
+    <rect width="20" height="10"/>
+    <rect width="20" height="10"/>
+  </grid>
+  <scroll height="80"><text>scroll</text></scroll>
+  <image src="vector.svg" width="48" fit="cover"/>
+  <video src="video.webm" height="64" loop="true" muted="true"/>
+  <outlet id="panel" src="embedded/generma" height="auto"/>
+</ui>

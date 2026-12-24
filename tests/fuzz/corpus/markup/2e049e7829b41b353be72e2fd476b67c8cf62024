@@ -1,0 +1,5 @@
+<ui padding="8" gap="6">
+  <context name="General"/>
+  <text size="20" color="text">General panel</text>
+  <text bind="name" selectable="true"/>
+</ui>

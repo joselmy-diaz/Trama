@@ -1,0 +1,7 @@
+// Un campo con bind={f.__env} no cambia lo que captura una función.
+!# import "trama"
+function make() { var a = ["kept"]; return () => a; }
+var f = make();
+var form = {name: "x"};
+trama.window(<column><input bind={form.name}/><input bind={f.__env}/></column>);
+console.log("still:", f(), "form:", form.name);

@@ -1,21 +1,23 @@
 # Trama
 
-Trama es el lenguaje de interfaces de Kintsugi. Usa una sintaxis inspirada en HTML, Lemon para analizarla, Clay para calcular layouts y [ThorVG](https://www.thorvg.org) para dibujar (formas, texto, SVG). Funciona dentro de Kintsugi de tres formas:
+Trama es el lenguaje de interfaces de Kintsugi. Usa una sintaxis inspirada en HTML, Lemon para analizarla, Clay para calcular layouts y [ThorVG](https://www.thorvg.org) para dibujar (formas, texto, SVG). Se usa de tres formas:
 
 - **En los scripts `.pz`**, con el marcado escrito dentro del código y estado del script (ver [bindings/kintsugi/README.md](bindings/kintsugi/README.md)).
-- **Documentos `.trama` sueltos**, que abre `kintsugictl` sin iniciar la VM (`kintsugictl archivo.trama`). Las acciones de los eventos (`set`, `inc`, `render`...) las ejecuta Trama.
+- **Documentos `.trama` sueltos**, que abre el programa [`trama`](#el-programa-trama) sin Kintsugi (`trama archivo.trama`), y también `kintsugictl` con las mismas opciones. Las acciones de los eventos (`set`, `inc`, `render`...) las ejecuta Trama.
 - **En el navegador**, con otra Trama que se elige en el import: `!# import "tramaweb"` (ver [Otras Tramas](#otras-tramas)). TramaWeb es un proyecto aparte.
 
 ## Organización del código
 
-El código se agrupa en tres capas, cada una compilada como una biblioteca de CMake, más el puente con Kintsugi:
+El código se agrupa en capas, cada una compilada como una biblioteca de CMake, más el programa `trama` y el puente con Kintsugi:
 
 | Capa | Objetivo | Archivos | Dependencias |
 |------|----------|----------|--------------|
 | Lenguaje | `trama_core` | `markup.c`, `markup_parser.c`, `actions.c`, `layout_bytecode.c`, `theme.c` | ninguna (solo libc) |
 | Interfaz | `trama_ui` | `page.c`, `ui.c`, `clay_impl.c`, `media.c`, `video.c` | `trama_core`, Clay, ThorVG, FFmpeg (opcional) |
 | Aplicación | `trama_app` | `app.c`, `backend_sdl.c`, `audio_sdl.c`, `renderer_thorvg.c`, `png_writer.c` | `trama_ui`, SDL2 |
-| Kintsugi | `trama_documento`, `trama_kintsugi`, plugin `trama` | `bindings/kintsugi/` | `trama_app`, VM (solo el plugin) |
+| Documentos | `trama_document` | `document_run.c`, `theme_command.c` | `trama_app` |
+| Programa | `trama_cli` (binario `trama`) | `cli.c` | `trama_document` |
+| Kintsugi | `trama_kintsugi`, plugin `trama` | `bindings/kintsugi/` | `trama_document`, VM |
 
 - `src/markup.c` y `src/markup_parser.c`: lexer, árbol de nodos y parser Lemon (generado desde `parser/markup_parser.y`).
 - `src/actions.c`: contexto de variables y lenguaje de acciones de los eventos.
@@ -30,10 +32,13 @@ El código se agrupa en tres capas, cada una compilada como una biblioteca de CM
 - `src/media.c`: carga de imágenes (PNG, SVG y, si se compilaron, JPEG y WebP) y videos; la web usa su propio cargador.
 - `src/video.c`: reproductor con FFmpeg (un hilo de decodificación por video, audio mezclado a 48 kHz).
 - `src/renderer_thorvg.c`: medición de texto y renderizado de Clay con ThorVG, escalado para pantallas HiDPI.
+- `src/document_run.c`: abre, valida o captura un documento `.trama` suelto (`trama_document_run`).
+- `src/theme_command.c`: la orden `theme` (`trama_theme_command`), de `trama` y de `kintsugictl`.
+- `src/cli.c`: el programa `trama` (opciones y ayuda).
 - `src/png_writer.c`: capturas en PNG, BMP o QOI.
 - `cmake/ThorVG.cmake`: usa ThorVG del sistema (`thorvg-1`) o descarga la versión 1.1.4 y la compila.
 - `include/`: encabezados públicos e interfaces entre módulos.
-- `tests/`: pruebas de las bibliotecas (`ctest`). Los ejemplos están en `examples/` y las pruebas con scripts `.pz` en `tests/` de Kintsugi (`TramaEjemplos`, `TramaGuia`, `TramaVariantes`...).
+- `tests/`: pruebas de las bibliotecas (`ctest`). Los ejemplos están en `examples/` y las pruebas con scripts `.pz` en `tests/scripts/` (`TramaExamples`, `TramaForms`, `TramaVariants`...).
 - `libs/clay/`: copia de Clay (`clay.h` y su licencia). Un solo parche, para que pese menos: dos `#ifndef CLAY_DISABLE_DEBUG_VIEW` alrededor de las llamadas a `Clay__RenderDebugView` en `Clay_EndLayout` (`clay_impl.c` lo define). Al actualizar Clay hay que volver a ponerlos (busca `Trama:` en `clay.h`).
 
 Los archivos `.trama` siguen siendo el formato editable. Antes de renderizar, Trama los compila a un bytecode interno de operaciones de apertura, dibujo y cierre de elementos; el intérprete consume ese programa para construir el layout.
@@ -127,7 +132,7 @@ en textos y atributos, y `<slot/>` es donde van los hijos del uso.
   y `trama.load("pagina.trama", valores)` ([Trama en los scripts](bindings/kintsugi/README.md#un-programa-que-ejecuta-archivos-trama)).
 
 Prueba: `TramaMarkupTests` (`test_components`) y los ejemplos de
-`examples/` (`TramaEjemplos`).
+`examples/` (`TramaExamples`).
 
 ## Editar texto: `<input>` y `<textarea>`
 
@@ -176,7 +181,7 @@ script (`bind={code}`) no hay límite; en un `.trama`, las variables de
 - `checkbox` y `range` toman de `color` (`text-success`) el de lo marcado.
 - En un `.trama`, las variables de `<context>` siempre son texto (`"true"`, `"5"`).
 
-Pruebas: `TramaInputTypeTests` y `TramaFormularios` (`types.pz`, `types_mouse.pz`).
+Pruebas: `TramaInputTypeTests` y `TramaForms` (`types.pz`, `types_mouse.pz`).
 
 ## Texto con colores: `<textarea colors>` y `<text ansi>`
 
@@ -407,8 +412,9 @@ TramaWeb). En los dos casos se escribe `trama.window(...)`, `trama.state`...
   (`plugin_autoload_switch`). Mandan sobre el import, por este orden,
   `--trama` y `KINTSUGI_TRAMA`; luego vienen `kintsugictl trama use` y la de
   siempre.
-- Las variantes están en `PLUGIN_VARIANTS` (`Interpreter/src/Modules.c`):
-  añadir otra es una línea. Prueba: `TramaVariantes` (`tests/variantes/`).
+- Las variantes están en `bindings/kintsugi/trama.plugin`, que se instala con
+  el plugin y lee el compilador: añadir otra es una línea. Prueba:
+  `TramaVariants` (`tests/scripts/variants/`).
 
 **Contrato** que cumple una Trama distinta (`PLUGINS_DIR/libNOMBRE.so`):
 
@@ -430,26 +436,41 @@ Es un proyecto aparte de Kintsugi. Sola compila las bibliotecas y sus pruebas, s
 cmake --preset debug-asan && cmake --build --preset debug-asan && ctest --preset debug-asan
 ```
 
-(también `debug-tsan` y `release`). El plugin `trama` lo compila Kintsugi, que incluye esta carpeta: `~/Desktop/KintsugiProjects/Trama` o la de `-DKINTSUGI_TRAMA_DIR=/ruta`. `include/trama_host.h` y `include/trama_layer.h` son el contrato con Kintsugi, que guarda una copia en su `include/trama/`: si cambian, hay que copiarlas (lo comprueban sus pruebas `TramaContrato_*`).
+(también `debug-tsan` y `release`). Si está el [SDK de Kintsugi](bindings/kintsugi/README.md), compila además el plugin `trama` y prueba los scripts `.pz`. Los presets lo buscan en `~/Desktop/Kintsugi/out/build/<preset>`; otro, con `-DKintsugi_DIR=/ruta`, y sin él, con `-DTRAMA_WITH_KINTSUGI=OFF`. Para dejar el plugin en ese Kintsugi:
 
-Las rutas `docs/` y `tests/lenguaje`, `tests/variantes`, `tests/rendimiento`... que se citan aquí son de Kintsugi.
+```sh
+cmake --install out/build/release
+```
 
-ThorVG se usa del sistema si está instalado y, si no, CMake lo descarga y lo compila. La ventana necesita SDL2 (sin SDL2 no se compila `trama_app` ni el plugin) y el video, FFmpeg (`libavformat`, `libavcodec`, `libswscale`, `libswresample`); sin FFmpeg Trama funciona igual, pero `<video>` da un error al abrir el documento (`-DTRAMA_WITH_VIDEO=OFF` lo desactiva a propósito).
+El preset `system` compila para el Kintsugi instalado en `/usr/local`. Fuzzing: preset `fuzz` (`tests/fuzz`).
+
+`include/trama_host.h` y `include/trama_layer.h` son el contrato con Kintsugi, que guarda una copia en su `kit/trama-api/` y la da con el SDK: si cambian, hay que copiarlas (lo comprueban `TramaContract_*`).
+
+Las rutas `docs/`, `tests/lenguaje` y `tests/rendimiento` que se citan aquí son de Kintsugi.
+
+ThorVG se usa del sistema si está instalado y, si no, CMake lo descarga y lo compila. La ventana necesita SDL2 (sin SDL2 no se compila `trama_app`, el programa `trama` ni el plugin) y el video, FFmpeg (`libavformat`, `libavcodec`, `libswscale`, `libswresample`); sin FFmpeg Trama funciona igual, pero `<video>` da un error al abrir el documento (`-DTRAMA_WITH_VIDEO=OFF` lo desactiva a propósito).
 
 Para que pese menos: `-DTRAMA_IMAGE_JPG=OFF` y `-DTRAMA_IMAGE_WEBP=OFF` quitan esos lectores de imágenes (unos 140 KB menos entre los dos; `<image>` los rechaza con un mensaje). Solo afectan cuando ThorVG se compila aquí. Con el ThorVG del sistema, `libtrama.so` pesa unos 400 KB menos y ThorVG se comparte: es la forma recomendada de empaquetar. En release, `KINTSUGI_SMALL` (activado) quita al enlazar lo que nadie usa. Para medir: `tests/rendimiento/tamano.sh`.
 
-Desde la raíz de Kintsugi:
+### El programa `trama`
+
+Abre documentos `.trama` y cambia el tema del usuario sin Kintsugi. Queda en
+`out/build/<preset>/trama` y `cmake --install` lo pone en `bin/`:
 
 ```sh
-cmake --preset debug-asan && cmake --build --preset debug-asan
-ctest --preset debug-asan
-
-kintsugictl examples/basic.trama --size 1280x720
-kintsugictl examples/basic.trama --theme themes/nord.conf
-kintsugictl examples/basic.trama --check  # solo valida
-kintsugictl examples/basic.trama --frames 3 --capture captura.png
-kintsugictl examples/basic.trama --screen  # pantalla completa; sin escritorio, con KMS/DRM
+trama examples/basic.trama --size 1280x720
+trama examples/basic.trama --theme themes/nord.conf
+trama examples/basic.trama --check  # solo valida
+trama examples/basic.trama --frames 3 --capture captura.png
+trama examples/basic.trama --max-fps 30
+trama examples/basic.trama --screen  # pantalla completa; sin escritorio, con KMS/DRM
+trama theme set nord  # el tema del usuario (ver Personalización de colores)
+trama --help
 ```
+
+`kintsugictl` acepta las mismas opciones y la misma orden `theme`. Con un
+error (una opción que no existe, un valor que no vale, un documento mal
+escrito) lo explica en stderr y sale con 1. Prueba: `TramaCli` (`tests/cli.sh`).
 
 `--screen` (y `trama.screen` en los scripts) abre el documento a pantalla
 completa. Si no hay escritorio (ni `DISPLAY` ni `WAYLAND_DISPLAY`), dibuja
@@ -457,7 +478,7 @@ directo en la tarjeta gráfica con KMS/DRM, sin X ni Wayland: desde una
 consola de texto, un kiosco o un instalador. `Ctrl+Q` la cierra. Ver
 [Trama en los scripts](bindings/kintsugi/README.md#sin-escritorio-tramascreen).
 
-`kintsugictl archivo.trama` abre el documento sin iniciar la VM. Sin `--size`, la ventana se abre maximizada y es redimensionable. `--capture archivo.png` guarda el último frame al cerrar la ventana (el formato sale de la extensión: PNG, BMP o QOI; la captura tiene los píxeles reales de la pantalla, el doble en una pantalla HiDPI con escala 2); junto con `--frames N` sirve para capturar una pantalla sin intervenir. Desde un script `.pz` se usa la opción `captura` de `trama.window` o las variables `TRAMA_FRAMES` y `TRAMA_CAPTURE`. Para probar con el ratón sin tener uno (pulsar, arrastrar, agrandar), `TRAMA_INPUT=archivo` lo reproduce desde un archivo, una línea por paso: `fotograma move|down|up x y` o `fotograma wheel dx dy`, y el teclado con `fotograma key NOMBRE` (`Tab`, `Shift+Tab`, `Ctrl+Shift+V`, `Return`, `Space`...) o `fotograma type texto` (`#` empieza un comentario); mientras dura, el ratón de verdad no cuenta (`load_input_script` en `app.c`). `vm.run` no se lo pasa a los programas que lanza.
+Sin `--size`, la ventana se abre maximizada y es redimensionable. `--capture archivo.png` guarda el último frame al cerrar la ventana (el formato sale de la extensión: PNG, BMP o QOI; la captura tiene los píxeles reales de la pantalla, el doble en una pantalla HiDPI con escala 2); junto con `--frames N` sirve para capturar una pantalla sin intervenir. Desde un script `.pz` se usa la opción `captura` de `trama.window` o las variables `TRAMA_FRAMES` y `TRAMA_CAPTURE`. Para probar con el ratón sin tener uno (pulsar, arrastrar, agrandar), `TRAMA_INPUT=archivo` lo reproduce desde un archivo, una línea por paso: `fotograma move|down|up x y` o `fotograma wheel dx dy`, y el teclado con `fotograma key NOMBRE` (`Tab`, `Shift+Tab`, `Ctrl+Shift+V`, `Return`, `Space`...) o `fotograma type texto` (`#` empieza un comentario); mientras dura, el ratón de verdad no cuenta (`load_input_script` en `app.c`). `vm.run` no se lo pasa a los programas que lanza.
 
 Los documentos `.trama` se leen al abrirlos: se pueden editar y volver a abrir sin recompilar. La ventana abierta no se recarga automáticamente.
 
@@ -519,14 +540,14 @@ El tema se arma por capas; cada una cambia solo lo que dice:
 2. El de la app: `trama.window(App, {theme: "nord"})` (un preset o un archivo `.conf`).
 3. El del usuario, que manda sobre la app: `--theme` (un preset o un archivo), si no `TRAMA_THEME`, si no `$XDG_CONFIG_HOME/trama/theme.conf` (o `~/.config/trama/theme.conf`).
 
-El del usuario se cambia con `kintsugictl theme`, y **las ventanas abiertas lo aplican al momento** (revisan el archivo cada medio segundo; si a medio guardar no vale, se queda el de antes):
+El del usuario se cambia con `trama theme` (o `kintsugictl theme`, que hace lo mismo), y **las ventanas abiertas lo aplican al momento** (revisan el archivo cada medio segundo; si a medio guardar no vale, se queda el de antes):
 
 ```sh
-kintsugictl theme                       # el tema actual y los presets
-kintsugictl theme set light             # un preset
-kintsugictl theme set primary "#ff8800" # un color (o un tamaño: text_size 20)
-kintsugictl theme unset primary         # vuelve al del preset
-kintsugictl theme reset                 # borra el tema del usuario: cada app usa el suyo
+trama theme                       # el tema actual y los presets
+trama theme set light             # un preset
+trama theme set primary "#ff8800" # un color (o un tamaño: text_size 20)
+trama theme unset primary         # vuelve al del preset
+trama theme reset                 # borra el tema del usuario: cada app usa el suyo
 ```
 
 El archivo es de líneas `clave=valor`. `preset` elige la base; el resto de las claves cambian un color (`#RRGGBB` o `#RRGGBBAA`) o un tamaño:
@@ -536,7 +557,7 @@ preset=nord
 primary=#ff8800
 ```
 
-Presets oscuros: `default`, `dracula`, `nord`, `tokyo-night`, `catppuccin-mocha` y `solarized-dark`. Claros: `light`, `catppuccin-latte` y `solarized-light`. Hay archivos listos en `themes/` (`kintsugictl examples/basic.trama --theme themes/nord.conf`).
+Presets oscuros: `default`, `dracula`, `nord`, `tokyo-night`, `catppuccin-mocha` y `solarized-dark`. Claros: `light`, `catppuccin-latte` y `solarized-light`. Hay archivos listos en `themes/` (`trama examples/basic.trama --theme themes/nord.conf`).
 
 Los colores base son `canvas`, `text`, `muted`, `surface`, `primary`, `secondary`, `accent`, `success`, `warning`, `danger` y `border`. Los de botones, campos, menús y el visor de fotogramas salen de ellos (al cambiar `primary` cambian también `button`, `button_hover`...; el texto de los botones es el claro o el oscuro del tema, el que más contraste; `input_border` es `border` acercado a `text` hasta que da 3:1 con `canvas` y `surface`). También se pueden cambiar uno a uno: `button_text`, `input_text`, `input_placeholder`, `context_header`, `context_text`, `context_text_hover`, `inspector_title`, `inspector_line`...
 

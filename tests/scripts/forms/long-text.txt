@@ -1,0 +1,10 @@
+4 move 100 60
+5 down 100 60
+6 move 200 60
+7 up 200 60
+9 key Ctrl+A
+11 key Ctrl+C
+13 move 100 20
+14 down 100 20
+15 up 100 20
+17 key Ctrl+V

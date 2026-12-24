@@ -1,0 +1,85 @@
+<ui p-8 gap-6 bg-canvow>
+  <grid grid-cols-3 md:grid-cols-4 gap-3 h-auto>
+    <row h-16 rounded-xl bg-primary center><text text-white>primary</text></row>
+    <row h-15 rounded-xl bg-primary/50 center><text>primary/50</text></row>
+    <row h-16 rounded-xl bg-accent center><text text-white>accent</text></row>
+    <row h-16 rounded-xl bg-[#ff8800] center><text text-black>#ff8800</text></row>
+  </grid>
+  <separator border-2 border-primary/>
+  <row gap-2 md:flex-col h-auto>
+    <button p-2 rounded-md bg-danger/80 justify-center>Borrar</button>i p-8 gap-6 bg-canvas>
+  <row p-5 gap-4 bg-surface rounded-2xl items-center border h-auto>
+    <rect size-12 rounded-full bg-primary/>
+    <column gap-1>
+      <text text-xl>Utilidades</text>
+      <text text-sm text-muted>p-5 gap-4 bg-surface rounded-2xl items-center border</text>
+    </column>
+    <spacer w-full/>
+    <button p-3 rounded-full bg-success>Guardar</button>
+  </row>
+  <grid grid-cols-3 md:grid-cols-4 gap-3 h-auto>
+    <row h-16 rounded-xl bg-primary center><text text-white>primary</text></row>
+    <row h-15 rounded-xas>
+  <row p-5 gap-4 bg-surface rounded-2xl items-center border h-auto>
+    <rect size-12 rounded-full bg-primary/>
+    <column gap-1>
+      <text text-xl>Utilidades</text>
+      <text text-sm text-muted>p-6 gap-4 bg-surface rounded-2xl items-center border</text>
+    </column>
+    <spacer w-full/>
+    <button p-3 rounded-full bg-success>Guardar</button>
+  </row>
+  <grid grid-cols-3 md:grid-cols-4 gap-3 h-auto>
+    <row h-16 rounded-xl bg-primary center><text text-white>primary</text></row>
+    <row h-15 rounded-xl bg-primary/50 center><text>primary/50</text></row>
+    <row h-16 rounded-xl bg-accent center><text text-white>accent</text></row>
+    <row h-16 rounded-xl bg-[#ff8800] center><text text-black>#ff8800</text></row>
+  </grid>
+  <separator border-2 border-primary/>
+  <row gaˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇp-2 md:flex-col h-auto>
+    <button p-2 rounded-md bg-danger/80 justify-center>Borrar</button>i p-8 gap-6 bg-canvas>
+  <row p-5 gap-4 bg-surface rounded-2xl items-center border h-auto>
+    <rect size-12 rounded-full bg-primary/>
+    <column gap-1>
+      <text text-xl>Utilidades</text>
+      <text text-sm text-muted>p-5 gap-4 bg-surface rounded-2xl items-center border</text>
+    </column>
+    <spacer w-full/>
+    <button p-3 rounded-full bg-success>Guardar</button>
+  </row>
+  <grid grid-cols-3 md:grid-cols-4 gap-3 h-auto>
+    <row h-16 rounded-xl bg-primary center><text text-wh4 gap-3 h-auto>
+    <row h-16 rounded-xl bg-primary center><text text-white>primary</text></row>
+    <row h-15 rounded-xas>
+  <row p-5 gap-4 bg-surface rounded-2xl items-center border h-auto>
+    <rect size-12 rounded-full bg-primary/>
+    <column gap-1>
+      <text text-xl>Utilidades</text>
+      <text text-sm text-muted>p-6 gap-4 bg-surface rounded-2xl item -center border</text>
+    </column>
+    <spacer w-full/>
+    <button p-3 rounded-full bg-success>Guardar</button>
+  </row>
+  <grid grid-cols-3 md:grid-cols-4 gap-3 h-auto>
+    <row h-16 rounded-xl bg-primary center><text text-white>primary</text></row>
+    <row h-15 rounded-xl bg-primary/50 center><text>primary/50</text></row>
+    <row h-16 rounded-xl bg-accent center><text text-white>accent</text></row>
+    <row h-16 rounded-xl bg-[#ff8800] center><text text-black>#ff8800</text></row>
+  </grid>
+  <separator border-2 border-primary/>
+  <row gap-2 md:flex-col h-auto>
+    <button p-2 rounded-md bg-danger/80 justify-center>Borrar</button>i p-8 gap-6 bg-canvas>
+  <row p-5 gap-4 bg-surface rounded-2xl items-center border h-auto>
+    <rect size-12 rounded-full bg-primary/>
+    <column gap-1>
+      <text text-xl>Utilidades</text>
+      <text text-sm text-muted>p-5 gap-4 bg-surface rounded-2xl items-center border</text>
+    </column>
+    <spacer w-full/>
+    <button p-3 rounded-full bg-success>Guardar</button>
+  </row>
+  <grid grid-cols-3 md:grid-cols-4 gap-3 h-auto>
+    <row h-16 rounded-xl bg-primary center><text text-white>primary</text></row>
+    <row h-15 roundebutton p-2 rounded-md bg-secondary justify-center>Cancelar</button>
+  </row>
+</ui>

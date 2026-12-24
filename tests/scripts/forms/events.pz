@@ -1,0 +1,22 @@
+// Lo que traen onwheel y onkey (la rueda y lo pegado) y trama.measure.
+!# import "trama"
+var log = [];
+var name = "copied";
+var before = trama.measure("abc");
+var ten = null;
+var one = null;
+function tick() {
+    ten = trama.measure("0000000000", {size: 20, font: "mono"});
+    one = trama.measure("0", {size: 20, font: "mono"});
+}
+function key(e) {
+    if (e.paste != null) { log.push("paste " + e.paste + " " + e.shift); }
+}
+function App() {
+    return <ui onkey={key} onwheel={e => log.push("wheel " + e.dx + " " + e.dy)}>
+        <input bind={name}/>
+    </ui>;
+}
+trama.window(App, {width: 200, height: 100, onframe: tick});
+console.log(log.join("; "));
+console.log("measure", before == null, ten.width > one.width * 9, ten.width < one.width * 11, one.height >= 20);

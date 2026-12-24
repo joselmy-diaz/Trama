@@ -1,0 +1,21 @@
+// Una "ventana" del módulo space sin ventana: entra, publica hasta ver a la
+// otra y sigue un poco más para que la otra también la vea.
+!# connect "space" in space
+var me = space.join();
+console.log("joined:", me != null && me.key != null);
+var seen = 0;
+for (var i = 0; i < 200 && seen < 2; i += 1) {
+    var all = space.update(me.id, me.key, {pid: "w"});
+    seen = all.length;
+    if (seen < 2) { await wait(0.05); }
+}
+console.log("sees:", seen);
+for (var i = 0; i < 10; i += 1) {
+    space.update(me.id, me.key, {pid: "w"});
+    await wait(0.05);
+}
+// Con otra clave no se cambia ni se deja el hueco.
+console.log("wrong key update is null:", space.update(me.id, "0-0", {x: 1}) == null);
+console.log("wrong key leave:", space.leave(me.id, "0-0"));
+console.log("leave:", space.leave(me.id, me.key));
+console.log("after leave is null:", space.update(me.id, me.key, {}) == null);

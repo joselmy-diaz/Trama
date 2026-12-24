@@ -1,0 +1,96 @@
+<ui gap-4 h-auto>
+  <text text-3xl>Archivos (fs)</text>
+  <text text-lg text-muted>Leer, escribir y listar archivos, con rutas relativas al script.</text>
+  <column bg-surface border rounded-lg p-4 gap-0 h-auto>
+    <text text-sm select-text>var text = fs.read("notes.txt");          // el archivo entero, o null
+for (line in fs.lines("notes.txt")) {     // líneas sin el salto (también \r\n)
+    console.log(line);
+}
+var config = fs.json("config.json");      // el JSON ya convertido
+fs.write("out.txt", "hello\n");           // reemplaza el archivo; true si se escribió
+fs.append("log.txt", "one more line\n");
+fs.write("data.json", {a: [1, 2]});        // lo que no es texto se escribe como JSON
+
+var images = fs.list("photos").filter(e =&gt; !e.dir);
+images.forEach(e =&gt; console.log(e.name, e.size, "bytes"));</text>
+  </column>
+  <column gap-2 h-auto>
+    <row gap-4 h-auto>
+      <column w-56 h-auto><text text-sm text-muted>Función</text></column>
+      <column h-auto><text text-sm text-muted>Devuelve</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-56 h-auto><text text-sm text-accent select-text>fs.read(path)</text></column>
+      <column h-auto><text text-sm>El texto del archivo, o null.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-56 h-auto><text text-sm text-accent select-text>fs.lines(path)</text></column>
+      <column h-auto><text text-sm>Un arreglo de líneas, o null.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-56 h-auto><text text-sm text-accent select-text>fs.json(path)</text></column>
+      <column h-auto><text text-sm>El valor del JSON, o null.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-56 h-auto><text text-sm text-accent select-text>fs.write(path, valor)</text></column>
+      <column h-auto><text text-sm>true o false. Reemplaza el archivo.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-56 h-auto><text text-sm text-accent select-text>fs.append(path, valor)</text></column>
+      <column h-auto><text text-sm>true o false. Añade al final.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-56 h-auto><text text-sm text-accent select-text>fs.exists(path)</text></column>
+      <column h-auto><text text-sm>true si existe (archivo o carpeta).</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-56 h-auto><text text-sm text-accent select-text>fs.is_dir(path)</text></column>
+      <column h-auto><text text-sm>true si es una carpeta.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-56 h-auto><text text-sm text-accent select-text>fs.list(dir, {hidden})</text></column>
+      <column h-auto><text text-sm>[{name, path, dir, size}] ordenado por nombre, o null. Con hidden: true, también los que empiezan por punto.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-56 h-auto><text text-sm text-accent select-text>fs.dir()</text></column>
+      <column h-auto><text text-sm>La carpeta del script.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-56 h-auto><text text-sm text-accent select-text>fs.cwd()</text></column>
+      <column h-auto><text text-sm>La carpeta desde la que se ejecutó.</text></column>
+    </row>
+    <separator/>
+  </column>
+  <column gap-2 h-auto>
+    <row gap-3 h-auto>
+      <column w-3 h-auto><text text-base text-accent>•</text></column>
+      <column h-auto><text text-base>Las rutas relativas lo son a la carpeta del script, como en !# charget, !# import y las imágenes de Trama. En la shell, a la carpeta actual.</text></column>
+    </row>
+    <row gap-3 h-auto>
+      <column w-3 h-auto><text text-base text-accent>•</text></column>
+      <column h-auto><text text-base>Si algo da null, kintsugiCli -d dice por qué: no existe, sin permiso, JSON mal escrito...</text></column>
+    </row>
+    <row gap-3 h-auto>
+      <column w-3 h-auto><text text-base text-accent>•</text></column>
+      <column h-auto><text text-base>Se leen hasta 64 MB por archivo.</text></column>
+    </row>
+    <row gap-3 h-auto>
+      <column w-3 h-auto><text text-base text-accent>•</text></column>
+      <column h-auto><text text-base>!# charget lee un JSON al compilar (queda dentro del bytecode); fs.json lo lee al ejecutar y ve los cambios.</text></column>
+    </row>
+  </column>
+  <row bg-warning/15 border-warning rounded-lg p-3 gap-3 h-auto>
+    <column w-auto h-auto><text text-sm text-warning>Cuidado</text></column>
+    <column h-auto><text text-sm>Los scripts instalados en el demonio no pueden usar fs: sus permisos no cubren archivos. Cada llamada da null y el registro dice por qué.</text></column>
+  </row>
+</ui>

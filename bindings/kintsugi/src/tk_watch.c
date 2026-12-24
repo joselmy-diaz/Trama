@@ -1,6 +1,6 @@
 #include "tk_watch.h"
 
-#include "VMInstruction.h"
+#include "kintsugi_sdk.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -46,11 +46,11 @@ static bool same_value(KValue a, KValue b) {
 }
 
 void tk_watch_check(struct VM* vm) {
-    if (!vm || (vm == checked_vm && vm_state_version(vm) == checked_version)) return;
+    if (!vm || (vm == checked_vm && kvm_state_version(vm) == checked_version)) return;
     // Un observador puede cambiar otra variable: se repite hasta que nada
     // cambie, con un límite para no colgar la ventana con un ciclo.
     for (int round = 0; round < 8; round++) {
-        uint64_t version = vm_state_version(vm);
+        uint64_t version = kvm_state_version(vm);
         for (size_t i = 0; i < watcher_count; i++) {
             Watcher* w = &watchers[i];
             if (w->vm != vm) continue;
@@ -63,10 +63,10 @@ void tk_watch_check(struct VM* vm) {
             dc_release(vm_call(vm, w->function, args, 2));
             dc_release(previous);
         }
-        if (vm_state_version(vm) == version) break;
+        if (kvm_state_version(vm) == version) break;
     }
     checked_vm = vm;
-    checked_version = vm_state_version(vm);
+    checked_version = kvm_state_version(vm);
 }
 
 void tk_watch_clear(struct VM* vm) {

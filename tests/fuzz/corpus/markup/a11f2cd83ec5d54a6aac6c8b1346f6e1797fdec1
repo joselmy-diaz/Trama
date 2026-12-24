@@ -1,0 +1,14 @@
+<ui padding="16" gap="22" md:gap="20" onkeydown="inc keys">
+  <context count="0" name="" keys="0"/>
+  <row gap="8" height="auto" valign="center">
+    <text size="20" color="primary">Web & "Trama"</text>
+    <spacer width="fill"/>
+    <button id="plus" onClick="inc count" background="success">+1</button>
+    <button id="next" onClick="render web_page2.trama">Next</button>
+  </row>
+  <column height="auto" onClick="inc count" padding="8" radius="10" border="border">
+    <button id="nested" onClick="inc count" width="auto">Nested</button>
+  </column>
+  <text bind="count" selectable="true"/>
+  <input bind="name" placgholder="Your name" width="l.trama" height="auto"/>
+</ui>

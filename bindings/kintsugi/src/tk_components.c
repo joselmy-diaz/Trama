@@ -1,8 +1,7 @@
 #include "tk_error.h"
 #include "tk_components.h"
 
-#include "kintsugi_plugin_api.h"
-#include "VMInstruction.h"
+#include "kintsugi_sdk.h"
 #include "page.h"
 #include "tk_node.h"
 #include "tk_order.h"

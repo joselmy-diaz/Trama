@@ -1,0 +1,26 @@
+<ui p-8 gap-6 bg-canvas>
+  <row p-5 gap-4 bg-surface rounded-2xl items-center border h-auto>
+    <rect size-12 rounded-full bg-primary/>
+    <column gap-1>
+      <text text-xl>Utilidades</text>
+      <text text-sm text-muted>p-5 gap-4 bg-surface rounded-2xl items-center border</text>
+    </column>
+    <spacer w-full/>
+    <button p-3 rounded-full bg-success>Guardar</button>
+  </row>
+  <grid grid-cols-3 md:grid-cols-4 gap-3 h-auto>
+    <row h-16 rounded-xl bg-primary center><text text-white>primary</text></row>
+    <row h-16 rounded-xl bg-p->
+    <rect size-12 rounded-full bg-primary/>
+    <column gap-1>
+      <text text-xl>Utilidades</text>
+      <text text-sm text-muted>p-5 gap-4 bg-surface rounded-2xl items-center border</text>
+    </column>
+    <spacer w-full/>
+    <button p-3 rounded-full bg-success>Guardar</button>
+  </row>
+  <grid grid-cols-3 md:grid-cols-4 gap-3 h-auto>
+    <row h-16 rounded-xl bg-primary center><text text-white>primary</text></row>
+    <row h-16 roun2 rounded-md bg-secotton>
+  </row>
+</ui>

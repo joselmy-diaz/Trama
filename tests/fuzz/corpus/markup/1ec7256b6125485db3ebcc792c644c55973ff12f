@@ -1,0 +1,10 @@
+<ui gap-4 h-auto>
+  <text text-3xl>Pr<ui gap-4 h-auto>
+ olumn>
+  <row bg-warning/15 border-warning rounded-lg p-3 gap-3 h-auto>
+    <column w-auto h-auto><text text-sm text-warning>Cuidado</text></column>
+    <column h-auto><text text-sm>Los parámetros normales no admiten valores por defecto (f(a, b = 2)): desestructura un objeto o comprueba b == null.</text></column>
+  </row>
+</ui>
+ite. Ctrl+C detiene lo que se esté eda carpeta.</text>
+</ui>

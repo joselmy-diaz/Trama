@@ -1,0 +1,32 @@
+// Un formulario manejado con el teclado (keys.txt): el tabulador recorre los
+// campos y botones que no están disabled; bind escribe en campos de objetos.
+!# import "trama"
+var form = {name: "Ana", address: {city: "Lima"}};
+var tasks = [{title: "one"}, {title: "two"}];
+var card = "p-4 gap-3 bg-surface";
+var events = [];
+function log(text) { events.push(text); }
+
+function Box(props) { return <row {...props} gap-2/>; }
+function Rows() {
+    return <>
+        {tasks.map(t => <input bind={t.title} max-w-xs/>)}
+    </>;
+}
+function App() {
+    return <column class={card}>
+        <row justify-between w-full>
+            <text font-bold>Hello {form.name}!</text>
+            <button onClick={() => log("close")}>Close</button>
+        </row>
+        <input bind={form.name} onChange={e => log(`change ${e.value}`)} onSubmit={e => log(`submit ${e.value}`)}/>
+        <input bind={form.address.city} disabled/>
+        <Rows/>
+        <Box p-2><text>{form.address.city}</text></Box>
+        <button disabled={form.name == ""} focus:bg-primary onClick={() => log(`save ${form.name}`)}>Save</button>
+        <button disabled onClick={() => log("never")}>Disabled</button>
+    </column>;
+}
+trama.window(App, {title: "form", width: 640, height: 520});
+console.log(events.join("; "));
+console.log(form, tasks);

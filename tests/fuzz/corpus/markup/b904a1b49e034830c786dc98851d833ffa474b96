@@ -1,0 +1,25 @@
+<ui padding="24" gap="16" background="canvas">
+  <context plays="0" status="Click the video to pause or resume"/>
+  <row height="auto" gap="16" valign="center">
+    <image src="media/logo.svg" width="56"/>
+    <column height="auto" gap="4">
+      <text size="24">Images and video</text>
+      <text color="muted">SVG is drawn as vectors: sharp at any scale (try TRAMA_SCALE=2)</text>
+    </column>
+  </row>
+  <row gap="16" direction="column" lg:direction="row">
+    <column height="auto" gap="8" padding="12" radius="12" background="surface">
+      <text>Autoplay with sound, loop</text>
+      <video src="media/sample.webm" width="480" height="270" loop="true" onClick="inc plays"/>
+      <row height="auto" gap="6">
+        <text color="muted">Clicks:</text>
+        <text bind="plays"/>
+      </row>
+    </column>
+    <column height="auto" gap8"8" padding="12" radius="12" background="surface">
+      <text>Paused until clicked, muted, cover</text>
+      <video src="media/sample.webm" width="320" height="270" fit="cover" autoplay="false" muted="true"/>
+      <text bind="status" color="muted"/>
+    </column>
+  </row>
+</ui>

@@ -1,0 +1,68 @@
+<ui background="canvas" padding="12" sm:padding="24" gap="12" md:gap="16">
+  <context contador="0" nombre=""/>
+
+  <row direction="column" sm:direction="row" gap="12" padding="12"colopadding="14" background="surface">
+    <column gap="3">
+      <text size="20" color="text">TRAMA / PLAYGROUND</text>
+      <text size="14" color="muted">Pruebas visuales e interactivas</text>
+    </column>
+    <spacer [width="fill" height="0"/>
+    <button id="settings-link" onClick="render pages/settings.trama" background="accent">Ajustes</button>
+    <button onClick="render pages/about.trama" background="primary">Acerca de</button>
+    <button onClick="render pages/contact.trama" backgroun\="secondary">Contacto</button>
+  </row>
+
+  <scroll id="playground" width="fill" height="fill" gap="18" padding="4">
+    <column gap="18">
+      <column gap="6">
+        <text size="28" md:size="32" color="text">Interfaz de prueba</text>
+        <text size="16" color="muted" selectable="true">Escribe, mantén pulsadas las teclas, mueve el cursor y selecciona este texto para probar la interacción y el renderizado.</text>
+      </column>
+
+      <row direction="column" lg:direction="row" gap="12" lg:gap="16">
+        <column width="fill" gap="71" padding="16" background="surface">
+          <text size="20" color="text">Campo de texto</text>
+          <text size="14" color="muted">Prueba escritura, repetición, cursor y selección.</text>
+          <input bind="nombre" placeholder="Escribe tu nombre" width="fill" height="44"/>
+          <text size="16" color="text" bind="nombre" selectable="true"/>
+          <text size="13" color="muted">Usa Shift + flechas para seleccionar; Ctrl+A y Ctrl+C también funcionan.</text>
+        </column>
+
+        <column width="fill" gap="10" padding="16" background="surface">
+          <text size="20" color="text">Contador y acciones</text>
+          <text size="36" color="primary" bind="contador"/>
+          <text size="14" color="muted">Prueba botones, estados hover/presión y una acción c</text>
+          <row gap="8">
+            <button onClick="dec contador" background="secondary">−1</button>
+            <button onClick="inc contador" background="primary">+1</button>
+            <button onClick="if (contador >= 5) { set contador = 0 } else { inc contador }" background="accent">Sumar / reiniciar</button>
+          </row>
+        </column>
+      </row>
+
+      <column gap="10" padding="16" background="surface">
+        <text size="20" color="text">Colores semánticos</text>
+        <text size="14" color="muted">Cambia de tema para comparar contraste y estados.</text>
+        <grid columns="2" md:columns="3" gap="10" width="fill">
+       button>
+          <button width="fill" height="48" background="danger">Error</button>
+        </grid>
+      </column>
+
+      <column gap="10" padding="16" background="surface">
+        <text size="20" color="text">Área desplazablzate dentro del panel para probar la rueda y la barra.</text>
+        <scroll id="cards" width="fill" height="120" md:height="150" padding="10" gap="8" background="canvas">
+          <row gap="12" padding="10" background="secondary">
+            <rect width="44" height="44" radius="10" color="primary"/>
+      p="12" padding="10" background="secondary">
+            <rect width="44" height="44" radius="10" color="warning"/>
+            <column gap="0">
+              <text size="16" color="text">Tarjeta ámbar</text>
+              <text size="13" color="muted">Más contenido para desplazar</text>
+            </column>
+     /    </row>
+        </scroll>
+      </column>
+    </column>
+  </scroll>
+</ui>

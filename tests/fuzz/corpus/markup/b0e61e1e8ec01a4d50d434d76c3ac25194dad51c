@@ -1,0 +1,4 @@
+<ui padding="10" gap="8">
+  <context/>
+<outlet id="settrama" width="fill" height="fill" padding="1" background="surface"/>
+</ui>

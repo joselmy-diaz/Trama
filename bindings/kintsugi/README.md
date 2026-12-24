@@ -1,6 +1,6 @@
 # Trama en los scripts de Kintsugi
 
-Las rutas `docs/` y `tests/` de esta página son de Kintsugi.
+Las rutas `docs/` de esta página son de Kintsugi.
 
 El plugin `trama` (`plugins/libtrama.so`) convierte a Trama en la forma de
 diseñar interfaces desde un script `.pz`. El marcado se escribe dentro del
@@ -202,7 +202,7 @@ sin congelar la ventana: se llama con `vm_call_task`, que lo para en el
 `await` y se lleva su parte de la pila; `tk_events_resume` (desde
 `view_update`, fuera del layout) lo sigue cuando la espera termina, y la
 vista se reconstruye si cambió el estado. Ejemplo:
-`examples/interfaces/loading.pz`; prueba: `TramaScriptView`.
+`examples/interfaces/loading.pz`; prueba: `TramaExamples`.
 
 `bind={variable}` enlaza con una **variable global**: `<text bind={x}/>` la
 muestra y `<input bind={x}/>` la cambia (si era un número y se escribe un
@@ -388,7 +388,13 @@ Cada módulo cumple una interfaz pequeña de Trama (`trama_scope.h`,
 La ventana (`trama_app_run`) solo conoce `TramaDocumentSource`, así que el
 ejecutable `Trama` (archivos `.trama`) y los scripts comparten el mismo bucle.
 
-Pruebas (en `tests/trama-scripts` de la raíz, porque usan la VM): `TramaScriptView` (clics y
-escritura simulados sobre una vista reactiva), `TramaScripts` (scripts `.pz`
-comparados con su `.esperado`), `TramaEjemplos` (abre los ejemplos sin
-pantalla) y `TramaDocumento` (un `.trama` sin la VM).
+Pruebas (en `tests/scripts` de Trama, con el Kintsugi del SDK): `TramaLanguage`
+(scripts comparados con su `.esperado`), `TramaForms` (formularios con el
+teclado grabado), `TramaExamples` (abre los ejemplos sin pantalla) y
+`TramaDocument` (un `.trama` con `kintsugictl`).
+
+## Compilar el plugin
+
+Se compila con el SDK de Kintsugi (`docs/vm/SDK.md` de Kintsugi): solo usa sus
+cabeceras públicas (`kintsugi_sdk.h`). `trama.plugin`, que se instala junto a
+`libtrama.so`, es lo que el compilador de Kintsugi sabe de Trama.

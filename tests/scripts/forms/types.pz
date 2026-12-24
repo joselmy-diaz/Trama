@@ -1,0 +1,30 @@
+// <input type="...">: cada tipo guarda en la variable un valor de su tipo.
+// Con types.txt (teclado y ratón grabados); el orden del tabulador es el de aquí.
+!# import "trama"
+var form = {age: 7, price: 1, day: "", pass: "", ok: false, volume: 50, tint: "", mail: ""};
+var note = "";
+var changes = [];
+function on(name) { return e => changes.push(`${name} ${e.value} ${type(e.value)} ${e.valid}`); }
+function App() {
+    return <column p-4 gap-2>
+        <input type="integer" min={1} max={99} bind={form.age} onChange={on("age")}/>
+        <input type="number" bind={form.price}/>
+        <input type="date" bind={form.day}/>
+        <input type="password" bind={form.pass}/>
+        <input type="checkbox" bind={form.ok} onChange={on("ok")}/>
+        <input type="range" min={0} max={10} step={0.5} bind={form.volume} onChange={on("volume")}/>
+        <input type="color" bind={form.tint}/>
+        <input type="email" bind={form.mail} onSubmit={on("mail")}/>
+        <input bind={note}/>
+        <input type="checkbox" disabled bind={form.missing}/>
+    </column>;
+}
+function error_of(view) { return trama.validate(view).error; }
+console.log(error_of(() => <input type="numbr" bind={note}/>));
+console.log(error_of(() => <input type="email" min={3} bind={note}/>));
+console.log(error_of(() => <input type="date" min="1/2/26" bind={note}/>));
+console.log(error_of(() => <input type="range" min={5} max={2} bind={note}/>));
+trama.window(App, {title: "types", width: 400, height: 520});
+console.log(form);
+console.log(changes.join("; "));
+console.log("note", note);

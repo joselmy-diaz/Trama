@@ -1,0 +1,14 @@
+# El recorrido va de 8 a 208: x = 108 es la mitad
+1 key Up
+3 down 58 20
+5 move 108 20
+7 up 108 20
+9 move 200 20
+11 key Right
+13 down 20 100
+14 up 20 100
+# detrás del último punto
+16 down 200 140
+17 up 200 140
+19 key Left
+20 type X

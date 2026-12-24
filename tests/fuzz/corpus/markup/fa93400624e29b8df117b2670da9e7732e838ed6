@@ -1,0 +1,4 @@
+<ui background="#101010" padding="0" gap="0">
+  <rect width="40" height="20" color="#FF0001"/> <text size="24" color="#FFFFFF">Trama ThorVG</text>
+  <column width="60" hei'ht="30" dius="48"/>
+</ui>

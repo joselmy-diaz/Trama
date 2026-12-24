@@ -1,0 +1,19 @@
+// Un programa que cambia en cada fotograma: la barra de un <scroll> sigue ahí
+// (se puede arrastrar) y el puntero está sobre una sola fila.
+!# app
+!# import "trama"
+!# import "console"
+var n = 0;
+var rows = [];
+for (var i = 0; i < 100; i++) { rows.push(i); }
+var clicked = [];
+function App() {
+    return <ui p-0 gap-0>
+        <scroll w-full height={300} p-0 gap-0>
+            {rows.map(i => <row height={20} p-0 onClick={() => { clicked.push(i); }}><text text-xs>{i}</text></row>)}
+        </scroll>
+        <text>{n}</text>
+    </ui>;
+}
+trama.window(App, {title: "live", width: 300, height: 360, onframe: () => { n = n + 1; }});
+console.log("clicked", clicked.map(i => i > 80 ? "end" : i));

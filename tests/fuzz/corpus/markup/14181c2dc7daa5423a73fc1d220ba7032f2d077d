@@ -1,0 +1,78 @@
+<ui gap-4 h-auto>
+  <text text-3xl>Valores y variables</text>
+  <text text-lg text-muted>Números, textos, booleanos, null, arreglos, objetos y funciones.</text>
+  <column gap-2 h-auto>
+    <row gap-4 h-auto>
+      <column w-36 h-auto><text text-sm text-muted>Tipo</text></column>
+      <column h-auto><text text-sm text-muted>Ejemplos y notas</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-36 h-auto><text text-sm text-accent select-text>Número</text></column>
+      <column h-auto><text text-sm>3, -4.5, 0.1. Uno solo para enteros y decimales: 7 / 2 == 3.5 y 8 / 4 == 2, como en JavaScript. Se imprimen sin notación científica.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-36 h-auto><text text-sm text-accent select-text>Texto</text></column>
+      <column h-auto><text text-sm>"hola" o 'hola'. + concatena y convierte: "n" + 3 == "n3" y 1 + 2 + "c" == "3c".</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-36 h-auto><text text-sm text-accent select-text>Booleano</text></column>
+      <column h-auto><text text-sm>true, false.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-36 h-auto><text text-sm text-accent select-text>null</text></column>
+      <column h-auto><text text-sm>Lo que no tiene valor: una variable sin asignar, un parámetro que falta, un campo que no existe. console.log lo imprime vacío.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-36 h-auto><text text-sm text-accent select-text>Arreglo</text></column>
+      <column h-auto><text text-sm>[1, "a", true]. Índices desde 0.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-36 h-auto><text text-sm text-accent select-text>Objeto</text></column>
+      <column h-auto><text text-sm>{name: "Ana", "age": 30}. Claves con o sin comillas.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-36 h-auto><text text-sm text-accent select-text>Función</text></column>
+      <column h-auto><text text-sm>function f() {} o x =&gt; x * 2. Es un valor: var g = f; g().</text></column>
+    </row>
+    <separator/>
+  </column>
+  <text text-base>Comentarios: // hasta el final de la línea y /* bloque */.</text>
+  <text text-xl text-accent>Variables</text>
+  <column bg-surface border rounded-lg p-4 gap-0 h-auto>
+    <text text-sm select-text>var counter = 0;     // var, let y const se comportan igual hoy
+let name = "Ana";
+const LIMIT = 10;
+total = 1;            // fuera de las funciones, asignar sin declarar crea una global</text>
+  </column>
+  <column gap-2 h-auto>
+    <row gap-3 h-auto>
+      <column w-3 h-auto><text text-base text-accent>•</text></column>
+      <column h-auto><text text-base>Los nombres admiten letras, dígitos y _, también al principio: _c y c son distintas.</text></column>
+    </row>
+    <row gap-3 h-auto>
+      <column w-3 h-auto><text text-base text-accent>•</text></column>
+      <column h-auto><text text-base>Dentro de una función, los parámetros, las variables declaradas y las que se asignan sin existir antes son locales.</text></column>
+    </row>
+    <row gap-3 h-auto>
+      <column w-3 h-auto><text text-base text-accent>•</text></column>
+      <column h-auto><text text-base>Para cambiar una global desde una función, la global debe existir antes: var counter = 0; arriba y counter += 1; dentro.</text></column>
+    </row>
+    <row gap-3 h-auto>
+      <column w-3 h-auto><text text-base text-accent>•</text></column>
+      <column h-auto><text text-base>!# define NAME valor sustituye el nombre por el valor al compilar.</text></column>
+    </row>
+  </column>
+  <text text-xl text-accent>Verdadero y falso</text>
+  <text text-base>En una condic es verdadero, también un arreglo vacío.</text>
+  <column bg-surface border rounded-lg p-4 gap-0 h-auto>
+    <text text-sm select-text>if (!name) { console.log("no name"); }
+var label = count == 0 ? "empty" : count + " items";</text>
+  </column>
+</ui>

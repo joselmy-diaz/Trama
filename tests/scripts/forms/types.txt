@@ -1,0 +1,38 @@
+# age: borrar no quita el número; 150 se queda en 99
+3 key Tab
+4 key Backspace
+5 type 150
+# price: 3.5 pasando por "3." y una letra que no entra
+7 key Tab
+8 type 3
+9 type .
+10 type x
+11 type 5
+# day
+13 key Tab
+14 type 2026
+15 type 1
+16 type -
+17 type 5
+18 key Backspace
+19 type 24
+# pass: no se copia ni se corta
+21 key Tab
+22 type s3cret
+23 key Ctrl+A
+24 key Ctrl+C
+25 key Ctrl+X
+# ok y volume
+27 key Tab
+28 key Space
+30 key Tab
+31 key Right
+32 key Home
+33 key Up
+35 key Tab
+36 type ff8800
+38 key Tab
+39 type ana@mail
+40 key Return
+42 key Tab
+43 type note

@@ -1,0 +1,4 @@
+# Lo que el compilador de Kintsugi sabe de este plugin (docs/vm/SDK.md).
+module trama
+window yes
+variant tramaweb

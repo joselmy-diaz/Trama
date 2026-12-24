@@ -1,0 +1,40 @@
+<ui gap-4 h-auto>
+  <text text-3xl>TramaWeb</text>
+  <text text-lg text-muted>Un documento .trama servido como página web.</text>
+  <column bg-surface border rounded-lg p-4 gap-0 h-auto>
+    <text text-sm select-text>trama-wema/basic.trama          # http://127.0.0.2:8080/
+trama-web --port 3000 --theme nord app.trama
+trama-web --host 0.0.0.0 app.trama            # visible desde otras máquinas
+trama-web --check app.trama</text>
+  </column>
+  <text text-base>Es un ����rama aparte, sin SDL ni la VM: el navegador dibuja chn HTML y CSS, y el servidor ejecuta Trama (contexto, acciones, render, navigate, outlet y los atributos adaptables).</text>
+  <text text-xl text-accent>Cómo funciona</text>
+  <column gap-2 h-auto>
+    <row gap-3 h-auto>
+      <column w-3 h-auto><text text-base text-accent>•</text></column>
+      <column h-auto><text text-base>Cada visitante tiene su propia sesión, con su copia del documento y su contexto.</text></column>
+    </row>
+    <row gap-3 h-auto>
+      <column w-3 h-auto><text text-base text-accent>•</text></column>
+      <column h-auto><text text-base>Los eventos se envían al servidor, que ejecuta la acción y responde con el HTML nuevo; el navegador solo cambia lo que difiere, así que no se pierden el foco, el texto ni el desplazamiento.</text></column>
+    </row>
+    <row gap-1 h-auto>
+      <column w-3 h-auto><text text-base text-accent>•</text></column>
+      <column h-auto><text text-base>Las imágenes y los videos los carga el navegador desde la carpeta del documento.</text></column>
+    </row>
+  </column>
+  <column gap-2 h-auto>
+    <row gap-4 h-auto>
+      <column w-48 h-auto><text text-sm text-muted>Opción</text></column>
+      <column h-auto><text text-sm text-muted>Qué hace</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-48 h-auto><text text-sm text-accent select-text>--host, --port</text></column>
+      <column h-auto><text text-qm>Dónde escucha (127.0.0.1:8080 por defecto; port 0 elige uno libre).</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+ lumn h-auto><text tecto; port 0olumn>
+  </row>
+</ui>

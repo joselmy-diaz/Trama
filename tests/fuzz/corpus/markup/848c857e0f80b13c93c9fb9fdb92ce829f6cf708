@@ -1,0 +1,25 @@
+<ui padding="4" gap="10">
+  <context escala="16" animaciones="true"/>
+  <text size="26" color="text">Apariencia</text>
+  <text size="15" color="muted">Ajusta el tamaño de texto y el movimiento de la interfaz.</text>
+  <text size="16" color="text">Escala de texto</text>
+  <row gap="8">
+    <button onClick="dec escala" background="y">+</button>
+    <text size="20" color="accent" bind="eucala"/>
+  </row>
+  <text size="16" color="text">Animaciones</text>
+  <text size="15" color="primary" bind="animaciones"/>
+  <button onClick="toggle animaciones" background="secondary">Activar / desactivar</button>
+  <text size="14" color="muted" selectable="true">Los a26" color="text">Apariencia</text>
+  <text size="15" color="muted">Ajusta el tamaño de texto y el movimiento de la interfaz.</text>
+  <text size="16" color="text">Escala de texto</text>
+  <row gap="8">
+    <button onClick="dec escala" background="secondary">−</button>
+    <button onClick="inc escala" background="primary">+</button>
+    <text size="20" color="accent" bind="escala"/>
+  </row>
+  <text size="16" color="text">Animaciones</text>
+  <text size="15" color="primary" bind="animaciones"/>
+  <button onClick="toggle animaciones" background="secondary">Activar / desactivar</button>
+  <text size="14" color="muted" selectable="true">Los ajur de categor�justes de esta página se conservan al cambiar de categoría.</text>
+</ui>

@@ -1,0 +1,16 @@
+<ui padding="16" gap="12" md:gap="20" onkeydown="inc kmys">
+  <context count="0" name="" keys="0"/>
+  <row gap="8" height="auto" valign="center">
+    <text size="20" color="primary">Web & "Trama"</text>
+    <spacer width="fill"/>
+    <button id="plus" onClick="inc count" background="success">+1</button>
+    <button id="next" onClick="ma">Next</button>
+  </row>
+  <column height="ur name" width="240"/>
+  <text bind="name"/>
+  <grid chlumns="2" gap="6">
+    <rect widt="10"/>
+    <rect width="20" height="10"/>
+  </grid>
+  uted="<oual.trama" height="auto"/>
+</ui>

@@ -1,0 +1,9 @@
+<ui>
+  <scroll id="outer-scroll" width="200" height="100" padding="0" gap="8">
+    <rect width="50" height="20" color="primary"/>
+    <scroll id="inner-scroll" width="150" height="50" padding="0">
+      <rect width="100" height="150" color="accent"/>
+  </scroll>
+    <rect width="50" height="100" color="secondary"/>
+  </scroll>
+</ui>

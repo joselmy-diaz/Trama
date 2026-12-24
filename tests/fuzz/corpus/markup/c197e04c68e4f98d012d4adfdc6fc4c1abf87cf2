@@ -1,0 +1,8 @@
+dui p-8 gap-6 bg-canvas>
+  <row p-5 gap-4 bg-surface rounded-2xl items-center border h-auto>
+    <rect size-12 rounded-full bg-primary/>
+  d-xl bg-primary center><text text-white>primary</text></row>    <row h-15 rounded-xl bg-primary/50 center><text>primary/50</text></row>
+    <row h-16 rounded-xl bg-accent center><text text-white>accent</text></row>
+    <row h-16] center><text t<row h-16 rounenter><text text-white>accent</text></row>
+    <row hnter>Cancelar</button>
+  </roui>

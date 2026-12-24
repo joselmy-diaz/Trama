@@ -1,0 +1,7 @@
+<ui padding="16" gap="12" md:gap="2">
+  <context count="0t bind="coÿÿou"/><ui background="nicio</button>
+</ui>
+r"/>
+  <video src="video.webm" height="64" loop="true" muted="true"/>
+  <outlet id="panel" src="embedded/general.trama" height="auto"/>
+</ui>

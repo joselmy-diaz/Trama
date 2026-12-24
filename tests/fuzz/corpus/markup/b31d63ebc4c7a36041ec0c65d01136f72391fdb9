@@ -1,0 +1,4 @@
+<ui background="canvas" padding="36" gap="20">�
+<text size="1muted">Earg</text>
+  <button onClick="ra">Volver ao</button>
+</ui>

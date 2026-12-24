@@ -1,0 +1,128 @@
+<ui gap-4 h-auto>
+  <text text-3xl>Permisos y estado global</text>
+  <text text-lg text-muted>Lo que no está concedido se niega.</text>
+  <column bg-surface border rounded-lg p-4 gap-0 h-auto>
+    <text text-sm select-text>!# permission state.read "sensors.*"
+!# permission state.write "home.lights"
+
+var t = daemon.read("sensors.temp");
+if (t &gt; 30) { daemon.write("home.lights", "off"); }
+var next = daemon.wait("sensors.temp", 30);   // hasta que cambie (null a los 30 s)</text>
+  </column>
+  <text text-base>El estado global son claves con valores JSON (sensors.temp, home.lights) que comparten todos los scripts. Un script no necesita estar instalado para usarlo, pero siempre necesita permiso.</text>
+  <column gap-2 h-auto>
+    <row gap-4 h-auto>
+      <column w-56 h-auto><text text-sm text-muted>Permiso</text></column>
+      <column h-auto><text text-sm text-muted>Qué permite</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-56 h-auto><text text-sm text-accent select-text>state.read "patrón"</text></column>
+      <column h-auto><text text-sm>Leer claves y esperar sus cambios ("sensors.*", "*").</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-56 h-auto><text text-sm text-accent select-text>state.write "patrón"</text></column>
+      <column h-auto><text text-sm>Crear y cambiar claves.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-56 h-auto><text text-sm text-accent select-text>state.delete "patrón"</text></column>
+      <column h-auto><text text-sm>Borrar claves.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-56 h-auto><text text-sm text-accent select-text>scripts.view</text></column>
+      <column h-auto><text text-sm>Ver el estado de los demás scripts.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-56 h-auto><text text-sm text-accent select-text>scripts.control "nombres"</text></column>
+      <column h-auto><text text-sm>Recargar o detener otros scripts.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-56 h-auto><text text-sm text-accent select-text>modules.use "módulo"</text></column>
+      <column h-auto><text text-sm>Usar un módulo (implícito con !# connect).</text></column>
+    </row>
+    <separator/>
+  </column>
+  <text text-xl text-accent>Instalado o sin instalar</text>
+  <column gap-2 h-auto>
+    <row gap-4 h-auto>
+      <column w-40 h-auto><text text-sm text-muted></text></column>
+      <column h-auto><text text-sm text-muted>Instalado / sin instalar</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-40 h-auto><text text-sm text-accent select-text>Dónde corre</text></column>
+      <column h-auto><text text-sm>Dentro del demonio, como kintsugi / en tu sesión.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-40 h-auto><text text-sm text-accent select-text>Sus permisos</text></column>
+      <column h-auto><text text-sm>En su token firmado (Ed25519), hasta quitarlos / en la memoria del demonio, mientras dure esa ejecución.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-40 h-auto><text text-sm text-accent select-text>Autorización</text></column>
+      <column h-auto><text text-sm>Contraseña de administrador al instalar / tu contraseña al arrancar el script.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-40 h-auto><text text-sm text-accent select-text>Espacio propio</text></column>
+      <column h-auto><text text-sm>NAME.* / tmp.PID.*, que se borra al terminar.</text></column>
+    </row>
+    <separator/>
+  </column>
+  <text text-xl text-accent>El plugin daemon</text>
+  <column gap-2 h-auto>
+    <row gap-4 h-auto>
+      <column w-48 h-auto><text text-sm text-muted>Función</text></column>
+      <column h-auto><text text-sm text-muted>Qué hace</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-48 h-auto><text text-sm text-accent select-text>read(key)</text></column>
+      <column h-auto><text text-sm>El valor de una clave (null si no existe).</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-48 h-auto><text text-sm text-accent select-text>write(key, value)</text></column>
+      <column h-auto><text text-sm>Guarda un valor.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-48 h-auto><text text-sm text-accent select-text>delete(key)</text></column>
+      <column h-auto><text text-sm>Borra una clave.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-48 h-auto><text text-sm text-accent select-text>wait(key, seconds)</text></column>
+      <column h-auto><text text-sm>Espera a que la clave cambie (null al agotar el tiempo).</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-48 h-auto><text text-sm text-accent select-text>scripts()</text></column>
+      <column h-auto><text text-sm>Los scripts del demonio y su estado (scripts.view).</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-48 h-auto><text text-sm text-accent select-text>namespace()</text></column>
+      <column h-auto><text text-sm>El prefijo propio: el nombre o tmp.PID.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-48 h-auto><text text-sm text-accent select-text>connected()</text></column>
+      <column h-auto><text text-sm>true si hay conexión con el demonio.</text></column>
+    </row>
+    <separator/>
+  </column>
+  <column bg-surface border rounded-lg p-4 gap-0 h-auto>
+    <text text-sm select-text>kintsugiCli permissions                       # qué puede hacer cada script
+kintsugiCli permissions grant app state.read "home.*"
+kintsugiCli permissions revoke app
+kintsugiCli permissions verify</text>
+  </column>
+  <text text-base>Usar una clave sin permiso es un error que dice qué línea !# permission falta. Declarar un permiso no lo concede: solo dice qué se va a pedir.</text>
+</ui>

@@ -1,0 +1,5 @@
+// Sin !# connect (ni modules.use "space"): el demonio no le deja usar el módulo.
+
+!# import "daemon"
+
+console.log("stranger is null:", daemon._call("space", "join") == null);

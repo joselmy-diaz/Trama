@@ -1,0 +1,7 @@
+// Muchos elementos que recortan (clip, campos) o con transiciones a la vez.
+!# import "trama"
+var rows = [];
+for (var i = 0; i < 400; i++) rows.push({name: "row " + i});
+trama.window(() => <scroll>{rows.map(r => <row h-6 clip layout><text>{r.name}</text><input bind={r.name}/></row>)}</scroll>,
+             {frames: 4, width: 300, height: 300});
+console.log("clipped", rows.length);

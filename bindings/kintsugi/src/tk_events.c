@@ -1,7 +1,7 @@
 #include "tk_error.h"
 #include "tk_events.h"
 
-#include "VMInstruction.h"
+#include "kintsugi_sdk.h"
 #include "animation.h"
 #include "input_type.h"
 #include "tk_document.h"
@@ -66,9 +66,8 @@ void tk_events_set_document(TkEvents* events, const struct TkDocument* document)
 static KValue function_named(VM* vm, const char* name) {
     KValue fn = vm_global_get(vm, name);
     if (vm_is_callable(fn)) return fn;
-    pthread_rwlock_rdlock(&root_lock);
-    fn = dc_is_dict(root) ? dc_dict_get(root, name) : KV_NULL;
-    pthread_rwlock_unlock(&root_lock);
+    fn = kvm_root_get(vm, name);
+    dc_release(fn);   // lo de root es inmortal: sigue valiendo, prestado
     return vm_is_callable(fn) ? fn : KV_NULL;
 }
 

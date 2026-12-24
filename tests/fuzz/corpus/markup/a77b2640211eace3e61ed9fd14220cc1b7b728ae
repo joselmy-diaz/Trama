@@ -1,0 +1,152 @@
+<ui gap-4 h-auto>
+  <text text-3xl>Etiquetas y atributos</text>
+  <text text-lg text-muted>Las piezas con las que se construye una interfaz.</text>
+  <column gap-2 h-auto>
+    <row gap-4 h-auto>
+      <column w-36 h-auto><text text-sm text-muted>Etiqueta</text></column>
+      <column h-auto><text text-sm text-muted>Qué es</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-36 h-auto><text text-sm text-accent select-text>ui</text></column>
+      <column h-auto><text text-sm>La raíz del documento.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-36 h-auto><text text-sm text-accent select-text>column, row</text></column>
+      <column h-auto><text text-sm>Contenedores que apilan a sus hijos en vertical u horizontal.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-36 h-auto><text text-sm text-accent select-text>grid</text></column>
+      <column h-auto><text text-sm>Reparte a sus hijos en filas de columns columnas (1 a 64).</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-36 h-auto><text text-sm text-accent select-text>scroll</text></column>
+      <column h-auto><text text-sm>Un contenedor con desplazamiento vertical (rueda, arrastre o su barra).</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-36 h-auto><text text-sm text-accent select-text>text</text></column>
+      <column h-auto><text text-sm>Texto. size, color, underline, selectable y bind.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-36 h-auto><text text-sm text-accent select-text>button</text></column>
+      <column h-auto><text text-sm>Un botón con estados de hover y presión.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-36 h-auto><text text-sm text-accent select-text>input</text></column>
+      <column h-auto><text text-sm>Un campo de texto con bind y placeholder.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-36 h-auto><text text-sm text-accent select-text>rect</text></column>
+      <column h-auto><text text-sm>Un rectángulo de color.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-36 h-auto><text text-sm text-accent select-text>image</text></column>
+      <column h-auto><text text-sm>PNG, JPEG, WebP o SVG (el SVG se dibuja como vectores).</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-36 h-auto><text text-sm text-accent select-text>video</text></column>
+      <column h-auto><text text-sm>MP4, WebM, MKV, MOV u OGV, con sonido (necesita FFmpeg).</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-36 h-auto><text text-sm text-accent select-text>canvas</text></column>
+      <column h-auto><text text-sm>Puntos que da el script: points={[x, y, radio, color 0xRRGGBB, opacidad, ...]}. Crece como un contenedor; en un .trama queda vacío.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-36 h-auto><text text-sm text-accent select-text>spacer</text></column>
+      <column h-auto><text text-sm>Espacio vacío; con width="fill" empuja lo que sigue al final.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-36 h-auto><text text-sm text-accent select-text>separator</text></column>
+      <column h-auto><text text-sm>Una línea: orientation, thickness y color.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-36 h-auto><text text-sm text-accent select-text>outlet</text></column>
+      <column h-auto><text text-sm>Un hueco que muestra otro documento .trama (src).</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-36 h-auto><text text-sm text-accent select-text>context</text></column>
+      <column h-auto><text text-sm>Variables de un documento .trama.</text></column>
+    </row>
+    <separator/>
+  </column>
+  <text text-xl text-accent>Tamaño y posición</text>
+  <column gap-2 h-auto>
+    <row gap-3 h-auto>
+      <column w-3 h-auto><text text-base text-accent>•</text></column>
+      <column h-auto><text text-base>width y height aceptan un número, fill (todo el espacio) o auto (lo que ocupe el contenido). rect e image usan números.</text></column>
+    </row>
+    <row gap-3 h-auto>
+      <column w-3 h-auto><text text-base text-accent>•</text></column>
+      <column h-auto><text text-base>Un contenedor sin width ni height ocupa todo el espacio disponible. Usa height="auto" (o h-auto) para que se ajuste a su contenido, como una tarjeta.</text></column>
+    </row>
+    <row gap-3 h-auto>
+      <column w-3 h-auto><text text-base text-accent>•</text></column>
+      <column h-auto><text text-base>padding es el relleno interior y gap el espacio entre hijos.</text></column>
+    </row>
+    <row gap-3 h-auto>
+      <column w-3 h-auto><text text-base text-accent>•</text></column>
+      <column h-auto><text text-base>align="left|center|right" y valign="top|center|bottom" colocan los hijos dentro de ui, column, row, scroll y button.</text></column>
+    </row>
+    <row gap-3 h-auto>
+      <column w-3 h-auto><text text-base text-accent>•</text></column>
+      <column h-auto><text text-base>direction="row|column" cambia la dirección de un contenedor.</text></column>
+    </row>
+  </column>
+  <text text-xl text-accent>Aspecto</text>
+  <column gap-2 h-auto>
+    <row gap-3 h-auto>
+      <column w-3 h-auto><text text-base text-accent>•</text></column>
+      <column h-auto><text text-base>background y color aceptan un color del tema (primary, surface, muted...), #RRGGBB o #RRGGBBAA.</text></column>
+    </row>
+    <row gap-3 h-auto>
+      <column w-3 h-auto><text text-base text-accent>•</text></column>
+      <column h-auto><text text-base>radius redondea las esquinas y border="color" dibuja un borde de 1 px que sigue las esquinas.</text></column>
+    </row>
+    <row gap-3 h-auto>
+      <column w-3 h-auto><text text-base text-accent>•</text></column>
+      <column h-auto><text text-base>size es el tamaño del texto en text y button.</text></column>
+    </row>
+    <row gap-3 h-auto>
+      <column w-3 h-auto><text text-base text-accent>•</text></column>
+      <column h-auto><text text-base>Los atributos no se heredan: cada elemento usa sus propios valores.</text></column>
+    </row>
+  </column>
+  <column bg-surface border rounded-lg p-4 gap-0 h-auto>
+    <text text-sm select-text>&lt;column height="auto" padding="18" gap="10" radius="14" background="surface" border="border"&gt;
+    &lt;row height="auto" gap="12" valign="center"&gt;
+        &lt;rect width="6" height="36" radius="3" color="danger"/&gt;
+        &lt;text&gt;Urgent task&lt;/text&gt;
+    &lt;/row&gt;
+    &lt;button width="110" radius="17" align="center" background="success"&gt;Done&lt;/button&gt;
+&lt;/column&gt;</text>
+  </column>
+  <text text-xl text-accent>Texto</text>
+  <column gap-2 h-auto>
+    <row gap-3 h-auto>
+      <column w-3 h-auto><text text-base text-accent>•</text></column>
+      <column h-auto><text text-base>Si un botón no tiene color, Trama elige el del tema con más contraste sobre su fondo.</text></column>
+    </row>
+    <row gap-3 h-auto>
+      <column w-3 h-auto><text text-base text-accent>•</text></column>
+      <column h-auto><text text-base>selectable deja seleccionar y copiar (Ctrl+A, Ctrl+C); underline subraya.</text></column>
+    </row>
+    <row gap-3 h-auto>
+      <column w-3 h-auto><text text-base text-accent>•</text></column>
+      <column h-auto><text text-base>Los campos admiten flechas, Home/End, Shift para seleccionar, copiar, pegar, Backspace y Delete.</text></column>
+    </row>
+  </column>
+</ui>

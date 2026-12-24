@@ -1,0 +1,16 @@
+<ui gap-4 h-auto>
+  <text text-3xl>Funciones</text>
+  <text text-lg text-muted>Declaraciones, parÃ¡metros desestructurados y Žšœ‹rsiÃ³n.</text>
+  <c<Xolumn bg-s p-4 gap-0 h-auto>
+    <text text-sm select-text>function add(a, b) {
+    return a!+ b;
+}
+add(2, 3);     // 5
+add(2);        // b vale null: 2 + null
+
+function fact(n) { return n &lt;= 1 ? 1 : n * fact(n - 1); }</text>
+  </column>
+  <column gap-2 h-auto>
+    <row gap-3 h-abase text-accent>â€¢</t>extobjeto o comprueba b == null.</text></column>
+  </row>
+</ui>

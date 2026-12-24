@@ -1,0 +1,26 @@
+// Un <scroll h-full> dentro de clip mide lo que el clip y se desplaza; lo que
+// va debajo (y al pie de la ventana) sigue en su sitio.
+!# app
+!# import "trama"
+!# import "console"
+var rows = [];
+for (var i = 0; i < 100; i++) { rows.push(i); }
+var clicked = [];
+function hit(name) { clicked.push(name); }
+function Rows() { return <>{rows.map(i => <row height={20} p-0 onClick={() => hit(i > 80 ? "end" : i)}><text text-xs>{i}</text></row>)}</>; }
+function App() {
+    return <ui p-0 gap-0>
+        <row w-full h-full p-0 gap-0 clip>
+            <column width={200} h-full p-0 gap-0 clip>
+                <column w-full h-full p-0 gap-0>
+                    <scroll w-full h-full p-0 gap-0><Rows/></scroll>
+                    <row w-full height={40} p-0 onClick={() => hit("below")}/>
+                </column>
+            </column>
+            <column w-full h-full p-0 gap-0 clip><Rows/></column>
+        </row>
+        <row w-full height={30} p-0 onClick={() => hit("footer")}/>
+    </ui>;
+}
+trama.window(App, {title: "clip", width: 400, height: 370});
+console.log("clicked", clicked);

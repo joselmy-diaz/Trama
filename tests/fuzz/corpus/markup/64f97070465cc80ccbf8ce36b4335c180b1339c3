@@ -1,0 +1,172 @@
+<ui gap-4 h-auto>
+  <text text-3xl>Referencia rápida</text>
+  <text text-lg text-muted>Las órdenes de kintsugiCli y las variables de entorno.</text>
+  <text text-xl text-accent>kintsugiCli</text>
+  <column gap-2 h-auto>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-muted>Orden</text></column>
+      <column h-auto><text text-sm text-muted>Qué hace</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>FILE.pz</text></column>
+      <column h-auto><text text-sm>Compila y ejecuta.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>-d FILE.pz</text></column>
+      <column h-auto><text text-sm>Con la información, no sglo los errores.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>-i FILE.pz [-o out.kbc]</text></column>
+      <column h-auto><text text-sm>Solo genera el bytecode.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>FILE.trama</text></column>
+      <column h-auto><text text-sm>Abre un documento (--theme, --size WxH, --frames N, --capture x.png, --check, --screen).</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>(nada)</text></column>
+      <column h-auto><text text-sm>La shell.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>init [DIR] [--module]</text></column>
+      <column h-auto><text text-sm>Crea un proyecto.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>theme [set|unset|reset|path]</text></column>
+      <column h-auto><text text-sm>Muestra o cambia tu tema.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>trama [use NAME|PATH|reset|path|list]</text></column>
+      <column h-auto><text text-sm>Qué Trama (plugin) se usa: otra versión oeparator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>--trama NAME|PATH</text></column>
+      <column h-auto><text text-sm>Otra Trama solo para esta vez (vale con cualquier orden).</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>install FILE.pz [--name N] [--yes]</text></column>
+      <column h-auto><text text-sm>Instala un script, módulo o app.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>run [NAME]</text></column>
+      <column h-auto><text text-sm>Abre una app instalada; sin nombre, las lista.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>status [--live] [--json]</text></column>
+      <column h-auto><text text-sm>El demonio y sus scripts.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>logs [NAME] [-f] [-n N]</text></column>
+      <column h-auto><text text-sm>El registro de un script o del demonio.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>reload | stop | start | remove NAME</text></column>
+      <column h-auto><text text-sm>Acciones sobre un script.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>permissions [NAME]</text></column>
+      <column h-auto><text text-sm>Permisos (grant, revoke, verify).</text></column>
+    </row>
+    <separator  </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>-i FILE.pz [-o out.kbc]</text></column>
+      <column h-auto><text text-sm>Solo genera el bytecode.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>FILE.trama</text></column>
+      <column h-auto><text text-sm>Abre un documento (--theme, --size WxH, --frames N, --capture x.png, --check, --screen).</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>(nada)</text></column>
+      <column h-auto><text text-sm>La shell.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>init [DIR] [--module]</text></column>
+      <column h-auto><text text-sm>Crea un proyecto.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>theme [set|unset|reset|path]</text></column>
+      <column h-auto><text text-sm>Muestra o cambia tu tema.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>trama [use NAME|PATH|reset|path|list]</text></column>
+      <column h-auto><text text-sm>Qué Trama (plugin) se usa: otra versión o variante.</text></column>
+0   </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>--trama NAME|PATH</text></column>
+      <column h-auto><text text-sm>Otra Trama solo para esta vez (vale con cualquier orden).</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>install FILE.pz [--name N] [--yes]</text></column>
+      <column h-auto><text text-sm>Instala un script, módulo o app.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>run [NAME]</text></column>
+      <column h-auto><text text-sm>Abre una app instalada; sin nombre, l cas lista.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>status [--live] [--json]</text></column>
+      <column h-auto><text text-sm>El demonio y sus scripts.</text></column>
+    </row>
+    <se�arator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>logs [NAME] [-f] [-n N]</text></column>
+      <column h-auto><text text-sm>El registro de un script o del demonio.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>reload | stop | start | remove NE</text></column>
+      <column h-auto><text text-sm>Acciones sobre un script.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>permissions [NAME]</text></column>
+      <column h-auto><text text-sm>Permisos (grant, revoke, verify).</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-72 h-auto><text text-sm text-accent select-text>daemon stop</text></column>
+      <column h-auto><text text-sm>Detiene el demonio.</text></column>
+    </row>
+    <row gap-4 h-auto>
+      <column w-80 h-auto><text text-sm text-accent select-text>KINTSUGI_PLUGINS=eager</text></column>
+      <column h-auto><text text-sm>Abrir todos los plugins al empezar.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-80 h-auto><text text-sm text-accent select-text>KINTSUGI_JIT=off|always</text></column>
+      <column h-auto><text text-sm>Desactivar o forzar las optimizaciones del executor.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-80 h-auto><text text-sm text-accent select-text>NO_COLOR</text></column>
+      <column h-auto><text text-sm>Salida sin colores.</text></column>
+    </row>
+    <separator/>
+  </column>
+  <text text-xl text-accent>Más documentación</text>
+  <column gap-2 h-auto>
+    

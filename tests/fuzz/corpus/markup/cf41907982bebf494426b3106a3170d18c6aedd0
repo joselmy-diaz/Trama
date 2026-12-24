@@ -1,0 +1,155 @@
+<ui gap-4 h-auto>
+  <text text-3xl>Instalar y compilar</text>
+  <text text-lg text-muted>Kintsugi se compila con CMake en Linux. Clang o GCC con C23.</text>
+  <text text-xl text-accent>Dependencias</text>
+  <column gap-2 h-auto>
+    <row gap-4 h-auto>
+      <column w-56 h-auto><text text-sm text-muted>Biblioteca</text></column>
+      <column h-auto><text text-sm text-muted>Para qué</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-56 h-auto><text text-sm text-accent select-text>CMake 3.21 o más</text></column>
+      <column h-auto><text text-sm>Compilar (usa presets).</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-56 h-auto><text text-sm text-accent select-text>Clang o GCC (C23)</text></column>
+      <column h-auto><text text-sm>El compilador de C.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-56 h-auto><text text-sm text-accent select-text>lemon</text></column>
+      <column h-auto><text text-sm>Generar los analizadores del lenguaje y de Trama.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-56 h-auto><text text-sm text-accent select-text>OpenSSL (libcrypto)</text></column>
+      <column h-auto><text text-sm>Firmas Ed25519 y SHA-256 de los tokens.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-56 h-auto><text text-sm text-accent select-text>SDL2 (opcional)</text></column>
+      <column h-auto><text text-sm>Las ventanas de Trama. Sin SDL2 solo se compila TramaWeb.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-56 h-auto><text text-sm text-accent select-text>FFmpeg (opcional)</text></column>
+      <column h-auto><text text-sm>La etiqueta video (libavformat, libavcodec, libswscale, libswresample).</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-56 h-auto><text text-sm text-accent select-text>libffi (opcional)</text></column>
+      <column h-auto><text text-sm>El plugin ffi: funciones de bibliotecas C.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-56 h-auto><text text-sm text-accent select-text>dbus (opcional)</text></column>
+      <column h-auto><text text-sm>polkit para el demonio.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-56 h-auto><text text-sm text-accent select-text>Python 3 (opcional)</text></column>
+      <column h-auto><text text-sm>Las pruebas y la medición de velocidad.</text></column>
+    </row>
+    <separator/>
+  </column>
+  <text text-base>ThorVG, que dibuja las interfaces, se usa del sistema si está instalado; si no, CMake lo descarga y lo compila.</text>
+  <column bg-surface border rounded-lg p-4 gap-0 h-auto>
+    <text text-sm select-text># Debian / Ubuntu
+sudo apt install cmake clang lemon git libssl-dev libsdl2-dev libdbus-1-dev \
+    libffi-dev libavformat-dev libavcodec-dev libswscale-dev python3</text>
+  </column>
+  <text text-xl text-accent>Compilar</text>
+  <column bg-surface border rounded-lg p-4 gap-0 h-auto>
+    <text text-sm select-text>git clone --recursive git@github.com:joselmy-diaz/Kintsug.git
+cd Kintsug
+cmake --preset release &amp;&amp; cmake --build --preset release
+
+K=out/build/release/kintsugiCli/kintsugiCli
+$K ejemplos/lenguaje/consola.pz</text>
+  </column>
+  <row bg-primary/15 border-primary rounded-lg p-3 gap-3 h-auto>
+    <column w-auto h-auto><text text-sm text-primary>Nota</text></column>
+    <column h-auto><text text-sm>kit/DataCore es un submódulo de git: clona con --recursive o ejecuta git submodule update --init.</text></column>
+  </row>
+  <text text-xl text-accent>Presets</text>
+  <column gap-2 h-auto>
+    <row gap-4 h-auto>
+      <column w-56 h-auto><text text-sm text-muted>Preset</text></column>
+      <column h-auto><text text-sm text-muted>Para qué</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-56 h-auto><text text-sm text-accent select-text>release</text></column>
+      <column h-auto><text text-sm>Compilación optimizada; la que se usa para medir la velocidad.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-56 h-auto><text text-sm text-accent select-text>debug-asan</text></column>
+      <column h-auto><text text-sm>Desarrollo con AddressSanitizer y las pruebas.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-56 h-auto><text text-sm text-accent select-text>debug-tsan</text></column>
+      <column h-auto><text text-sm>ThreadSanitizer y las pruebas (debug-tsan-chaos cede la CPU al azar).</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-56 h-auto><text text-sm text-accent select-text>profile</text></column>
+      <column h-auto><text text-sm>Perfil por opcode (tests/rendimiento/perfil.sh).</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-56 h-auto><text text-sm text-accent select-text>system</text></column>
+      <column h-auto><text text-sm>Instalar en /usr/local con el servicio del demonio.</text></column>
+    </row>
+    <separator/>
+  </column>
+  <text text-xl text-accent>Qué se genera</text>
+  <column gap-2 h-auto>
+    <row gap-4 h-auto>
+      <column w-64 h-auto><text text-sm text-muted>En out/build/PRESET/</text></column>
+      <column h-auto><text text-sm text-muted>Qué es</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-64 h-auto><text text-sm text-accent select-text>kintsugiCli/kintsugiCli</text></column>
+      <column h-auto><text text-sm>El cliente: ejecuta .pz, abre .trama, la shell y las órdenes del demonio.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-64 h-auto><text text-sm text-accent select-text>kit/vm/kintsugiVm</text></column>
+      <column h-auto><text text-sm>La VM sola (ejecuta un .kbc) y el demonio (--daemon).</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-64 h-auto><text text-sm text-accent select-text>kit/vm/kintsugi-installer</text></column>
+      <column h-auto><text text-sm>El ayudante con root que instala scripts (lo lanza kintsugiCli install con pkexec).</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-64 h-auto><text text-sm text-accent select-text>Trama/web/trama-web</text></column>
+      <column h-auto><text text-sm>TramaWeb: sirve un documento .trama por HTTP.</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-64 h-auto><text text-sm text-accent select-text>plugins/*.so</text></column>
+      <column h-auto><text text-sm>Los plugins de la VM.</text></column>
+    </row>
+    <separator/>
+  </column>
+  <text text-xl text-accent>Pruebas</text>
+  <column bg-surface border rounded-lg p-4 gap-0 h-auto>
+    <text text-sm select-text>cmake --preset debug-asan &amp;&amp; cmake --build --preset debug-asan &amp;&amp; ctest --preset debug-asan
+cmake --preset debug-tsan &amp;&amp; cmake --build --preset debug-tsan &amp;&amp; ctest --preset debug-tsan</text>
+  </column>
+  <text text-base>Las dos suites deben pasar antes de dar un cambio por terminado. Las pruebas con ventana usan SDL_VIDEODRIVER=dummy.</text>
+  <text text-xl text-accent>Instalar en el sistema</text>
+  <column bg-surface border rounded-lg p-4 gap-0 h-auto>
+    <text text-sm select-text>cmake --preset system &amp;&amp; cmake --build --preset system
+sudo cmake --install out/build/system
+sudo dinitctl enable kintsugi &amp;&amp; sudo dinitctl start kintsugi   # o systemctl</text>
+  </column>
+  <text text-base>Esto instala kintsugiCli, la VM, los plugins, el ayudante, la política de polkit y el servicio del demonio, que corre como el usuario kintsugi.</text>
+</ui>

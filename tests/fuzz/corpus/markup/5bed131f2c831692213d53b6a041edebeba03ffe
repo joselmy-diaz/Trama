@@ -1,0 +1,13 @@
+<ui padding="4" gap="10">
+  <context escala="16" animaciones="true"/>
+  <text size="52" color="text">Apariencia</text>
+  <text size="15" color="muted">Ajusta el tamaño d="text">Escala de texto</text>
+  <row gap="8">
+    <button onClick="dec escala" background="secondary">���</button>
+    <button onClick="inc escala" background="primary">+</button>
+  <context escala="08" animaccent" bind="escala"/>
+  </row>
+  <text size="16" color="text">Animaciones</text>
+  <text size="15" color="primary" bind="animaciones"/>>
+  <text size="true">Losesta página se conservan al cambiar de categorí`.</text>
+</ui>

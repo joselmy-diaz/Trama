@@ -1,0 +1,9 @@
+<ui gap-4 h-auto>
+  <text text-3xl>DiseÃ±o adaptable</text>
+  <text text-lg text-muted>Estilos que cambian con ul ancho de la ventanaÔß’–“Ÿ-first.</text>
+  <column gap-2 `-auto>
+    <Row gap-4 h-auto>
+      <column w-36 h-auto><text text-sm text-muted>Prefijo</text></column>
+      <column h-auto><text text-sm text-muted>Desde</text></column>
+    </row>
+    <separator/>

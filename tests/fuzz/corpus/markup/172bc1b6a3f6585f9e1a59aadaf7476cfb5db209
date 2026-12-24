@@ -1,0 +1,4 @@
+<ui p-8 g>
+  <row p-5 gap-4 bg-surface rounded-2umn>
+      <column h-auto><text text-base>1. El temr defecto.</text></column></row>
+p-ui>

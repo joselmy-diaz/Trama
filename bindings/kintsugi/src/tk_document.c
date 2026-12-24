@@ -4,8 +4,7 @@
 #include "tk_node.h"
 #include "tk_order.h"
 #include "tk_values.h"
-#include "VMInstruction.h"
-#include "utils/num_cast.h"
+#include "kintsugi_sdk.h"
 
 #include <stdio.h>
 #include <stdlib.h>

@@ -1,0 +1,52 @@
+<ui gap-4 h-auto>
+  <text text-3xl>Diseño adaptable</text>
+  <text text-lg text-muted>Estilos que cambian con el ancho de la ventana, mobile-first.</text>
+  <column gap-2 h-auto>
+    <row gap-4 h-auto>
+      <column w-36 h-auto><text text-sm text-muted>Prefijo</text></column>
+      <column h-auto><text text-sm text-muted>Desde</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-36 h-auto><text text-sm text-accent select-text>sm:</text></column>
+      <column h-auto><text text-sm>640 px</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-36 h-auto><text text-sm text-accent select-text>md:</text></column>
+      <column h-auto><text text-sm>768 px</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-36 h-auto><text text-sm text-accent select-text>lg:</text></column>
+      <column h-auto><text text-sm>1024 px</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-36 h-auto><text text-sm text-accent select-text>xl:</text></column>
+      <column h-auto><text text-sm>1280 px</text></column>
+    </row>
+    <separator/>
+    <row gap-4 h-auto>
+      <column w-36 h-auto><text text-sm text-accent select-text>2xl:</text></column>
+      <column h-auto><text text-sm>1536 px</text></column>
+    </row>
+    <separator/>
+  </column>
+  <text text-base>El atributo sin prefijo es el valor base. Si hay varias variantes activas, gana la del ancho más alto. Al redimea la variante que toca.</text>
+  <column bg-surface border rounded-lg p-4 gap-0 h-auto>
+    <text text-sm select-text>&lt;ui padding="12" md:padding="24"&gt;
+    &lt;row direction="column" lg:direction="row" gap="12" lg:gap="20"&gt;
+        &lt;column width="fill"&gt;&lt;text&"fill"&gt;&lt;text&gt;Second column&lt;/text&gt;&lt;/column&gt;
+    &lt;/row&gt;
+    &lt;grid grid-cols-2 lg:grid-cols-3 gap-3&gt;
+        &lt;rect width="80" height="40" color="primary"/&gt;
+        &lt;rect width="80" height="40" color="accent"/&gt;
+        &lt;rect width="80" height="40" color="success"/&gt;
+    &lt;/grid&gt;
+    &lt;text text-base md:text-xl&gt;Adaptive text&lt;/text&gt;
+&lt;/ui&gt;</text>
+  </column>
+  <text text-base>Admiten variantes los atributos de estilo y de layout: width, height, padding, gap, direction, columns, size, color, background, radius, border, align y valign. No las admiten bind, src, fit, placeholder ni los del video.</text>
+  <text text-base>En TramaWeb, los prefijos usan el ancho de la ventana del navegador.</text>
+</ui>

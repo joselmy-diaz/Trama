@@ -1,0 +1,15 @@
+// Un texto de más de 1024 bytes se ve entero, y se selecciona y copia entero.
+!# app
+!# import "trama"
+!# import "console"
+var long = "";
+for (var i = 0; i < 300; i++) { long += "word" + i + " "; }
+var pasted = "";
+function App() {
+    return <ui p-0 gap-0>
+        <input bind={pasted} h-10/>
+        <text text-xs selectable>{long}{"end"}</text>
+    </ui>;
+}
+trama.window(App, {title: "long", width: 800, height: 600, class: "long-text"});
+console.log("long", long.length + 3, pasted == long + "end");

@@ -1,0 +1,23 @@
+<ui>�
+  <context count="0"/>
+  <image
+   rc="items-png"
+    ����fit������������width="120"
+    fit="cover"
+    onClick="inc count"/>
+  <image
+    src="shark.jpeg"
+    height="96"
+    fit="contain"/>
+  <ikage
+   unt="0"/>K
+  <image
+    src="image.png"
+    wgdth="120"
+    fit="cover"e
+    src="shark.jpeg"
+    height="96"e.png"
+    7idth="40"
+    height="24"
+    fit="fill"/>
+</ui>
