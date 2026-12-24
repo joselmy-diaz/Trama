@@ -1,0 +1,56 @@
+// Módulo del demonio con las tareas del tablero (board.pz lo conecta con
+// !# connect "./global.pz" in global). Sus datos solo cambian con estas
+// funciones, y el demonio los guarda entre reinicios.
+!# module
+!# export tareas, actualizar, agregar, alternar, borrar, limpiar_hechas
+
+var tareas = [
+    {titulo: "Diseñar la pantalla de inicio", categoria: "Diseño", prioridad: "alta", hecha: false},
+    {titulo: "Revisar el parser de marcado", categoria: "Kintsugi", prioridad: "media", hecha: true},
+    {titulo: "Escribir la guía de componentes", categoria: "Docs", prioridad: "baja", hecha: false},
+    {titulo: "Probar la ventana con temas", categoria: "Trama", prioridad: "media", hecha: false},
+    {titulo: "Publicar la versión 0.1", categoria: "Kintsugi", prioridad: "alta", hecha: true}
+];
+
+function existe(i) {
+    return i != null && i >= 0 && i < tareas.length;
+}
+
+// Reemplaza la tarea i por otra (objeto con titulo, categoria, prioridad y hecha).
+function actualizar(i, tarea) {
+    if (!existe(i) || tarea == null) { return false; }
+    tareas[i] = tarea;
+    return true;
+}
+
+// Marca la tarea i como hecha o pendiente.
+function alternar(i) {
+    if (!existe(i)) { return false; }
+    var t = tareas[i];
+    tareas[i] = {titulo: t.titulo, categoria: t.categoria, prioridad: t.prioridad, hecha: !t.hecha};
+    return true;
+}
+
+function agregar(titulo, prioridad, categoria) {
+    if (titulo == null || titulo == "") { return false; }
+    tareas = tareas + [{
+        titulo: titulo,
+        categoria: categoria == null || categoria == "" ? "General" : categoria,
+        prioridad: prioridad == null ? "media" : prioridad,
+        hecha: false
+    }];
+    return true;
+}
+
+function borrar(i) {
+    if (!existe(i)) { return false; }
+    tareas = tareas.filter((t, j) => j != i);
+    return true;
+}
+
+// Quita las hechas; devuelve cuántas quitó.
+function limpiar_hechas() {
+    var antes = tareas.length;
+    tareas = tareas.filter(t => !t.hecha);
+    return antes - tareas.length;
+}

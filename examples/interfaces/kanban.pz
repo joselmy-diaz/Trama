@@ -1,0 +1,135 @@
+// Tablero kanban con arrastrar y soltar: las tarjetas se cogen y se llevan
+// a otra columna o a otro sitio de la misma (las demás se apartan solas),
+// a la papelera para borrarlas, o se sueltan fuera y vuelven a su sitio.
+//   kintsugictl examples/interfaces/kanban.pz
+//
+// draggable + drag-data en lo que se coge; ondrop (y drop-accept) en donde
+// se suelta; dragging: y drop: para cómo se ven mientras tanto; layout para
+// que las tarjetas se aparten con un muelle.
+
+!# import "trama"
+
+var columns = [
+    {id: "todo", title: "To do", cards: [
+        {id: "c1", text: "Design the login screen", tag: "design"},
+        {id: "c2", text: "Write the release notes", tag: "docs"},
+        {id: "c3", text: "Fix the crash on resize", tag: "bug"}
+    ]},
+    {id: "doing", title: "In progress", cards: [
+        {id: "c4", text: "Spring animations", tag: "trama"}
+    ]},
+    {id: "done", title: "Done", cards: [
+        {id: "c5", text: "Window layers", tag: "trama"}
+    ]}
+];
+var next_id = 6;
+var dragging = null;     // la tarjeta que se lleva (su id)
+var removed = 0;
+
+var tag_colors = {design: "accent", docs: "primary", bug: "danger", trama: "success"};
+
+// Dónde está una tarjeta: {column, index}, o null.
+function locate(card_id) {
+    for (var c = 0; c < columns.length; c += 1) {
+        var i = columns[c].cards.findIndex((card) => card.id == card_id);
+        if (i >= 0) { return {column: c, index: i}; }
+    }
+    return null;
+}
+
+// Saca la tarjeta de donde esté y la devuelve.
+function take(card_id) {
+    var at = locate(card_id);
+    if (at == null) { return null; }
+    var card = columns[at.column].cards[at.index];
+    columns[at.column].cards = columns[at.column].cards.filter((c) => c.id != card_id);
+    return card;
+}
+
+// La pone en la columna `c`, en la posición `index`.
+function put(card, c, index) {
+    var cards = columns[c].cards;
+    columns[c].cards = cards.slice(0, index).concat([card]).concat(cards.slice(index));
+}
+
+// Encima de otra tarjeta: se pone en su sitio (antes si viene de arriba o
+// de otra columna; después si viene de arriba en la misma).
+function over_card(e, target_id) {
+    if (e.data == target_id) { return; }
+    var from = locate(e.data);
+    var to = locate(target_id);
+    if (from == null || to == null) { return; }
+    var after = from.column == to.column && from.index < to.index;
+    var card = take(e.data);
+    to = locate(target_id);
+    put(card, to.column, after ? to.index + 1 : to.index);
+}
+
+// Llevada a una columna (a su hueco libre): al final, si no está ya ahí.
+function drop_on_column(e, c) {
+    var at = locate(e.data);
+    if (at != null && at.column == c) { return; }
+    var card = take(e.data);
+    if (card != null) { put(card, c, columns[c].cards.length); }
+}
+
+function drop_on_trash(e) {
+    if (take(e.data) != null) { removed = removed + 1; }
+}
+
+function add_card(c) {
+    put({id: "c" + next_id, text: "New task " + next_id, tag: "docs"}, c, 0);
+    next_id = next_id + 1;
+}
+
+function Card({card}) {
+    return <column id={"card-" + card.id} h-auto p-3 gap-2 rounded-xl bg-surface border shadow-sm
+                   draggable drag-type="card" drag-data={card.id}
+                   ondragstart={() => { dragging = card.id; }} ondragend={() => { dragging = null; }}
+                   ondragenter={(e) => over_card(e, card.id)} drop-accept="card"
+                   layout ease-snappy enter-pop exit-zoom
+                   hover:border-primary/50 dragging:scale-105 dragging:-rotate-2 dragging:shadow-2xl
+                   dragging:border-primary transition>
+        <text text-sm>{card.text}</text>
+        <row h-auto gap-2 items-center>
+            <rect w-2 h-2 rounded-full color={tag_colors[card.tag]}/>
+            <text text-xs text-muted>{card.tag}</text>
+        </row>
+    </column>;
+}
+
+function Column({column, c}) {
+    return <column id={"col-" + column.id} w-full h-full p-3 gap-3 rounded-2xl bg-canvas border
+                   ondragenter={(e) => drop_on_column(e, c)} ondrop={(e) => drop_on_column(e, c)}
+                   drop-accept="card"
+                   drop:bg-primary/10 drop:border-primary transition-colors duration-200>
+        <row h-auto items-center gap-2>
+            <text text-sm>{column.title}</text>
+            <text text-xs text-muted>{"" + column.cards.length}</text>
+            <spacer w-full h-0/>
+            <button w-auto px-2 rounded-md bg-transparent hover:bg-primary/20 onClick={() => add_card(c)}>+</button>
+        </row>
+        {column.cards.map((card) => <Card card={card}/>)}
+    </column>;
+}
+
+function App() {
+    return <ui p-6 gap-4 bg-surface>
+        <row h-auto items-center gap-3>
+            <text text-2xl>Board</text>
+            <spacer w-full h-0/>
+            <text text-sm text-muted>Drag cards between columns · drop on the trash to delete</text>
+        </row>
+        <row h-full gap-4>
+            {columns.map((column, c) => <Column column={column} c={c}/>)}
+        </row>
+        <row id="trash" h-16 rounded-2xl border border-danger/40 center gap-2
+             opacity-40={dragging == null} opacity-100={dragging != null}
+             ondrop={drop_on_trash} drop-accept="card"
+             drop:bg-danger/20 drop:border-danger drop:scale-105 transition ease-snappy>
+            <text text-sm text-danger>{removed > 0 ? "Trash · " + removed + " deleted" : "Trash"}</text>
+        </row>
+    </ui>;
+}
+
+trama.window(App, {title: "Board", width: 960, height: 640});

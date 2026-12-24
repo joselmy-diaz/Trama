@@ -118,7 +118,7 @@ function(trama_add_test name source library)
     target_compile_definitions(${name} PRIVATE
         TRAMA_DIR="${TRAMA_SOURCE_DIR}"
         TRAMA_TEST_DIR="${TRAMA_SOURCE_DIR}/tests"
-        TRAMA_EXAMPLES_DIR="${TRAMA_SOURCE_DIR}/ejemplos")
+        TRAMA_EXAMPLES_DIR="${TRAMA_SOURCE_DIR}/examples")
     target_compile_options(${name} PRIVATE -UNDEBUG)
     trama_target_warnings(${name})
     add_test(NAME ${name} COMMAND ${name})

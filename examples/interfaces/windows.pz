@@ -1,0 +1,152 @@
+// Ventanas con movimiento: se abren con un muelle, se cierran desvaneciéndose,
+// se arrastran por la barra (y se quedan dentro de la pantalla al soltarlas),
+// pasan delante al pulsarlas y cambian de tamaño sin saltos. Dentro: una lista
+// que se reordena sola (layout), secciones que se expanden (enter-expand) y un
+// diálogo con fondo oscuro.
+//   kintsugictl examples/interfaces/windows.pz
+
+!# import "trama"
+
+var apps = [
+    {name: "notes", title: "Notes", color: "warning", x: 120, y: 230},
+    {name: "music", title: "Music", color: "accent", x: 470, y: 250},
+    {name: "settings", title: "Settings", color: "primary", x: 300, y: 300}
+];
+var open = ["notes"];          // de atrás a delante
+var wide = false;              // la ventana de música, grande o pequeña
+var about = false;             // el diálogo
+var notes = ["Buy bread", "Call Ana", "Water the plants"];
+var draft = "";
+var sections = {general: true, sound: false, about: false};
+
+function is_open(name) { return open.filter((n) => n == name).length > 0; }
+
+function toggle_app(name) {
+    if (is_open(name)) { close_app(name); } else { open = open + [name]; }
+}
+function close_app(name) { open = open.filter((n) => n != name); }
+function front(name) {
+    if (open[open.length - 1] != name) { open = open.filter((n) => n != name) + [name]; }
+}
+
+function add_note() {
+    if (draft.trim() == "") { return; }
+    notes = [draft.trim()] + notes;
+    draft = "";
+}
+function remove_note(text) { notes = notes.filter((n) => n != text); }
+function toggle_section(key) { sections[key] = !sections[key]; }
+
+function Tile({app}) {
+    return <column id={"tile-" + app.name} w-28 h-28 gap-2 p-3 rounded-2xl bg-surface border center
+                   hover:-translate-y-1 hover:shadow-lg active:scale-95 transition-transform ease-snappy
+                   onClick={() => toggle_app(app.name)}>
+        <rect size-10 rounded-xl color={app.color}/>
+        <text text-sm>{app.title}</text>
+    </column>;
+}
+
+// Una ventana: barra para cogerla, botón de cerrar y su contenido. Su sitio
+// es el de su app (lo que se arrastra se suma, y se recuerda aunque se
+// cierre); `i`, su orden de atrás a delante.
+function Window({app, i, width, children}) {
+    return <column id={"win-" + app.name} fixed top={app.y} left={app.x} width={width} h-auto
+                   rounded-2xl bg-surface border shadow-2xl z={10 + i} clip
+                   enter-zoom exit-zoom ease-snappy drag layout-size
+                   onmousedown={() => front(app.name)}>
+        <row h-auto px-4 py-2 gap-2 items-center bg-primary/10 drag-handle>
+            <rect size-3 rounded-full color={app.color}/>
+            <text text-sm>{app.title}</text>
+            <spacer w-full h-0/>
+            <button w-auto px-2 rounded-md bg-transparent hover:bg-danger/30 transition-colors
+                    onClick={() => close_app(app.name)}>×</button>
+        </row>
+        <column h-auto p-4 gap-3>{children}</column>
+    </column>;
+}
+
+function Notes() {
+    return <column h-auto gap-2>
+        <row h-auto gap-2>
+            <input bind={draft} placeholder="New note" w-full/>
+            <button w-auto px-3 rounded-lg bg-primary text-white onClick={add_note}>Add</button>
+        </row>
+        {notes.map((n) => <row id={"note-" + n} h-auto px-3 py-2 gap-2 rounded-lg bg-canvas items-center
+                                layout enter-slide-up exit-fade ease-snappy>
+            <text>{n}</text>
+            <spacer w-full h-0/>
+            <button w-auto px-2 rounded-md bg-transparent hover:bg-danger/30 onClick={() => remove_note(n)}>Done</button>
+        </row>)}
+    </column>;
+}
+
+function Music() {
+    return <column h-auto gap-3>
+        <row h-auto gap-3 items-center>
+            <rect size-16 rounded-xl color="accent" animate-pulse/>
+            <column h-auto gap-1>
+                <text>Night Drive</text>
+                <text text-sm text-muted>Kintsugi FM</text>
+            </column>
+        </row>
+        {wide && <text text-sm text-muted enter-fade>Up next: Morning Light, Paper Boats, Tide</text>}
+        <button w-auto px-3 py-1 rounded-lg bg-accent/20 onClick={() => { wide = !wide; }}>
+            {wide ? "Smaller" : "Bigger"}
+        </button>
+    </column>;
+}
+
+function Section({key, title, children}) {
+    return <column h-auto rounded-lg bg-canvas layout>
+        <button h-auto px-3 py-2 rounded-lg bg-transparent hover:bg-primary/10 align="left"
+                onClick={() => toggle_section(key)}>{(sections[key] ? "– " : "+ ") + title}</button>
+        {sections[key] && <column h-auto px-3 pb-3 gap-1 enter-expand ease-snappy>{children}</column>}
+    </column>;
+}
+
+function Settings() {
+    return <column h-auto gap-2>
+        <Section key="general" title="General">
+            <text text-sm text-muted>Theme: follows the system</text>
+            <text text-sm text-muted>Language: English</text>
+        </Section>
+        <Section key="sound" title="Sound">
+            <text text-sm text-muted>Volume: 70 %</text>
+        </Section>
+        <Section key="about" title="About">
+            <button w-auto px-3 py-1 rounded-lg bg-primary text-white onClick={() => { about = true; }}>Show dialog</button>
+        </Section>
+    </column>;
+}
+
+function content(name) {
+    if (name == "notes") { return <Notes/>; }
+    if (name == "music") { return <Music/>; }
+    return <Settings/>;
+}
+
+function app_named(name) { return apps.filter((a) => a.name == name)[0]; }
+
+function App() {
+    return <ui p-8 gap-6 bg-canvas>
+        <row h-auto items-center>
+            <text text-2xl>Desktop</text>
+            <spacer w-full h-0/>
+            <text text-sm text-muted>Drag windows by their bar · click a tile to open or close</text>
+        </row>
+        <row h-auto gap-4>{apps.map((a) => <Tile app={a}/>)}</row>
+        {open.map((name, i) => <Window app={app_named(name)} i={i}
+                                       width={name == "music" && wide ? 460 : 320}>{content(name)}</Window>)}
+        {about && <column id="backdrop" fixed inset-0 bg-black/50 z-100 enter-fade exit-fade
+                          onClick={() => { about = false; }}/>}
+        {about && <column id="dialog" fixed anchor-center w-80 h-auto p-6 gap-3 rounded-2xl bg-surface border
+                          shadow-2xl z-101 enter-pop exit-zoom ease-bouncy
+                          modal onClose={() => { about = false; }}>
+            <text text-lg>Kintsugi windows</text>
+            <text text-sm text-muted>Springs, layout and exit animations in Trama.</text>
+            <button w-auto px-4 py-2 rounded-lg bg-primary text-white onClick={() => { about = false; }}>Close</button>
+        </column>}
+    </ui>;
+}
+
+trama.window(App, {title: "Windows", width: 1000, height: 680});

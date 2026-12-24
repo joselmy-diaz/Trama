@@ -1,0 +1,100 @@
+// Un editor con colores de sintaxis, pistas que no están en el archivo y una
+// salida de terminal con colores.
+//   kintsugictl examples/interfaces/code-colors.pz
+//
+// <textarea bind={code} colors={painted}>: `code` es el archivo (sin
+// secuencias: se puede guardar tal cual) y `painted` el mismo texto con
+// colores SGR (\e[34m...) y texto virtual (\e[?8800h ... \e[?8800l), que se
+// ve pero no se puede editar ni copiar. `trama.watch` lo recalcula al
+// cambiar `code`; hasta entonces (un fotograma), Trama pone los colores
+// viejos sobre lo que no cambió, así que escribir no parpadea.
+//
+// Los colores son los del tema: 31 danger, 32 success, 33 warning,
+// 34 primary, 35 secondary, 36 accent, 90 muted.
+!# import "trama"
+
+var KEYWORDS = ["var", "function", "return", "if", "else", "for", "while", "in"];
+var VIRTUAL = "\e[?8800h";
+var REAL = "\e[?8800l";
+
+var code = "var total = 0;\nfor i in 10 {\n    total = total + i;   // TODO: math.sum\n}\n\nconsole.log(\"total\", total);";
+var painted = "";
+var log = "";
+
+var LETTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_";
+var DIGITS = "0123456789";
+
+function is_word(c) {
+    return LETTERS.includes(c) || DIGITS.includes(c);
+}
+
+// Una línea con colores: comentarios, textos, números y palabras clave.
+function paint_line(line) {
+    var out = "";
+    var i = 0;
+    while (i < line.length) {
+        var c = line.slice(i, i + 1);
+        if (c == "/" && line.slice(i, i + 2) == "//") {
+            out = out + "\e[90m" + line.slice(i) + "\e[39m";
+            i = line.length;
+        } else if (c == "\"") {
+            var close = line.slice(i + 1).indexOf("\"");
+            close = close < 0 ? line.length - 1 : i + 1 + close;
+            out = out + "\e[32m" + line.slice(i, close + 1) + "\e[39m";
+            i = close + 1;
+        } else if (is_word(c)) {
+            var j = i;
+            while (j < line.length && is_word(line.slice(j, j + 1))) { j += 1; }
+            var word = line.slice(i, j);
+            if (KEYWORDS.includes(word)) {
+                out = out + "\e[34m" + word + "\e[39m";
+            } else if (DIGITS.includes(c)) {
+                out = out + "\e[33m" + word + "\e[39m";
+            } else {
+                out = out + word;
+            }
+            i = j;
+        } else {
+            out = out + c;
+            i += 1;
+        }
+    }
+    // Una pista de un "plugin": se ve al final de la línea, no está en el archivo.
+    if (line.includes("TODO")) {
+        out = out + VIRTUAL + "\e[31m  ← pending" + REAL;
+    }
+    return out;
+}
+
+function paint(text) {
+    var lines = text.split("\n");
+    // Una línea virtual encima de todo, como las de "N references".
+    var header = VIRTUAL + "\e[90m" + lines.length + " lines · " + text.length + " bytes\n" + REAL;
+    return header + lines.map(paint_line).join("\n");
+}
+
+
+function run() {
+    var todos = code.split("\n").filter(l => l.includes("TODO")).length;
+    log = log + "\e[36m$\e[39m check\n" +
+          (todos > 0 ? "\e[33mwarning:\e[39m " + todos + " TODO\n" : "\e[32mok\e[39m no TODO\n");
+}
+
+function App() {
+    return <ui p-4 gap-3>
+        <textarea bind={code} colors={painted} w-full h-full rounded-xl/>
+        <row h-auto gap-3>
+            <button onClick={run}>Check</button>
+            <button onClick={() => { log = ""; }}>Clear</button>
+        </row>
+        <scroll h-32 w-full bg-surface rounded-lg p-2>
+            <text bind={log} ansi select-text text-sm/>
+        </scroll>
+    </ui>;
+}
+
+// Se vuelve a colorear cada vez que cambia el texto (al escribir).
+painted = paint(code);
+trama.watch("code", text => { painted = paint(text); });
+run();
+trama.window(App, {title: "Code colors", width: 720, height: 520});

@@ -1,0 +1,54 @@
+// Un formulario con los tipos de <input>: la etiqueta es siempre la misma y
+// type dice qué se escribe en ella y qué guarda la variable.
+// kintsugictl examples/interfaces/inputs.pz
+!# import "trama"
+
+var form = {
+    name: "", mail: "", phone: "", web: "", pass: "",
+    age: 18, price: 9.99, born: "", at: "", tint: "#8b5cf6", volume: 40, news: true,
+};
+var show = false;
+var status = "Press Enter in a field";
+
+function Field(props) {
+    return <column gap-1 h-auto>
+        <text text-sm text-muted>{props.label}</text>
+        {props.children}
+    </column>;
+}
+
+function submit(e) { status = e.valid ? `ok: ${e.value}` : `not valid: ${e.value}`; }
+
+function App() {
+    return <scroll p-6 gap-4>
+        <text text-2xl>Input types</text>
+        <grid grid-cols-2 gap-4 h-auto>
+            <Field label="text"><input bind={form.name} placeholder="Ana" onSubmit={submit}/></Field>
+            <Field label="email"><input type="email" bind={form.mail} placeholder="ana@mail.com" onSubmit={submit}/></Field>
+            <Field label="tel"><input type="tel" bind={form.phone} placeholder="+34 600 000 000" onSubmit={submit}/></Field>
+            <Field label="url"><input type="url" bind={form.web} placeholder="https://..." onSubmit={submit}/></Field>
+            <Field label="integer (18 to 120)"><input type="integer" min={18} max={120} bind={form.age} onSubmit={submit}/></Field>
+            <Field label="number (step 0.5)"><input type="number" min={0} step={0.5} bind={form.price} onSubmit={submit}/></Field>
+            <Field label="date"><input type="date" min="1900-01-01" bind={form.born} placeholder="YYYY-MM-DD" onSubmit={submit}/></Field>
+            <Field label="time"><input type="time" bind={form.at} placeholder="HH:MM" onSubmit={submit}/></Field>
+            <Field label="color"><input type="color" bind={form.tint} onSubmit={submit}/></Field>
+            <Field label="password"><input type={show ? "text" : "password"} bind={form.pass} onSubmit={submit}/></Field>
+        </grid>
+        <row gap-2 h-auto items-center>
+            <input type="checkbox" bind={show}/>
+            <text>Show the password</text>
+        </row>
+        <row gap-2 h-auto items-center>
+            <input type="checkbox" bind={form.news} text-success/>
+            <text>Send me news</text>
+        </row>
+        <row gap-3 h-auto items-center>
+            <input type="range" bind={form.volume}/>
+            <input type="integer" min={0} max={100} bind={form.volume} w-20/>
+        </row>
+        <text text-sm text-muted>{status}</text>
+    </scroll>;
+}
+
+trama.window(App, {title: "Input types", width: 640, height: 720});
+console.log(form);

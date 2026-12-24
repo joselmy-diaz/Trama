@@ -1,0 +1,407 @@
+// Nubes de partículas que giran sobre un eje y chocan entre ventanas.
+//   kintsugictl install examples/interfaces/particles.pz   (instala también space.pz)
+//   kintsugictl run particles                              (ábrelo varias veces)
+// Cada ventana es una nube (una esfera y un anillo que giran sobre un eje
+// inclinado). Las ventanas se ven a través del módulo space.pz, en el
+// demonio: cada una publica dónde está y lee dónde están las demás, y todas
+// dibujan todas las nubes en coordenadas del escritorio. Solo los programas
+// con permiso (modules.use "space", que declara !# connect) pueden usarlo.
+// Si acercas dos ventanas hasta que las nubes se toquen, chocan: se empujan,
+// las partículas que entran en la otra se aplastan contra su superficie y
+// saltan chispas en el punto de contacto. El choque sale solo de las
+// posiciones y del reloj compartido, así que todas las ventanas lo ven igual.
+// Sin el demonio, cada ventana ve solo su nube.
+// Arriba a la izquierda, el visor de fotogramas (fps y una barra por frame);
+// F3 lo oculta.
+// En Wayland, Trama abre la ventana con X11 (XWayland) para saber dónde está.
+!# app
+!# connect "./space.pz" in space
+!# import "trama"
+var SHELL = 1400;     // partículas de la esfera
+var RING = 700;       // partículas del anillo
+var BANDS = 32;       // bandas que giran juntas (16 de la esfera, 16 del anillo)
+var SPARKS = 110;     // chispas en cada choque
+var SKY = 260;        // estrellas del fondo (en todo el escritorio)
+var BODY = 1.05;      // radio de choque de la esfera (en radios)
+var TAU = math.pi() * 2;
+
+function rgb(r, g, b) { return r * 65536 + g * 256 + b; }
+
+// Colores de cada nube: polos, ecuador y anillo. HOT es lo que choca.
+var HOT = rgb(255, 236, 200);
+var SPARK = rgb(255, 170, 90);
+var PALETTES = [
+    [rgb(110, 170, 255), rgb(150, 120, 255), rgb(120, 235, 255)],
+    [rgb(255, 120, 190), rgb(255, 170, 110), rgb(255, 215, 140)],
+    [rgb(100, 235, 190), rgb(80, 160, 255), rgb(190, 255, 170)],
+    [rgb(255, 200, 90), rgb(255, 110, 90), rgb(255, 240, 170)],
+    [rgb(185, 140, 255), rgb(110, 210, 255), rgb(240, 180, 255)]
+];
+
+// Números al azar que se repiten (Park-Miller): todas las ventanas
+// construyen las mismas nubes.
+var seed = 12345;
+function rnd() {
+    seed = seed * 48271 % 2147483647;
+    return seed / 2147483647;
+}
+function gauss() { return rnd() + rnd() + rnd() - 1.5; }
+
+// La forma (igual para todas las nubes): cada partícula con su posición
+// inicial en el plano que gira (distancia al eje por el coseno y por el seno
+// del ángulo: así no se multiplica en cada frame), altura, banda, color y
+// tamaño.
+var ph = [];
+var pc = [];
+var ps = [];
+var pb = [];
+var pk = [];
+var pz = [];
+var golden = math.pi() * (3 - math.sqrt(5));
+for (var i = 0; i < SHELL; i += 1) {
+    var y = 1 - 2 * (i + 0.5) / SHELL;
+    var rr = math.sqrt(1 - y * y);
+    var jitter = 1 + gauss() * 0.04;
+    var a = i * golden;
+    ph.push(y * jitter);
+    pc.push(rr * jitter * math.cos(a));
+    ps.push(rr * jitter * math.sin(a));
+    pb.push(math.min(15, math.floor((y + 1) * 8)));
+    pk.push(math.abs(y) > 0.55 ? 0 : 1);
+    pz.push(0.8 + rnd() * 0.9);
+}
+for (var i = 0; i < RING; i += 1) {
+    var r = 1.35 + rnd() * rnd() * 0.55;
+    var a = rnd() * TAU;
+    ph.push(gauss() * 0.025);
+    pc.push(r * math.cos(a));
+    ps.push(r * math.sin(a));
+    pb.push(16 + math.min(15, math.floor((r - 1.35) / 0.55 * 16)));
+    pk.push(2);
+    pz.push(0.6 + rnd() * 0.9);
+}
+var TOTAL = pc.length;
+
+// Velocidad de cada banda (radianes por segundo): el ecuador de la esfera
+// gira más rápido que los polos y el anillo de dentro más que el de fuera.
+var speed = [];
+for k in 16 {
+    var lat = (k + 0.5) / 8 - 1;
+    speed.push(0.35 + 0.45 * math.sqrt(1 - lat * lat));
+}
+for k in 16 {
+    var r = 1.35 + (k + 0.5) / 16 * 0.55;
+    speed.push(1.3 / (r * math.sqrt(r)));
+}
+var TRAIL = 0.09;   // la estela va este ángulo por detrás (por unidad de velocidad)
+
+// El fondo: estrellas repartidas por el escritorio (las mismas en todas las
+// ventanas), en ocho grupos que titilan a destiempo.
+var sky = [];
+var sky_size = "";
+function make_sky(width, height) {
+    seed = 424242;
+    sky = [];
+    for i in SKY {
+        sky.push(rnd() * width);
+        sky.push(rnd() * height);
+        sky.push(0.4 + rnd() * rnd() * 1.3);
+        sky.push(rgb(215, 225, 255));
+        sky.push(math.floor(rnd() * 8));
+    }
+}
+
+function draw_sky(pts, n, frame, t) {
+    var key = frame.screen_width + "x" + frame.screen_height;
+    if (key != sky_size) {
+        sky_size = key;
+        make_sky(math.max(frame.screen_width, 1920), math.max(frame.screen_height, 1080));
+    }
+    var twinkle = [];
+    for i in 8 { twinkle.push(0.25 + 0.25 * math.sin(t * (0.7 + i * 0.23) + i * 1.9)); }
+    for (var k = 0; k < SKY * 5; k += 5) {
+        var x = sky[k] - frame.x;
+        var y = sky[k + 1] - frame.y;
+        if (x < -2 || y < -2 || x > frame.width + 2 || y > frame.height + 2) { continue; }
+        var a = twinkle[sky[k + 4]];
+        pts[n] = x;
+        pts[n + 1] = y;
+        pts[n + 2] = sky[k + 2];
+        pts[n + 3] = sky[k + 3];
+        pts[n + 4] = a - a % 0.125;
+        n += 5;
+    }
+    return n;
+}
+
+// Una nube girando. `others` son las demás nubes: si una partícula entra
+// en la esfera de otra, se queda en su superficie (aplastada) y brilla.
+// Es lo que más cuesta de cada frame (unas 2100 partículas por nube, con su
+// estela): todo lo que no cambia en el bucle se calcula antes, y lo que se
+// lee en el bucle está en variables locales (más rápidas que las globales).
+function draw_cloud(pts, n, c, others, t) {
+    var pal = PALETTES[c.id % PALETTES.length];
+    var R = c.r;
+    // Eje propio de cada nube: inclinación y giro.
+    var tilt = 0.35 + (c.id % 3) * 0.2;
+    var roll = -0.45 + (c.id % 4) * 0.3;
+    var ct = math.cos(tilt);
+    var st = math.sin(tilt);
+    var cr = math.cos(roll);
+    var sr = math.sin(roll);
+    var cx = c.x;
+    var cy = c.y;
+    // El eje: una línea de puntos de polo a polo.
+    for k in 25 {
+        var v = -1.35 + k * 2.7 / 24;
+        var y1 = v * ct;
+        pts[n] = cx - y1 * sr * R;
+        pts[n + 1] = cy + y1 * cr * R;
+        pts[n + 2] = 1.2;
+        pts[n + 3] = pal[2];
+        pts[n + 4] = 0.375;
+        n += 5;
+    }
+    // Resplandor del centro.
+    for i in 6 {
+        pts[n] = cx;
+        pts[n + 1] = cy;
+        pts[n + 2] = R * (0.2 + i * 0.16);
+        pts[n + 3] = pal[1];
+        pts[n + 4] = 0.06 - i * 0.008;
+        n += 5;
+    }
+    // Giro de cada banda ahora y un poco antes (la estela).
+    var bc = [];
+    var bs = [];
+    var tc = [];
+    var ts = [];
+    var spin = c.id * 1.7;
+    for k in BANDS {
+        var a = t * speed[k] + spin;
+        bc.push(math.cos(a));
+        bs.push(math.sin(a));
+        var b = a - TRAIL * speed[k] * 4;
+        tc.push(math.cos(b));
+        ts.push(math.sin(b));
+    }
+    // Las nubes con las que puede chocar (las que están cerca).
+    var ox = [];
+    var oy = [];
+    var o2 = [];
+    var oR = [];
+    for (o in others) {
+        if (math.hypot(o.x - cx, o.y - cy) < R * 1.9 + o.r * BODY) {
+            ox.push(o.x);
+            oy.push(o.y);
+            oR.push(o.r * BODY);
+            o2.push(o.r * BODY * o.r * BODY);
+        }
+    }
+    var nhit = ox.length;
+    // Girar sobre el eje, inclinar y llevar a la pantalla es lineal: con el
+    // punto (x, z) en el plano que gira y su altura h,
+    //   pantalla x = cx - ahx * h + ax * x + az * z
+    //   pantalla y = cy + bhy * h + bx * x + bz * z
+    //   profundidad = h * st + z * ct
+    var ax = R * cr;
+    var az = R * sr * st;
+    var ahx = R * sr * ct;
+    var bx = R * sr;
+    var bz = -R * cr * st;
+    var bhy = R * cr * ct;
+    var kd = 0.4 / 1.9;
+    var scale = R / 150;
+    // Lo que se lee en el bucle, en locales.
+    var _pc = pc;
+    var _ps = ps;
+    var _ph = ph;
+    var _pb = pb;
+    var _pk = pk;
+    var _pz = pz;
+    var total = TOTAL;
+    var hot_color = HOT;
+    for (var i = 0; i < total; i += 1) {
+        var k = _pb[i];
+        var c0 = _pc[i];
+        var s0 = _ps[i];
+        var h = _ph[i];
+        var cb = bc[k];
+        var sb = bs[k];
+        var x = c0 * cb - s0 * sb;
+        var z = s0 * cb + c0 * sb;
+        var hx = cx - ahx * h;   // la parte de la altura: la misma para la estela
+        var hy = cy + bhy * h;
+        var sx = hx + ax * x + az * z;
+        var sy = hy + bx * x + bz * z;
+        var z1 = h * st + z * ct;
+        var depth = 0.6 + z1 * kd;
+        var size = _pz[i] * scale * (1 + z1 * 0.22);
+        var col = pal[_pk[i]];
+        var alpha = depth;
+        // Choque: dentro de otra esfera, la partícula se queda en su borde.
+        var hot = false;
+        if (nhit > 0) {
+            for (var j = 0; j < nhit; j += 1) {
+                var dx = sx - ox[j];
+                var dy = sy - oy[j];
+                var d2 = dx * dx + dy * dy;
+                if (d2 < o2[j]) {
+                    var d = math.sqrt(d2) + 0.001;
+                    sx = ox[j] + dx / d * oR[j];
+                    sy = oy[j] + dy / d * oR[j];
+                    hot = true;
+                }
+            }
+        }
+        if (hot) {
+            col = hot_color;
+            alpha = 1;
+            size = size * 1.5;
+        } else {
+            // Estela: la misma partícula un poco antes, más tenue.
+            var cb2 = tc[k];
+            var sb2 = ts[k];
+            var tx = c0 * cb2 - s0 * sb2;
+            var tz = s0 * cb2 + c0 * sb2;
+            var ta = depth * 0.3;
+            pts[n] = hx + ax * tx + az * tz;
+            pts[n + 1] = hy + bx * tx + bz * tz;
+            pts[n + 2] = size * 0.7;
+            pts[n + 3] = col;
+            pts[n + 4] = ta - ta % 0.125;
+            n += 5;
+        }
+        pts[n] = sx;
+        pts[n + 1] = sy;
+        pts[n + 2] = size;
+        pts[n + 3] = col;
+        pts[n + 4] = alpha - alpha % 0.125;
+        n += 5;
+    }
+    return n;
+}
+
+// Chispas donde chocan dos nubes: salen hacia los lados del choque, más
+// cuanto más se meten una en la otra.
+var spark_dir = [];
+seed = 777;
+for i in SPARKS {
+    spark_dir.push(gauss() * 2);
+    spark_dir.push(rnd());
+}
+
+function draw_sparks(pts, n, hit, t) {
+    for (var k = 0; k < SPARKS; k += 1) {
+        var side = spark_dir[k * 2];
+        var phase = (spark_dir[k * 2 + 1] + t * 1.4) % 1;
+        var reach = hit.r * (0.1 + phase * 0.8) * (0.45 + hit.power);
+        var x = hit.x + hit.px * side * reach + hit.nx * (phase - 0.5) * 12;
+        var y = hit.y + hit.py * side * reach + hit.ny * (phase - 0.5) * 12;
+        var a = (1 - phase) * math.min(1, 0.55 + hit.power * 2);
+        pts[n] = x;
+        pts[n + 1] = y;
+        pts[n + 2] = 1 + (1 - phase) * 2;
+        pts[n + 3] = phase < 0.3 ? HOT : SPARK;
+        pts[n + 4] = a - a % 0.125;
+        n += 5;
+    }
+    // El destello del contacto.
+    for i in 4 {
+        var a = math.min(0.25, hit.power) * (1 - i * 0.22);
+        pts[n] = hit.x;
+        pts[n + 1] = hit.y;
+        pts[n + 2] = hit.r * (0.08 + i * 0.1) * (0.5 + hit.power);
+        pts[n + 3] = SPARK;
+        pts[n + 4] = a;
+        n += 5;
+    }
+    return n;
+}
+
+// Entrar en el espacio compartido: un número (id) y la clave del hueco.
+var me = 0;
+var key = null;
+function enter() {
+    var r = space.join();
+    if (r != null) {
+        me = r.id;
+        key = r.key;
+    }
+}
+enter();
+var points = [];
+var windows = 1;
+var position = "";
+var hits = 0;
+
+// En cada frame: publicar dónde está esta ventana y dibujar el espacio.
+function tick(frame) {
+    var mine = {x: frame.x, y: frame.y, w: frame.width, h: frame.height};
+    var all = space.update(me, key, mine);
+    if (all == null && key != null) {
+        // Su hueco se dio a otra ventana (estuvo un rato sin publicar).
+        enter();
+        all = space.update(me, key, mine);
+    }
+    if (all == null) { all = [{id: me, me: true, data: mine}]; }   // sin el demonio
+    windows = all.length;
+    position = frame.x + ", " + frame.y;
+    var list = [];
+    for (p in all) {
+        var d = p.data;
+        if (d == null || d.w == null) { continue; }
+        // El centro de su ventana, en las coordenadas de esta.
+        list.push({x: d.x + d.w / 2 - frame.x, y: d.y + d.h / 2 - frame.y,
+                   r: math.min(d.w, d.h) * 0.25, id: p.id});
+    }
+    // Las nubes que se meten una en la otra se empujan (cada una la mitad)
+    // y en el punto de contacto saltan chispas.
+    var contacts = [];
+    for (var i = 0; i < list.length; i += 1) {
+        for (var j = i + 1; j < list.length; j += 1) {
+            var a = list[i];
+            var b = list[j];
+            var dx = b.x - a.x;
+            var dy = b.y - a.y;
+            var dist = math.max(math.hypot(dx, dy), 0.001);
+            var reach = (a.r + b.r) * BODY;
+            if (dist >= reach) { continue; }
+            var nx = dx / dist;
+            var ny = dy / dist;
+            var push = math.min(reach - dist, a.r * 1.2) / 2;
+            a.x -= nx * push;
+            a.y -= ny * push;
+            b.x += nx * push;
+            b.y += ny * push;
+            var ra = a.r * BODY;
+            contacts.push({x: a.x + nx * ra, y: a.y + ny * ra, nx: nx, ny: ny, px: -ny, py: nx,
+                           r: math.min(a.r, b.r), power: (reach - dist) / reach});
+        }
+    }
+    hits = contacts.length;
+    var t = frame.time;
+    var pts = [];
+    var n = draw_sky(pts, 0, frame, t);
+    for (c in list) {
+        // Solo las que se ven (aunque sea un poco) desde esta ventana.
+        var margin = c.r * 2;
+        if (c.x < -margin || c.y < -margin || c.x > frame.width + margin || c.y > frame.height + margin) { continue; }
+        var others = list.filter(o => o.id != c.id);
+        n = draw_cloud(pts, n, c, others, t);
+    }
+    for (hit in contacts) { n = draw_sparks(pts, n, hit, t); }
+    points = pts;
+}
+
+function App() {
+    return <ui padding="0" gap="0" background="#03040a">
+        <canvas points={points}/>
+        <row height="auto" background="#03040a">
+            <text size="12" color="muted">{"cloud " + me + " · " + windows + (windows == 1 ? " window" : " windows") + (hits > 0 ? " · collision" : "") + " · " + position}</text>
+        </row>
+    </ui>;
+}
+
+// Cada ventana nueva se abre un poco más a la derecha que la anterior.
+trama.window(App, {title: "Particles " + me, width: 520, height: 520, x: 60 + me * 440, y: 100, onframe: tick, fps: true});

@@ -1,0 +1,157 @@
+// Un widget de escritorio: uso de CPU, memoria, batería y tiempo encendido.
+//   kintsugictl examples/interfaces/system-widget.pz
+//
+// Lee /proc y /sys cada 2 segundos (en onframe, que se llama en cada
+// fotograma) y se dibuja como una tarjeta pequeña.
+//
+// Con widget: true, en Hyprland basta con ejecutarlo: Trama le pide a
+// Hyprland (por su socket) que trate la ventana como un widget: flotante,
+// en todos los escritorios, sin borde ni foco, arriba a la derecha. Para
+// arrancarlo con la sesión, en ~/.config/hypr/hyprland.conf:
+//
+//   exec-once = kintsugictl /ruta/a/system-widget.pz
+//
+// En otro escritorio sale como una ventana normal.
+//
+// Límites de hoy: es una ventana (no una capa del escritorio), el fondo no
+// puede ser transparente y dibuja aunque nada cambie (max_fps lo limita).
+// El plan para widgets de verdad: docs/implementation/widgets-wayland.md.
+
+// La hora con la biblioteca de Kintsugi (lib/time.pz, dentro de kintsugictl).
+!# import "time" in clock
+!# import "fs"
+!# import "trama"
+
+var REFRESH = 2;   // segundos entre lecturas
+
+var cpu = 0;            // uso de CPU, 0..1
+var memory = 0;         // memoria usada, 0..1
+var memory_text = "";
+var battery = null;     // {level: 0..1, status} o null si no hay batería
+var uptime = "";
+var clock_text = "";    // la hora, HH:mm
+var last_read = -1000;
+var previous = null;    // última lectura de /proc/stat: {busy, total}
+
+// Las palabras de una línea ("cpu  10 20" → ["cpu", "10", "20"]).
+function fields(line) {
+    return line.split(" ").filter(x => x != "");
+}
+
+// CPU: lo que trabajó desde la lectura anterior (la primera línea de
+// /proc/stat suma todos los núcleos: user nice system idle iowait ...).
+function read_cpu() {
+    var text = fs.read("/proc/stat");
+    if (text == null) { return; }
+    var parts = fields(text.split("\n")[0]).slice(1).map(number);
+    var total = parts.reduce((sum, x) => sum + x, 0);
+    var idle = parts[3] + parts[4];
+    var now_reading = {busy: total - idle, total: total};
+    if (previous != null && now_reading.total > previous.total) {
+        cpu = (now_reading.busy - previous.busy) / (now_reading.total - previous.total);
+    }
+    previous = now_reading;
+}
+
+// Memoria: MemTotal y MemAvailable de /proc/meminfo (en kB).
+function read_memory() {
+    var lines = fs.lines("/proc/meminfo");
+    if (lines == null) { return; }
+    var total = 0;
+    var available = 0;
+    for (var i = 0; i < lines.length; i += 1) {
+        var f = fields(lines[i]);
+        if (f[0] == "MemTotal:") { total = number(f[1]); }
+        if (f[0] == "MemAvailable:") { available = number(f[1]); }
+    }
+    if (total == 0) { return; }
+    memory = (total - available) / total;
+    memory_text = ((total - available) / 1048576).toFixed(1) + " / " + (total / 1048576).toFixed(1) + " GB";
+}
+
+// Batería: la primera de /sys/class/power_supply que tenga capacity.
+function read_battery() {
+    var supplies = fs.list("/sys/class/power_supply");
+    battery = null;
+    if (supplies == null) { return; }
+    for (var i = 0; i < supplies.length && battery == null; i += 1) {
+        var level = fs.read(supplies[i].path + "/capacity");
+        if (level != null) {
+            var status = fs.read(supplies[i].path + "/status");
+            battery = {level: number(level) / 100, status: status == null ? "" : status.trim()};
+        }
+    }
+}
+
+// Tiempo encendido: el primer número de /proc/uptime (segundos).
+function read_uptime() {
+    var text = fs.read("/proc/uptime");
+    if (text == null) { return; }
+    var seconds = math.floor(number(fields(text)[0]));
+    var hours = math.floor(seconds / 3600);
+    var minutes = math.floor((seconds % 3600) / 60);
+    uptime = hours > 0 ? hours + " h " + minutes + " min" : minutes + " min";
+}
+
+function tick(frame) {
+    if (frame.time - last_read < REFRESH) { return; }
+    last_read = frame.time;
+    read_cpu();
+    read_memory();
+    read_battery();
+    read_uptime();
+    clock_text = clock.format(null, "ddd HH:mm");
+}
+
+function percent(x) {
+    return (x * 100).toFixed(0) + "%";
+}
+
+// Color de lo que se gasta: amarillo desde el 60 %, rojo desde el 85 %.
+function load_color(amount) {
+    return amount > 0.85 ? "danger" : (amount > 0.6 ? "warning" : "primary");
+}
+
+// Color de la batería: roja por debajo del 15 %, amarilla del 30 %.
+function battery_color(level) {
+    return level < 0.15 ? "danger" : (level < 0.3 ? "warning" : "success");
+}
+
+// Una fila: nombre, valor y una barra que se llena.
+function Meter({label, amount, detail, color}) {
+    return <column gap-1 h-auto>
+        <row h-auto>
+            <text text-sm text-muted>{label}</text>
+            <spacer w-full/>
+            <text text-sm>{detail}</text>
+        </row>
+        <row h-2 rounded-full bg-muted/20 gap-0>
+            <rect width={math.max(2, math.round(amount * 228))} h-2 rounded-full color={color} transition duration-500/>
+        </row>
+    </column>;
+}
+
+function App() {
+    return <ui p-4 gap-3 opacity-70>
+        <row h-auto>
+            <text text-base>{clock_text}</text>
+            <spacer w-full/>
+            <text text-xs text-muted>up {uptime}</text>
+        </row>
+        <Meter label="CPU" amount={cpu} detail={percent(cpu)} color={load_color(cpu)}/>
+        <Meter label="Memory" amount={memory} detail={memory_text} color={load_color(memory)}/>
+        {battery == null
+            ? <text text-xs text-muted>No battery</text>
+            : <Meter label={"Battery · " + battery.status} amount={battery.level} detail={percent(battery.level)}
+                     color={battery_color(battery.level)}/>}
+    </ui>;
+}
+
+trama.window(App, {
+    title: "Kintsugi widget",
+    width: 220,
+    height: 190,
+    widget: {anchor: "top right", margin: 20},
+    max_fps: 10,
+    onframe: tick
+});

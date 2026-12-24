@@ -1,0 +1,42 @@
+// Ventana de cristal: con transparent, detrás de lo que no se pinta (o se
+// pinta con opacidad) se ve el escritorio. El desenfoque lo pone el
+// escritorio: Hyprland (decoration:blur) lo hace solo; en otros puede que solo
+// haya transparencia. Los botones cambian cuánto se ve.
+//   kintsugictl examples/interfaces/glass.pz
+
+!# import "trama"
+
+var levels = [0, 30, 60, 80, 100];
+var level = 60;
+var playing = true;
+
+function Level({value}) {
+    var active = value == level;
+    return <button w-14 py-1 rounded-lg text-sm transition
+                   bg-primary={active} bg-surface/60={!active} text-text={!active}
+                   onClick={() => { level = value; }}>{value + "%"}</button>;
+}
+
+function App() {
+    // Lo que tiene texto lleva su propio fondo: Trama no sabe qué hay detrás de
+    // la ventana y no puede ajustar el color de las letras a ello.
+    return <ui background={"canvas/" + level} p-6 gap-4>
+        <text text-2xl font-bold>Glass</text>
+        <row bg-surface/70 border border-text/20 rounded-2xl p-4 gap-4 h-auto items-center>
+            <rect size-16 rounded-xl bg-accent animate-pulse={playing}/>
+            <column gap-1 h-auto>
+                <text text-lg>Night drive</text>
+                <text text-sm text-muted>{playing ? "Playing" : "Paused"}</text>
+            </column>
+            <button w-20 py-2 rounded-lg onClick={() => { playing = !playing; }}>
+                {playing ? "Pause" : "Play"}
+            </button>
+        </row>
+        <column bg-surface/70 border border-text/20 rounded-2xl p-4 gap-3 h-auto>
+            <text text-sm>Window background</text>
+            <row gap-2 h-auto>{levels.map((value) => <Level value={value}/>)}</row>
+        </column>
+    </ui>;
+}
+
+trama.window(App, {title: "Glass", width: 420, height: 330, transparent: true});

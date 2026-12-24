@@ -1,0 +1,72 @@
+// Ventanas que se ven: un módulo del demonio donde cada ventana publica sus
+// datos y lee los de las demás. Lo usa particles.pz:
+//   !# connect "./space.pz" in space
+//   var me = space.join();                          // {id, key}
+//   var all = space.update(me.id, me.key, datos);   // [{id, me, data}]
+// Solo lo llaman los programas con permiso (!# connect declara
+// modules.use "space"; el demonio lo comprueba en cada llamada). Cada ventana
+// recibe una clave al entrar: sin ella nadie cambia ni deja su hueco.
+// Una ventana que deja de publicar unos segundos se da por cerrada.
+!# module
+!# export join, update, leave
+
+var LIMIT = 32;   // ventanas a la vez
+var STALE = 2;    // segundos sin publicar: la ventana se da por cerrada
+// Por id: {key, seen, data} o null. No se exporta: no se lee desde fuera ni
+// se guarda en disco tras cada llamada.
+var slots = [];
+
+function alive(s, t) {
+    if (s == null) { return false; }
+    return t - s.seen < STALE;
+}
+
+function new_key() {
+    return math.floor(math.random() * 1000000000) + "-" + math.floor(math.random() * 1000000000);
+}
+
+function owns(id, key) {
+    if (id == null || key == null || id < 0 || id >= slots.length) { return false; }
+    var s = slots[id];
+    if (s == null) { return false; }
+    return s.key == key;
+}
+
+// Entra con el primer hueco libre (o de una ventana cerrada). null si no
+// queda ninguno.
+function join() {
+    var t = now();
+    for (var i = 0; i <= slots.length && i < LIMIT; i += 1) {
+        var free = i == slots.length;
+        if (!free) { free = !alive(slots[i], t); }
+        if (free) {
+            var k = new_key();
+            slots[i] = {key: k, seen: t, data: null};
+            return {id: i, key: k};
+        }
+    }
+    return null;
+}
+
+// Publica `data` y devuelve las ventanas vivas, también esta (`me: true`).
+// null si la clave no vale (por ejemplo, el hueco se dio a otra ventana
+// tras cerrarse esta): hay que volver a entrar con join.
+function update(id, key, data) {
+    if (!owns(id, key)) { return null; }
+    var t = now();
+    slots[id].seen = t;
+    slots[id].data = data;
+    var list = [];
+    for (var i = 0; i < slots.length; i += 1) {
+        var s = slots[i];
+        if (alive(s, t)) { list.push({id: i, me: i == id, data: s.data}); }
+    }
+    return list;
+}
+
+// Deja el hueco libre. false si la clave no vale.
+function leave(id, key) {
+    if (!owns(id, key)) { return false; }
+    slots[id] = null;
+    return true;
+}

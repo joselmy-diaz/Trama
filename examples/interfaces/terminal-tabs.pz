@@ -1,0 +1,169 @@
+// Un emulador de terminal con pestañas, sobre una ventana transparente.
+//   kintsugictl examples/interfaces/terminal-tabs.pz               la shell del usuario
+//   kintsugictl examples/interfaces/terminal-tabs.pz -- htop       otra orden
+//
+// El plugin terminal (`!# import "terminal"`) ejecuta el programa en un
+// pseudo-terminal y entiende sus secuencias (colores, cursor, pantalla
+// completa: vim, htop, less...). terminal.screen da la pantalla como texto
+// con colores SGR, que <text ansi> dibuja con los colores del tema.
+//
+//   Ctrl+Shift+T / W        abrir y cerrar una pestaña
+//   Ctrl+Tab, Ctrl+Shift+Tab   cambiar de pestaña
+//   Ctrl+Shift+C / V        copiar lo seleccionado y pegar
+//   Rueda, Shift+RePág/AvPág   historial (en vim o less, la rueda mueve el texto)
+//   Ctrl++, Ctrl+-, Ctrl+0  tamaño de la letra
+//   Ctrl+Shift+O            transparencia
+!# import "trama"
+!# import "terminal"
+
+var PADDING = 12;
+var BAR = 36;            // alto de la barra de pestañas
+var OPACITIES = [60, 80, 100];
+
+// Con argumentos, esa orden (sh -c); sin ellos, la shell del usuario.
+var command = args().length > 0 ? args().join(" ") : null;
+var tabs = [];           // {id, title, scroll, alive, code}
+var active = 0;
+var screen = "";
+var stale = true;        // hay que volver a pedir la pantalla
+var font_size = 15;
+var opacity = 60;
+var cols = 80;
+var rows = 24;
+
+function current() { return tabs[active]; }
+
+function open_tab() {
+    var id = terminal.open({command: command, cols: cols, rows: rows, history: 5000});
+    if (id == null) { return; }
+    tabs = tabs + [{id: id, title: "", scroll: 0, alive: true, code: 0}];
+    select(tabs.length - 1);
+}
+
+function select(index) {
+    active = index;
+    stale = true;
+}
+
+function close_tab(index) {
+    terminal.close(tabs[index].id);
+    tabs = tabs.filter((tab, i) => i != index);
+    if (tabs.length == 0) { exit(0); }
+    if (index < active || active >= tabs.length) { active = active - 1; }
+    stale = true;
+}
+
+// Las columnas y filas que caben con esta letra.
+function fit(width, height) {
+    var cell = trama.measure("0000000000", {size: font_size, font: "mono"});
+    if (cell == null) { return; }
+    var c = math.max(20, math.floor((width - 2 * PADDING) / (cell.width / 10)));
+    var r = math.max(4, math.floor((height - BAR - 2 * PADDING) / cell.height));
+    if (c == cols && r == rows) { return; }
+    cols = c;
+    rows = r;
+    tabs.forEach((tab) => terminal.resize(tab.id, cols, rows));
+    stale = true;
+}
+
+// En cada fotograma: el tamaño y lo nuevo que escribió cada programa.
+function tick(frame) {
+    fit(frame.width, frame.height);
+    for (var i = tabs.length - 1; i >= 0; i -= 1) {
+        var tab = tabs[i];
+        var info = terminal.info(tab.id);
+        if (tab.alive && !info.alive) {
+            // Terminó bien: se cierra sola. Con un error, se queda para leerlo.
+            if (info.exit_code == 0 && command == null) { close_tab(i); continue; }
+            tab.alive = false;
+            tab.code = info.exit_code;
+        }
+        if (tab.title != info.title) { tab.title = info.title; }
+        if (i == active && info.changed) { stale = true; }
+    }
+    if (stale) {
+        screen = terminal.screen(current().id, {scroll: current().scroll});
+        stale = false;
+    }
+}
+
+function scroll_by(lines) {
+    var tab = current();
+    var next = math.clamp(tab.scroll + lines, 0, terminal.info(tab.id).history);
+    if (next != tab.scroll) { tab.scroll = next; stale = true; }
+}
+
+function wheel(e) {
+    var up = e.dy > 0;
+    if (terminal.info(current().id).fullscreen) {
+        for (var i = 0; i < 3; i += 1) { terminal.key(current().id, up ? "Up" : "Down"); }
+    } else {
+        scroll_by(up ? 3 : -3);
+    }
+}
+
+// Los atajos de la ventana; true si la tecla era uno.
+function shortcut(e) {
+    if (e.shift && e.key == "PageUp") { scroll_by(math.floor(rows / 2)); return true; }
+    if (e.shift && e.key == "PageDown") { scroll_by(-math.floor(rows / 2)); return true; }
+    if (!e.ctrl) { return false; }
+    if (e.key == "Tab") {
+        var step = e.shift ? tabs.length - 1 : 1;
+        select((active + step) % tabs.length);
+        return true;
+    }
+    if (e.key == "=" || e.key == "+" || e.key == "Keypad +") { font_size = math.min(40, font_size + 1); return true; }
+    if (e.key == "-" || e.key == "Keypad -") { font_size = math.max(8, font_size - 1); return true; }
+    if (e.key == "0") { font_size = 15; return true; }
+    if (!e.shift) { return false; }
+    if (e.key == "T") { open_tab(); return true; }
+    if (e.key == "W") { close_tab(active); return true; }
+    if (e.key == "O") { opacity = OPACITIES[(OPACITIES.indexOf(opacity) + 1) % OPACITIES.length]; return true; }
+    if (e.key == "V") {
+        if (e.paste != null) { current().scroll = 0; terminal.paste(current().id, e.paste); }
+        return true;
+    }
+    return e.key == "C";   // copiar lo hace Trama: que no llegue como Ctrl+C
+}
+
+function key(e) {
+    if (shortcut(e) || (e.key == "" && e.text == "")) { return; }
+    if (e.key.endsWith("Shift") || e.key.endsWith("Ctrl") || e.key.endsWith("Alt")) { return; }
+    if (current().scroll > 0) { current().scroll = 0; stale = true; }
+    terminal.key(current().id, e);
+}
+
+function Tab({tab, index}) {
+    var on = index == active;
+    var name = tab.title != "" ? tab.title : "Terminal " + (index + 1);
+    // El × va fuera de lo que selecciona: pulsarlo no debe elegir la pestaña.
+    return <row w-auto h-7 rounded-lg gap-0 items-center transition bg-surface={on} hover:bg-surface/60>
+        <row w-auto h-7 px-3 gap-2 items-center onClick={() => select(index)}>
+            <text text-sm text-muted={!on}>{name.length > 24 ? name.slice(0, 23) + "…" : name}</text>
+            {!tab.alive && <text text-xs text-danger>{"exit " + tab.code}</text>}
+        </row>
+        {tabs.length > 1 && <text pr-3 text-sm text-muted hover:text-danger onClick={() => close_tab(index)}>×</text>}
+    </row>;
+}
+
+function App() {
+    var tab = current();
+    return <ui background={"canvas/" + opacity} gap-0 onkey={key} onwheel={wheel}>
+        <row h-9 px-2 gap-1 items-center bg-surface/40>
+            {tabs.map((tab, i) => <Tab tab={tab} index={i}/>)}
+            <text px-2 text-lg text-muted hover:text-text onClick={open_tab}>+</text>
+            <row h-1/>
+            {tab.scroll > 0 && <text px-2 text-sm text-accent
+                onClick={() => { tab.scroll = 0; stale = true; }}>{"↓ " + tab.scroll + " lines"}</text>}
+        </row>
+        <column gap-0.5 overflow-hidden p-3>
+            <text bind={screen} ansi font-mono size={font_size} select-text/>
+        </column>
+    </ui>;
+}
+
+open_tab();
+if (tabs.length > 0) {
+    trama.window(App, {title: "Terminal", width: 900, height: 560, onframe: tick, transparent: true});
+}
+tabs.forEach((tab) => terminal.close(tab.id));

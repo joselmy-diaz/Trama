@@ -1,0 +1,255 @@
+// Tablero de tareas: una interfaz completa con Trama dentro de Kintsugi.
+//   kintsugictl install examples/interfaces/board.pz   (instala también global.pz)
+//   kintsugictl run tablero                              (la app instalada)
+//   kintsugictl examples/interfaces/board.pz           (o sin instalar)
+//
+// Muestra componentes con props (como en React), datos de un módulo del
+// demonio, eventos, bind de un <input> y diseño con tarjetas. También las
+// funciones flecha (x => ...), map/filter, el ternario (c ? a : b), los
+// closures (onClick={() => global.alternar(indice)} recuerda su índice) y
+// las utilidades de estilo al estilo de Tailwind: <row p-4 gap-2 bg-surface>.
+
+// ---------------------------------------------------------------- estado
+// global.pz es un módulo del demonio: sus datos se leen como global.tareas
+// y solo cambian con sus funciones (global.agregar(...), global.alternar(i)...).
+// Tras cada llamada la vista se vuelve a dibujar con los datos nuevos.
+// Una app instalada no corre en el demonio: se abre con  kintsugictl run tablero.
+!# app
+!# connect "./global.pz" in global
+!# import "trama"
+var filtro = "todas";
+var nueva = "";
+var prioridad_nueva = "media";
+var aviso = "";
+
+// ---------------------------------------------------------------- datos
+
+const TITULOS = {todas: "Todas las tareas", pendientes: "Pendientes", hechas: "Hechas"};
+const VACIOS = {
+    todas: "No hay tareas. Escribe una arriba.",
+    pendientes: "Todo hecho: no queda nada pendiente.",
+    hechas: "Aún no has terminado ninguna tarea."
+};
+const COLORES = {alta: "danger", media: "warning", baja: "success"};
+
+function visible(t) {
+    if (filtro == "pendientes") { return !t.hecha; }
+    if (filtro == "hechas") { return t.hecha; }
+    return true;
+}
+
+// Porcentaje entero, como texto ("40").
+function porcentaje(parte, total) {
+    return total == 0 ? "0" : (parte * 100 / total).toFixed(0);
+}
+
+// ---------------------------------------------------------------- acciones
+
+function agregar() {
+    if (nueva == "") {
+        aviso = "Escribe qué hay que hacer.";
+    } else if (global.agregar(nueva, prioridad_nueva)) {
+        nueva = "";
+        aviso = "";
+    } else {
+        aviso = "No se pudo guardar la tarea.";
+    }
+}
+
+function limpiar_hechas() {
+    global.limpiar_hechas();
+    if (filtro == "hechas") { filtro = "todas"; }
+}
+
+// ---------------------------------------------------------------- componentes
+
+// Barra de progreso por segmentos: se adapta al ancho que tenga.
+function Barra({valor, total, color = "primary", vacio = "canvas"}) {
+    var segmentos = [];
+    for (k in 12) {
+        var lleno = k * total < valor * 12;
+        segmentos.push(<row w-full h-1.5 rounded-sm background={lleno ? color : vacio}></row>);
+    }
+    return <row w-full h-1.5 gap-1>{segmentos}</row>;
+}
+
+// Entrada de la barra lateral: resaltada si es el filtro activo. Al pulsarla,
+// el closure recuerda su `valor`.
+function Navegacion({texto, valor, total}) {
+    var activa = filtro == valor;
+    var color = activa ? "button_text" : "muted";
+    return <row id={"nav-" + valor} w-full h-10 p-2.5 rounded-lg items-center
+                background={activa ? "primary" : "surface"}
+                onClick={() => { filtro = valor; }}>
+        <text text-[15] color={color}>{texto}</text>
+        <spacer w-full/>
+        <row size-auto p-1 rounded-md background={activa ? "secondary" : "canvas"}>
+            <text text-xs color={color}>{total}</text>
+        </row>
+    </row>;
+}
+
+// Tarjeta: fondo, borde y esquinas comunes a los bloques del tablero.
+function Tarjeta({gap = 3, children}) {
+    return <column w-full h-auto p-[18] gap={gap * 4} rounded-2xl bg-surface border>{children}</column>;
+}
+
+// Tarjeta de estadística con su barra.
+function Estadistica({titulo, valor, total = 1, color = "primary", detalle = ""}) {
+    return <Tarjeta gap={2.5}>
+        <text text-[13] text-muted>{titulo}</text>
+        <row h-auto gap-2 items-center>
+            <text text-[34] color={color}>{valor}</text>
+            <text text-[13] text-muted>{detalle}</text>
+        </row>
+        <Barra valor={valor} total={total} color={color}/>
+    </Tarjeta>;
+}
+
+// Etiqueta pequeña con fondo redondeado.
+function Chip({texto, color = "secondary", letra = "button_text"}) {
+    return <row size-auto p-[5] rounded-lg background={color}>
+        <text text-[11] color={letra}>{texto}</text>
+    </row>;
+}
+
+// Una fila de la lista de tareas. Los botones llaman al módulo con su índice.
+function Fila({tarea, indice}) {
+    return <row w-full h-auto p-3 gap-3.5 rounded-xl bg-canvas items-center>
+        <rect w-1.5 h-9 rounded-sm color={COLORES[tarea.prioridad]}/>
+        <column w-full gap-1>
+            <text text-base color={tarea.hecha ? "muted" : "text"}>{tarea.titulo}</text>
+            <row gap-2 items-center>
+                <Chip texto={tarea.categoria}/>
+                <text text-xs text-muted>prioridad {tarea.prioridad}</text>
+            </row>
+        </column>
+        <button id={"alternar" + indice} w-[110] p-2 rounded-full justify-center
+                background={tarea.hecha ? "success" : "secondary"}
+                onClick={() => global.alternar(indice)}>{tarea.hecha ? "Deshacer" : "Completar"}</button>
+        <button id={"borrar" + indice} w-[76] p-2 rounded-full justify-center bg-surface border
+                onClick={() => global.borrar(indice)}>Borrar</button>
+    </row>;
+}
+
+// Lista vacía: un mensaje según el filtro.
+function Vacio() {
+    return <column w-full h-auto p-7 gap-1.5 rounded-xl bg-canvas items-center>
+        <text text-base>Nada por aquí</text>
+        <text text-[13] text-muted>{VACIOS[filtro]}</text>
+    </column>;
+}
+
+// Selector de prioridad para la tarea nueva.
+function Prioridad({valor}) {
+    return <button w-20 h-10 rounded-lg center border
+                   background={prioridad_nueva == valor ? COLORES[valor] : "canvas"}
+                   onClick={() => { prioridad_nueva = valor; }}>{valor}</button>;
+}
+
+function BarraLateral({hechas, pendientes}) {
+    var total = hechas + pendientes;
+    return <column w-[230] h-full p-5 gap-2 bg-surface>
+        <row h-auto p-1 gap-3 items-center>
+            <rect size-9 rounded-lg bg-accent/>
+            <column gap-0.5>
+                <text text-lg>Tablero</text>
+                <text text-xs text-muted>Kintsugi + Trama</text>
+            </column>
+        </row>
+        <spacer h-[18]/>
+        <text text-[11] text-muted>VISTAS</text>
+        <Navegacion texto="Todas" valor="todas" total={total}/>
+        <Navegacion texto="Pendientes" valor="pendientes" total={pendientes}/>
+        <Navegacion texto="Hechas" valor="hechas" total={hechas}/>
+        <spacer h-full/>
+        <column h-auto p-3.5 gap-2.5 rounded-xl bg-canvas>
+            <row h-auto items-center>
+                <text text-[13]>Progreso</text>
+                <spacer w-full/>
+                <text text-[13] text-success>{porcentaje(hechas, total)} %</text>
+            </row>
+            <Barra valor={hechas} total={total} color="success" vacio="surface"/>
+            <button id="limpiar" w-full h-[34] rounded-lg center bg-surface border
+                    onClick={limpiar_hechas}>Quitar las hechas</button>
+        </column>
+    </column>;
+}
+
+// Sin módulo: cómo instalarlo.
+function SinModulo() {
+    return <Tarjeta gap={1.5}>
+        <row h-auto gap-2.5 items-center>
+            <rect w-1.5 h-[22] rounded-sm bg-danger/>
+            <text text-base>No se pudo leer el módulo global</text>
+        </row>
+        <text text-[13] text-muted>Instala el tablero (y su módulo) con el demonio en marcha:</text>
+        <text text-[13] text-accent select-text>kintsugictl install examples/interfaces/board.pz</text>
+    </Tarjeta>;
+}
+
+function App() {
+    // Una sola lectura al demonio por dibujo. Sin el demonio (o sin el
+    // módulo) da null.
+    var tareas = global.tareas;
+    var conectado = tareas != null;
+    if (!conectado) { tareas = []; }
+    var hechas = tareas.filter(t => t.hecha).length;
+    var pendientes = tareas.length - hechas;
+    var total = tareas.length;
+    var urgentes = tareas.filter(t => !t.hecha && t.prioridad == "alta").length;
+
+    // Cada tarea visible con su índice en el módulo (los botones lo usan).
+    var visibles = tareas.map((t, i) => ({tarea: t, indice: i})).filter(e => visible(e.tarea));
+    var filas = visibles.map(e => <Fila tarea={e.tarea} indice={e.indice}/>);
+
+    var resumen = total > 0 && pendientes == 0
+        ? "Todo hecho. ¡Buen trabajo!"
+        : "Tienes " + pendientes + " tareas pendientes de " + total + ".";
+
+    return <ui bg-canvas flex-row>
+        <BarraLateral hechas={hechas} pendientes={pendientes}/>
+        <scroll id="principal" w-full h-full p-7 gap-[22]>
+            <row h-auto gap-3 items-center>
+                <column gap-1>
+                    <text text-[28]>Hola de nuevo</text>
+                    <text text-sm text-muted>{resumen}</text>
+                </column>
+                <spacer w-full/>
+                <Chip texto={conectado ? "Módulo global conectado" : "Sin módulo"}
+                      color={conectado ? "success" : "danger"}/>
+            </row>
+            {conectado ? null : <SinModulo/>}
+
+            <row h-auto gap-4>
+                <Estadistica titulo="Completadas" valor={hechas} total={total} color="success"
+                             detalle={porcentaje(hechas, total) + " %"}/>
+                <Estadistica titulo="Pendientes" valor={pendientes} total={total} color="warning"
+                             detalle={"de " + total}/>
+                <Estadistica titulo="Urgentes" valor={urgentes} total={pendientes} color="danger"
+                             detalle="prioridad alta"/>
+            </row>
+
+            <Tarjeta>
+                <text text-lg>Nueva tarea</text>
+                <row h-auto gap-2.5 items-center>
+                    <input bind={nueva} placeholder="¿Qué hay que hacer?" w-full h-10 rounded-lg/>
+                    {["alta", "media", "baja"].map(p => <Prioridad valor={p}/>)}
+                    <button id="agregar" w-[110] h-10 rounded-lg center bg-primary
+                            onClick={agregar}>Agregar</button>
+                </row>
+                {aviso == "" ? null : <text text-xs text-danger>{aviso}</text>}
+            </Tarjeta>
+
+            <Tarjeta>
+                <row h-auto gap-2.5 items-center>
+                    <text text-lg>{TITULOS[filtro]}</text>
+                    <Chip texto={"" + visibles.length} color="primary"/>
+                </row>
+                {visibles.length == 0 ? <Vacio/> : filas}
+            </Tarjeta>
+        </scroll>
+    </ui>;
+}
+
+trama.window(App, {title: "Tablero", width: 1100, height: 760});

@@ -1,16 +1,16 @@
 # Trama en los scripts de Kintsugi
 
-Las rutas `ejemplos/`, `docs/` y `tests/` de esta página son de Kintsugi.
+Las rutas `docs/` y `tests/` de esta página son de Kintsugi.
 
 El plugin `trama` (`plugins/libtrama.so`) convierte a Trama en la forma de
 diseñar interfaces desde un script `.pz`. El marcado se escribe dentro del
 código, como una expresión más.
 
 Ejemplos:
-- `ejemplos/interfaces/tablero.pz`:
+- `examples/interfaces/board.pz`:
   tablero de tareas con barra lateral, tarjetas, filtros y formulario
-  (`kintsugictl ejemplos/interfaces/tablero.pz`).
-- `ejemplos/interfaces/tareas.pz`: lista de tareas mínima.
+  (`kintsugictl examples/interfaces/board.pz`).
+- `examples/interfaces/tasks.pz`: lista de tareas mínima.
 
 ## Marcado
 
@@ -202,7 +202,7 @@ sin congelar la ventana: se llama con `vm_call_task`, que lo para en el
 `await` y se lleva su parte de la pila; `tk_events_resume` (desde
 `view_update`, fuera del layout) lo sigue cuando la espera termina, y la
 vista se reconstruye si cambió el estado. Ejemplo:
-`ejemplos/interfaces/loading.pz`; prueba: `TramaScriptView`.
+`examples/interfaces/loading.pz`; prueba: `TramaScriptView`.
 
 `bind={variable}` enlaza con una **variable global**: `<text bind={x}/>` la
 muestra y `<input bind={x}/>` la cambia (si era un número y se escribe un
@@ -226,7 +226,7 @@ un PNG). Si el script no las indica, `TRAMA_FRAMES` y `TRAMA_CAPTURE` del
 entorno hacen lo mismo:
 
 ```sh
-SDL_VIDEODRIVER=dummy TRAMA_FRAMES=3 TRAMA_CAPTURE=tablero.png kintsugictl ejemplos/interfaces/tablero.pz
+SDL_VIDEODRIVER=dummy TRAMA_FRAMES=3 TRAMA_CAPTURE=board.png kintsugictl examples/interfaces/board.pz
 ```
 
 Más opciones: `x` e `y` (dónde abrir la ventana en el escritorio) y
@@ -265,19 +265,19 @@ Probado contra un Hyprland falso; la posición final con 0.57, pendiente. En otr
 escritorio avisa y abre una ventana normal. `class` fija la clase de la
 ventana (`app_id`/`WM_CLASS`; con `widget`, `kintsugi-widget`; en una app
 instalada, `kintsugi-NOMBRE`, que llega en `TRAMA_CLASS` y le da su icono). Ejemplo:
-`ejemplos/interfaces/system-widget.pz`. El plan para widgets de verdad
+`examples/interfaces/system-widget.pz`. El plan para widgets de verdad
 (layer-shell, fondo transparente): `docs/implementation/widgets-wayland.md`.
 
 **Medir texto**: `trama.measure(texto, {size: 15, font: "mono"})` da
 `{width, height}` de una línea con la ventana abierta (en `onframe` o en un
-evento); sin ventana, `null`. Lo usa `ejemplos/interfaces/terminal-tabs.pz` para
+evento); sin ventana, `null`. Lo usa `examples/interfaces/terminal-tabs.pz` para
 saber cuántas columnas caben.
 
 **Ventana transparente**: `transparent: true` pide a SDL una ventana con alfa
 y no pinta el fondo del tema (`TramaRenderer.transparent`): se ve el
 escritorio donde la vista no pinta o pinta con opacidad (`<ui bg-canvas/60>`).
 El desenfoque lo pone el compositor; con `widget`, la regla de Hyprland deja
-de llevar `no_blur`. Ejemplo: `ejemplos/interfaces/glass.pz`.
+de llevar `no_blur`. Ejemplo: `examples/interfaces/glass.pz`.
 
 **Visor de fotogramas**: `fps: true` (o `TRAMA_FPS=1`, o **F3** en cualquier
 ventana, también en un `.trama`) muestra arriba a la izquierda los fps, los
@@ -293,7 +293,7 @@ segundo y las barras son cuatro figuras.
 crece como un contenedor). Los números se pasan a C una vez por documento
 (`tk_document_points`); los puntos del mismo color se dibujan como una sola
 figura, así que conviene usar pocos niveles de opacidad. Ejemplo con
-`onframe` y `math`: `ejemplos/interfaces/particles.pz` (nubes de partículas
+`onframe` y `math`: `examples/interfaces/particles.pz` (nubes de partículas
 que comparten el escritorio entre ventanas a través del módulo `space.pz`
 del demonio).
 

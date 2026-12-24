@@ -1,0 +1,62 @@
+// Un emulador de terminal: la shell del usuario en una ventana.
+//   kintsugictl examples/interfaces/terminal.pz [orden]
+//
+// El plugin terminal (`!# import "terminal"`) ejecuta el programa en un
+// pseudo-terminal y entiende sus secuencias (colores, cursor, pantalla
+// completa: vim, htop, less...). terminal.screen da la pantalla como texto
+// con colores SGR, que <text ansi> dibuja con los colores del tema; font-mono
+// usa la fuente monoespaciada, para que las columnas cuadren.
+//
+// Teclas: onkey trae cada tecla ({key, text, ctrl, shift, alt}) y
+// terminal.key la traduce a lo que espera el programa. Shift+RePág y
+// Shift+AvPág se mueven por el historial.
+!# import "trama"
+!# import "terminal"
+
+var COLS = 92;
+var ROWS = 28;
+
+// Con un argumento, esa orden (sh -c); sin él, la shell del usuario.
+var command = args().length > 0 ? args().join(" ") : null;
+var t = terminal.open({command: command, cols: COLS, rows: ROWS});
+var screen = "";
+var status = "";
+var scroll = 0;   // líneas hacia atrás en el historial
+
+// En cada fotograma: lo nuevo que escribió el programa.
+function tick() {
+    var info = terminal.info(t);
+    if (info == null) { return; }
+    if (info.changed || scroll > 0) {
+        screen = terminal.screen(t, {scroll: scroll});
+    }
+    var where = scroll > 0 ? "  ·  history -" + scroll : "";
+    status = (info.title != "" ? info.title : "terminal") + where +
+             (info.alive ? "" : "  ·  exited with " + info.exit_code);
+}
+
+function key(e) {
+    if (e.shift && (e.key == "PageUp" || e.key == "PageDown")) {
+        var step = e.key == "PageUp" ? ROWS / 2 : -ROWS / 2;
+        var top = terminal.info(t).history;
+        scroll = math.clamp(scroll + step, 0, top);
+        return;
+    }
+    if (e.key == "" && e.text == "") { return; }
+    scroll = 0;
+    terminal.key(t, e);
+}
+
+function App() {
+    return <ui onkey={key} bg-[#0f1115] p-3 gap-2>
+        <column gap-0.5 overflow-hidden w-full h-full>
+            <text bind={status} text-sm text-muted/>
+            <column gap-0.5 overflow-hidden p-3>
+                <text bind={screen} ansi font-mono text-[18] w-full h-full select-text/>
+            </column>
+        </column>
+    </ui>;
+}
+
+trama.window(App, {title: "Terminal", width: 1060, height: 660, onframe: tick});
+terminal.close(t);

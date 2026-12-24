@@ -1,0 +1,34 @@
+// Un botón que espera sin congelar la ventana.
+//   kintsugictl examples/interfaces/loading.pz
+// cargar hace `await`: el clic vuelve enseguida, la ventana se sigue
+// dibujando (y los demás botones responden) y, cuando la espera termina, la
+// función sigue donde estaba y la vista muestra el resultado.
+
+!# import "trama"
+
+var estado = "Listo";
+var cargando = false;
+var clics = 0;
+
+function cargar() {
+    if (cargando) { return; }
+    cargando = true;
+    estado = "Cargando...";
+    var texto = await open_file("loading.pz");
+    await wait(1.5);   // como si viniera de la red
+    estado = "Leídas " + texto.split("\n").length + " líneas";
+    cargando = false;
+}
+
+function App() {
+    return <ui padding="24" gap="12">
+        <text size="24">{estado}</text>
+        <row gap="8">
+            <button onClick={cargar}>{cargando ? "Esperando..." : "Cargar"}</button>
+            <button onClick={() => { clics = clics + 1; }}>Clics: {clics}</button>
+        </row>
+        <text color="muted" size="12">Mientras carga, el otro botón sigue respondiendo.</text>
+    </ui>;
+}
+
+trama.window(App, {title: "Esperas en Trama", width: 420, height: 200});
