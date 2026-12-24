@@ -18,7 +18,8 @@ const char* tk_node_tag(KValue node) {
 }
 
 KValue tk_node_attrs(KValue node) {
-    return dc_is_dict(node) ? dc_dict_get(node, "attrs") : KV_NULL;
+    KValue attrs = dc_is_dict(node) ? dc_dict_get(node, "attrs") : KV_NULL;
+    return vm_is_closure(attrs) ? KV_NULL : attrs;   // {trama: "row", attrs: f}
 }
 
 KValue tk_node_children(KValue node) {
@@ -127,7 +128,7 @@ size_t tk_node_at(KValue node) {
 
 KValue tk_element(struct VM* vm, KValue tag, KValue attrs, KValue children, KValue order,
                   char* error, size_t error_size) {
-    if (!kv_is_null(attrs) && !dc_is_dict(attrs)) {
+    if (!kv_is_null(attrs) && (!dc_is_dict(attrs) || vm_is_closure(attrs))) {
         snprintf(error, error_size, "the attributes must be an object");
         return KV_NULL;
     }

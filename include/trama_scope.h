@@ -19,6 +19,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+// Lo que guarda un campo según su type: un número (number, integer, range) o
+// un sí o no (checkbox). Los demás, texto.
+typedef enum { TRAMA_VALUE_TEXT, TRAMA_VALUE_NUMBER, TRAMA_VALUE_BOOL } TramaValueKind;
+
 // Valores enlazados con `bind` (texto de <text>, contenido de <input>).
 typedef struct TramaValueStore {
     void *self;
@@ -29,6 +33,17 @@ typedef struct TramaValueStore {
         void *self,
         const char *name,
         const char *value,
+        char *error,
+        size_t error_size
+    );
+    // Opcional: guarda el texto con su tipo. Sin él (los .trama, donde todo
+    // es texto), set(). Un número vacío no cambia una variable que ya tiene un
+    // número: quien la usa siempre encuentra uno.
+    bool (*set_as)(
+        void *self,
+        const char *name,
+        const char *value,
+        TramaValueKind kind,
         char *error,
         size_t error_size
     );
@@ -156,6 +171,18 @@ static inline bool trama_scope_set(
     size_t error_size
 ) {
     return scope && trama_values_set(&scope->values, name, value, error, error_size);
+}
+
+static inline bool trama_scope_set_as(
+    const TramaScope *scope,
+    const char *name,
+    const char *value,
+    TramaValueKind kind,
+    char *error,
+    size_t error_size
+) {
+    if (!scope || !scope->values.set_as) return trama_scope_set(scope, name, value, error, error_size);
+    return scope->values.set_as(scope->values.self, name, value, kind, error, error_size);
 }
 
 #endif

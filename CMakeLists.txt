@@ -66,6 +66,7 @@ add_library(trama_core STATIC
     src/markup_utilities.c
     src/markup_parser.c
     src/actions.c
+    src/input_type.c
     src/layout_bytecode.c
     src/theme.c
 )
@@ -109,6 +110,8 @@ endfunction()
 trama_add_test(TramaThemeTests tests/theme_test.c trama_core)
 trama_add_test(TramaActionsTests tests/actions_test.c trama_core)
 trama_add_test(TramaMarkupTests tests/markup_test.c trama_core)
+# Los tipos de <input>: qué se escribe en cada uno y cuándo vale.
+trama_add_test(TramaInputTypeTests tests/input_type_test.c trama_core)
 trama_add_test(TramaPageTests tests/page_test.c trama_ui)
 trama_add_test(TramaMediaTests tests/media_test.c trama_ui)
 trama_add_test(TramaAnimationTests tests/animation_test.c trama_ui)

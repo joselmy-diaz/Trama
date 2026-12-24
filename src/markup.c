@@ -672,7 +672,7 @@ bool markup_attribute_allowed(const char *tag, const char *attribute) {
     };
     static const char *const input_attributes[] = {
         MARKUP_BOX_ATTRIBUTES, "color", "size", "width", "height", "bind", "placeholder", "placeholder-color",
-        "font", "bold", "disabled", "onChange", "onSubmit"
+        "font", "bold", "disabled", "onChange", "onSubmit", "type", "min", "max", "step"
     };
     // colors: el texto del campo con colores y texto virtual (solo <textarea>).
     static const char *const textarea_attributes[] = {
@@ -736,6 +736,10 @@ bool markup_attribute_allowed(const char *tag, const char *attribute) {
          strcmp(base_name, "onClose") == 0 ||
          strcmp(base_name, "onChange") == 0 ||
          strcmp(base_name, "onSubmit") == 0 ||
+         strcmp(base_name, "type") == 0 ||
+         strcmp(base_name, "min") == 0 ||
+         strcmp(base_name, "max") == 0 ||
+         strcmp(base_name, "step") == 0 ||
          strcmp(base_name, "ansi") == 0 ||
          strcmp(base_name, "fit") == 0 ||
          strcmp(base_name, "placeholder") == 0 ||

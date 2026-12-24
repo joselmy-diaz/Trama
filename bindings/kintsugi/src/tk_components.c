@@ -34,7 +34,7 @@ static KValue program_component(struct VM* vm, const char* tag) {
     memcpy(base, tag, length);
     base[length] = '\0';
     KValue object = vm_global_get(vm, base);
-    return dc_is_dict(object) ? dc_dict_get(object, dot + 1) : KV_NULL;
+    return vm_field_get(object, dot + 1);
 }
 
 // Los nombres de los atributos del nodo, en su orden (KV_NULL con menos de dos).
@@ -303,10 +303,10 @@ static KValue prop_of(const Instance* in, const char* name, size_t length, bool*
     if (length == 0 || length >= sizeof key) return KV_NULL;
     memcpy(key, name, length);
     key[length] = '\0';
-    KValue fallback = dc_dict_get(in->declared, key);
+    KValue fallback = vm_field_get(in->declared, key);   // en trama.load, los valores del programa
     if (kv_is_null(fallback)) return KV_NULL;
     *declared = true;
-    KValue given = dc_is_dict(in->props) ? dc_dict_get(in->props, key) : KV_NULL;
+    KValue given = vm_field_get(in->props, key);
     return kv_is_null(given) ? fallback : given;
 }
 

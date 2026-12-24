@@ -1,6 +1,7 @@
 #include "tk_order.h"
 
 #include "markup.h"
+#include "VMInstruction.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -56,7 +57,8 @@ static bool visit_rest(const char* key, KValue value, void* ud) {
 }
 
 void tk_order_foreach(KValue attrs, KValue order, DcEntryVisitor visit, void* data) {
-    if (!dc_is_dict(attrs)) return;
+    // Una función no es un objeto de atributos: <row {...f}/> no copia lo que captura.
+    if (!dc_is_dict(attrs) || vm_is_closure(attrs)) return;
     const char* names = dc_is_string(order) ? dc_string_chars(order) : "";
     uint32_t seen = 0;
     size_t length;

@@ -1,6 +1,7 @@
 #include "ui_style.h"
 
 #include "animation.h"
+#include "input_type.h"
 #include "theme.h"
 #include "ui.h"
 
@@ -235,6 +236,11 @@ bool trama_ui_validate_styles(const MarkupNode *root, char *error, size_t error_
             }
             continue;
         }
+        // Los de los tipos de <input>: trama_input_validate, al acabar el bucle.
+        if (strcmp(name, "type") == 0 || strcmp(name, "min") == 0 || strcmp(name, "max") == 0 ||
+            strcmp(name, "step") == 0) {
+            continue;
+        }
         // points y menu: los interpreta quien aloja el documento
         // (TramaCanvasSource, TramaMenuSource).
         if (strcmp(name, "bind") == 0 || strcmp(name, "placeholder") == 0 || strcmp(name, "points") == 0 ||
@@ -421,6 +427,8 @@ bool trama_ui_validate_styles(const MarkupNode *root, char *error, size_t error_
             return false;
         }
     }
+
+    if (strcmp(root->name, "input") == 0 && !trama_input_validate(root, error, error_size)) return false;
 
     for (const MarkupNode *child = root->children; child; child = child->next) {
         if (child->type == MARKUP_NODE_ELEMENT &&

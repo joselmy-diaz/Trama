@@ -3,9 +3,11 @@
 
 #include "VMInstruction.h"
 #include "animation.h"
+#include "input_type.h"
 #include "tk_document.h"
 #include "ui.h"
 
+#include <math.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -150,12 +152,23 @@ static bool events_dispatch(void* self, const MarkupNode* node, const char* even
         dc_dict_put(event, "dx", kv_double(dx));
         dc_dict_put(event, "dy", kv_double(dy));
     }
-    // onChange y onSubmit: lo que tiene el campo.
+    // onChange y onSubmit: lo que tiene el campo, con su tipo (un número en
+    // number, integer y range; true o false en checkbox), y si vale.
     const char* field = trama_ui_field_value();
     if (field) {
-        KValue text = dc_string_new(field);
-        dc_dict_put(event, "value", text);
-        dc_release(text);
+        TramaInputSpec spec = trama_input_spec(node);
+        double number;
+        KValue value;
+        if (spec.type == TRAMA_INPUT_TYPE_CHECKBOX) {
+            value = strcmp(field, "true") == 0 ? KV_TRUE : KV_FALSE;
+        } else if (trama_input_is_numeric(spec.type) && trama_input_number(field, &number)) {
+            value = number == floor(number) && fabs(number) < 1e15 ? kv_int((int64_t)number) : kv_double(number);
+        } else {
+            value = dc_string_new(field);
+        }
+        dc_dict_put(event, "value", value);
+        dc_release(value);
+        dc_dict_put(event, "valid", trama_input_valid(&spec, field) ? KV_TRUE : KV_FALSE);
     }
     // resize: lo que mide al soltarlo.
     float width, height;

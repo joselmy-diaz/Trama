@@ -76,7 +76,7 @@ static bool find_owner(TkValues* values, const char* name, KValue* owner, const 
         if (length >= sizeof part) return true;
         memcpy(part, *field, length);
         part[length] = '\0';
-        at = dc_dict_get(at, part);
+        at = vm_field_get(at, part);
         *field = dot + 1;
     }
     if (dc_is_dict(at)) *owner = at;
@@ -122,7 +122,7 @@ static const char* values_get(void* self, const char* name) {
     const char* field;
     bool in_object = find_owner(values, name, &owner, &field);
     if (in_object && kv_is_null(owner)) return NULL;
-    KValue value = in_object ? dc_dict_get(owner, field) : vm_global_get(values->vm, name);
+    KValue value = in_object ? vm_field_get(owner, field) : vm_global_get(values->vm, name);
     if (kv_is_null(value) && !in_object) return NULL;
     // Un texto se usa entero (sin límite: un <textarea> con un programa);
     // los demás valores se escriben en un búfer.
@@ -144,22 +144,33 @@ static const char* values_get(void* self, const char* name) {
     return entry->text;
 }
 
-static bool values_set(void* self, const char* name, const char* text, char* error, size_t error_size) {
+static bool values_set_as(void* self, const char* name, const char* text, TramaValueKind kind,
+                          char* error, size_t error_size) {
     TkValues* values = self;
     KValue owner;
     const char* field;
     bool in_object = find_owner(values, name, &owner, &field);
     KValue current = !in_object ? vm_global_get(values->vm, name)
-                                : kv_is_null(owner) ? KV_NULL : dc_dict_get(owner, field);
+                                : vm_field_get(owner, field);
     if (in_object ? kv_is_null(owner) : !vm_global_has(values->vm, name)) {
         snprintf(error, error_size, "variable not declared in bind: '%s'", name);
         return false;
     }
+    if (in_object && vm_hidden_field(owner, field)) {
+        snprintf(error, error_size, "cannot change '%s' of a function", field);
+        return false;
+    }
     // Si la variable era un número y el texto también lo es, sigue siendo número.
+    // Un campo numérico lo escribe también donde no había nada (null), y vacío
+    // no quita el que hay; en una variable de texto escribe texto.
+    if (kind == TRAMA_VALUE_NUMBER && !text[0] && !dc_is_string(current)) return true;
     KValue value;
     char* end = NULL;
     double number = strtod(text, &end);
-    if (kv_is_number(current) && text[0] && end && *end == '\0') {
+    if (kind == TRAMA_VALUE_BOOL) {
+        value = strcmp(text, "true") == 0 ? KV_TRUE : KV_FALSE;
+    } else if ((kv_is_number(current) || (kind == TRAMA_VALUE_NUMBER && kv_is_null(current))) &&
+               text[0] && end && *end == '\0') {
         value = (number == (double)(int64_t)number) ? kv_int((int64_t)number) : kv_double(number);
     } else {
         value = dc_string_new(text);
@@ -174,8 +185,12 @@ static bool values_set(void* self, const char* name, const char* text, char* err
     return true;
 }
 
+static bool values_set(void* self, const char* name, const char* text, char* error, size_t error_size) {
+    return values_set_as(self, name, text, TRAMA_VALUE_TEXT, error, error_size);
+}
+
 TramaValueStore tk_values_store(TkValues* values) {
-    return (TramaValueStore){ .self = values, .get = values_get, .set = values_set };
+    return (TramaValueStore){ .self = values, .get = values_get, .set = values_set, .set_as = values_set_as };
 }
 
 void tk_values_frame_start(TkValues* values) {

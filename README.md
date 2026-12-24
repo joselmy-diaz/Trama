@@ -148,6 +148,36 @@ El campo no tiene límite propio: lo pone quien guarda la variable. En un
 script (`bind={code}`) no hay límite; en un `.trama`, las variables de
 `<context>` guardan hasta 255 bytes.
 
+### Tipos de `<input>`
+
+`type` cambia qué se puede escribir en un `<input>` y qué guarda su variable
+(`include/input_type.h`, `src/input_type.c`; el foco y el dibujo, en `ui.c`):
+
+| `type` | Qué deja escribir | Qué guarda (en un script) |
+|---|---|---|
+| `text` | Todo (por defecto) | Texto |
+| `password` | Todo; se ven puntos y no se copia ni se corta | Texto |
+| `email`, `url` | Sin espacios | Texto |
+| `tel` | Cifras y `+ - ( ) . # *` | Texto |
+| `number`, `integer` | Un número (la coma es un punto); arriba y abajo suman y restan `step` | Un número |
+| `date`, `time` | Cifras: los separadores salen solos (`2026-01-31`, `18:30`) | Texto |
+| `color` | `#RRGGBB` o `#RRGGBBAA`, con una muestra | Texto |
+| `checkbox` | Clic, espacio o Intro | `true` o `false` |
+| `range` | Arrastrar, flechas, Home y End | Un número (de 0 a 100 sin `min` ni `max`) |
+
+- `min`, `max` y `step` (1 por defecto) valen en `number`, `integer` y `range`;
+  `min` y `max`, también en `date` y `time`. En otro tipo son un error.
+- Un campo numérico solo escribe en la variable números dentro de `min` y
+  `max`: lo que está a medias (`-`, `3.`, vacío) se queda en el campo y, al
+  salir, se ve lo que guarda la variable. Si la variable empieza como texto
+  (`""`), guarda texto y puede quedar vacía.
+- Los demás guardan lo escrito aunque no esté completo: el borde es `danger` al
+  salir del campo, y `onChange` y `onSubmit` traen `e.valid`. Vacío siempre vale.
+- `checkbox` y `range` toman de `color` (`text-success`) el de lo marcado.
+- En un `.trama`, las variables de `<context>` siempre son texto (`"true"`, `"5"`).
+
+Pruebas: `TramaInputTypeTests` y `TramaFormularios` (`types.pz`, `types_mouse.pz`).
+
 ## Texto con colores: `<textarea colors>` y `<text ansi>`
 
 Los colores van como en una terminal, con secuencias SGR (`\e[31m`), y se
