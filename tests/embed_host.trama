@@ -3,7 +3,7 @@
   <row gap="10">
     <button id="appearance-menu" onClick="navigate settings_panel embedded/appearance.trama">Appearance</button>
     <button id="general-menu" onClick="navigate settings_panel embedded/general.trama">General</button>
-    <button id="back-home" onClick="render ../../../ejemplos/trama/basic.trama">Back home</button>
+    <button id="back-home" onClick="render ../ejemplos/basic.trama">Back home</button>
   </row>
   <outlet id="settings_panel" src="embedded/general.trama" width="fill" height="fill" padding="12" background="surface"/>
 </ui>

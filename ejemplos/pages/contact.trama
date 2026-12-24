@@ -1,0 +1,6 @@
+<ui background="canvas" padding="36" gap="20">
+  <text size="34" color="text">Contacto</text>
+  <text size="18" color="muted">Los destinos se resuelven desde la carpeta de esta pagina.</text>
+  <button onClick="render about.trama">Acerca de Trama</button>
+  <button onClick="render ../basic.trama">Volver al inicio</button>
+</ui>

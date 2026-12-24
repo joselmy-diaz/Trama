@@ -1,0 +1,52 @@
+<!-- Movimiento en Trama: transformaciones (translate, scale, rotate) con
+     hover: y transition-transform, y animaciones con fotogramas clave
+     (animate-*). Pasa el ratón por las tarjetas de arriba. -->
+<ui p-8 gap-6 bg-canvas>
+  <text text-2xl>Movimiento</text>
+
+  <text text-sm text-muted>hover: + transition-transform</text>
+  <row gap-4 h-auto>
+    <column w-40 h-24 p-4 rounded-xl bg-surface border center shadow-sm
+            hover:-translate-y-2 hover:shadow-lg transition duration-200 ease-out>
+      <text>Sube</text>
+    </column>
+    <column w-40 h-24 p-4 rounded-xl bg-surface border center
+            hover:scale-110 transition-transform duration-300 ease-out>
+      <text>Crece</text>
+    </column>
+    <column w-40 h-24 p-4 rounded-xl bg-surface border center
+            hover:rotate-6 hover:bg-primary/20 transition duration-300>
+      <text>Gira</text>
+    </column>
+    <button w-auto p-3 rounded-lg bg-primary text-white active:scale-95 transition-transform duration-100>
+      Púlsame
+    </button>
+  </row>
+
+  <text text-sm text-muted>Sin parar: animate-spin, ping, pulse, bounce, wiggle, float</text>
+  <row gap-8 h-auto items-center>
+    <rect size-10 rounded-md bg-primary animate-spin/>
+    <rect size-10 rounded-full bg-danger animate-ping/>
+    <rect size-10 rounded-lg bg-accent animate-pulse/>
+    <rect size-10 rounded-full bg-success animate-bounce/>
+    <rect size-10 rounded-lg bg-warning animate-wiggle/>
+    <rect size-10 rounded-full bg-secondary animate-float/>
+  </row>
+
+  <text text-sm text-muted>Al aparecer (con delay-* en escalera): fade-in, slide-up, zoom-in...</text>
+  <row gap-3 h-auto>
+    <column w-32 h-16 rounded-lg bg-surface border center animate-fade-in><text text-sm>fade-in</text></column>
+    <column w-32 h-16 rounded-lg bg-surface border center animate-slide-up delay-100><text text-sm>slide-up</text></column>
+    <column w-32 h-16 rounded-lg bg-surface border center animate-slide-right delay-200><text text-sm>slide-right</text></column>
+    <column w-32 h-16 rounded-lg bg-surface border center animate-zoom-in delay-300><text text-sm>zoom-in</text></column>
+    <column w-32 h-16 rounded-lg bg-surface border center animate-shake delay-500><text text-sm>shake</text></column>
+  </row>
+
+  <text text-sm text-muted>Transformaciones fijas: no cambian el sitio que ocupa el elemento</text>
+  <row gap-6 h-auto>
+    <rect size-12 rounded-md bg-primary/60 rotate-45/>
+    <rect size-12 rounded-md bg-primary/60 scale-75/>
+    <rect size-12 rounded-md bg-primary/60 translate-x-4 -translate-y-2/>
+    <rect size-12 rounded-md bg-primary/60 -rotate-12 scale-110/>
+  </row>
+</ui>

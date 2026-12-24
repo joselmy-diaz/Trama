@@ -1,16 +1,16 @@
 # Trama en los scripts de Kintsugi
 
+Las rutas `ejemplos/`, `docs/` y `tests/` de esta página son de Kintsugi.
+
 El plugin `trama` (`plugins/libtrama.so`) convierte a Trama en la forma de
 diseñar interfaces desde un script `.pz`. El marcado se escribe dentro del
 código, como una expresión más.
 
 Ejemplos:
-- [`ejemplos/interfaces/tablero.pz`](../../../../ejemplos/interfaces/tablero.pz):
+- `ejemplos/interfaces/tablero.pz`:
   tablero de tareas con barra lateral, tarjetas, filtros y formulario
   (`kintsugictl ejemplos/interfaces/tablero.pz`).
-- [`ejemplos/interfaces/tareas.pz`](../../../../ejemplos/interfaces/tareas.pz): lista de tareas mínima.
-
-![Tablero de tareas](../../../../ejemplos/interfaces/tablero.png)
+- `ejemplos/interfaces/tareas.pz`: lista de tareas mínima.
 
 ## Marcado
 
@@ -194,7 +194,7 @@ variables del programa principal o usa `include`.
 Eventos: `onClick={funcion}`, `onClick="nombreDeFuncion"` o una flecha que
 recuerda los valores del componente: `onClick={() => global.borrar(indice)}`,
 `onClick={() => { filtro = valor; }}` (un closure: ver
-[docs/lenguaje.md](../../../../docs/lenguaje.md)). La función recibe
+`docs/lenguaje.md`). La función recibe
 `{evento: "onClick", id: "..."}`, que puede ignorar.
 
 Un manejador puede usar `await` (`await wait(1)`, `await open_file(...)`)
@@ -355,7 +355,7 @@ touchpad cruza la pantalla; `1.5` más rápido), `TRAMA_POINTER=relative|absolut
 (forzar el puntero propio o el de SDL), `TRAMA_TOUCH=absolute|relative`
 (tratar el tacto como pantalla o como touchpad) y `TRAMA_INPUT_DEBUG=1` (escribe cada
 evento de entrada en stderr, para ver qué manda un dispositivo). Prueba:
-`kit/Trama/tests/pointer_test.c` (`TramaPointerTests`).
+`tests/pointer_test.c` de Trama (`TramaPointerTests`).
 
 ## Otras funciones
 

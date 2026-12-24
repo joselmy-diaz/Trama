@@ -2,7 +2,7 @@
 #define TRAMA_LAYER_H
 
 // Una capa: otro programa que pinta con OpenGL en la ventana de Trama,
-// debajo de la interfaz (un juego: kit/Karakuri). Trama no sabe qué pinta.
+// debajo de la interfaz (un juego: Karakuri). Trama no sabe qué pinta.
 //
 // Con una capa, la interfaz va a una textura transparente que solo se vuelve
 // a pintar cuando cambia, y cada frame se muestra: capa y encima interfaz.

@@ -1,0 +1,8 @@
+# Supresiones de ThreadSanitizer para bibliotecas de terceros (las explica
+# tests/tsan.supp de Kintsugi, que tiene las mismas y las de la VM).
+deadlock:libdbus-1.so
+race:libdbus-1.so
+race:libavcodec.so
+race:libavutil.so
+race:SwShapeTask::run
+race:tvg::SwRenderer::target

@@ -1,6 +1,24 @@
-# Trama: interfaces declarativas de Kintsugi. Se compila solo como parte de
-# Kintsugi (CMakeLists.txt raíz); se usa desde los scripts .pz (plugin `trama`),
-# y abriendo un documento .trama con kintsugictl (bindings/kintsugi).
+# Trama: interfaces declarativas. Sola (cmake --preset debug-asan) compila sus
+# bibliotecas y sus pruebas, sin nada de Kintsugi. El plugin `trama` de la VM
+# (bindings/kintsugi) lo compila Kintsugi, que incluye esta carpeta
+# (KINTSUGI_TRAMA_DIR): scripts .pz y documentos .trama con kintsugictl.
+cmake_minimum_required(VERSION 3.14)
+
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    project(Trama C CXX)
+    enable_testing()
+    # El mismo nombre que en Kintsugi, que lo fija cuando compila Trama.
+    set(KINTSUGI_SANITIZER "" CACHE STRING "Sanitizer: vacío, address o thread")
+    if(KINTSUGI_SANITIZER STREQUAL "address")
+        add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined)
+        add_link_options(-fsanitize=address,undefined)
+    elseif(KINTSUGI_SANITIZER STREQUAL "thread")
+        add_compile_options(-fsanitize=thread -fno-omit-frame-pointer)
+        add_link_options(-fsanitize=thread)
+    elseif(KINTSUGI_SANITIZER)
+        message(FATAL_ERROR "KINTSUGI_SANITIZER debe ser vacío, address o thread")
+    endif()
+endif()
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -92,7 +110,7 @@ endif()
 trama_target_warnings(trama_ui)
 
 # Pruebas de las bibliotecas (sin la VM). Las de Trama dentro de Kintsugi
-# (scripts, cliente) están en tests/ de la raíz. -UNDEBUG mantiene los
+# (scripts, cliente) están en tests/ de Kintsugi. -UNDEBUG mantiene los
 # assert() activos también en Release.
 function(trama_add_test name source library)
     add_executable(${name} ${source})
@@ -100,7 +118,7 @@ function(trama_add_test name source library)
     target_compile_definitions(${name} PRIVATE
         TRAMA_DIR="${TRAMA_SOURCE_DIR}"
         TRAMA_TEST_DIR="${TRAMA_SOURCE_DIR}/tests"
-        TRAMA_EXAMPLES_DIR="${CMAKE_SOURCE_DIR}/ejemplos/trama")
+        TRAMA_EXAMPLES_DIR="${TRAMA_SOURCE_DIR}/ejemplos")
     target_compile_options(${name} PRIVATE -UNDEBUG)
     trama_target_warnings(${name})
     add_test(NAME ${name} COMMAND ${name})

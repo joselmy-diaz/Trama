@@ -56,5 +56,5 @@ set_target_properties(trama PROPERTIES
 # Con los demás plugins: sin esto, el kintsugictl instalado no encuentra trama.
 install(TARGETS trama LIBRARY DESTINATION lib/kintsugi/plugins)
 
-# Sus pruebas de integración están en tests/CMakeLists.txt (TramaEjemplos, TramaDocumento...).
+# Sus pruebas de integración están en Kintsugi, tests/CMakeLists.txt (TramaEjemplos, TramaDocumento...).
 add_dependencies(trama kintsugictl)

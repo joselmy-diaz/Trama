@@ -1,0 +1,12 @@
+<ui padding="4" gap="10">
+  <context nombre="Invitado" iniciar_sesion="true"/>
+  <text size="26" color="text">General</text>
+  <text size="15" color="muted">Preferencias de cuenta y comportamiento inicial.</text>
+  <text size="16" color="text">Nombre para mostrar</text>
+  <input bind="nombre" placeholder="Tu nombre" width="fill" height="44"/>
+  <text size="14" color="muted" bind="nombre" selectable="true"/>
+  <separator color="border" thickness="1"/>
+  <text size="16" color="text">Iniciar sesión automáticamente</text>
+  <text size="15" color="primary" bind="iniciar_sesion"/>
+  <button onClick="toggle iniciar_sesion" background="secondary">Cambiar preferencia</button>
+</ui>

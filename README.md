@@ -33,7 +33,7 @@ El código se agrupa en tres capas, cada una compilada como una biblioteca de CM
 - `src/png_writer.c`: capturas en PNG, BMP o QOI.
 - `cmake/ThorVG.cmake`: usa ThorVG del sistema (`thorvg-1`) o descarga la versión 1.1.4 y la compila.
 - `include/`: encabezados públicos e interfaces entre módulos.
-- `tests/`: pruebas de las bibliotecas (`ctest`). Los ejemplos están en `ejemplos/trama` y las pruebas con scripts `.pz` en `tests/` de la raíz de Kintsugi (`TramaEjemplos`, `TramaGuia`, `TramaVariantes`...).
+- `tests/`: pruebas de las bibliotecas (`ctest`). Los ejemplos están en `ejemplos/` y las pruebas con scripts `.pz` en `tests/` de Kintsugi (`TramaEjemplos`, `TramaGuia`, `TramaVariantes`...).
 - `libs/clay/`: copia de Clay (`clay.h` y su licencia). Un solo parche, para que pese menos: dos `#ifndef CLAY_DISABLE_DEBUG_VIEW` alrededor de las llamadas a `Clay__RenderDebugView` en `Clay_EndLayout` (`clay_impl.c` lo define). Al actualizar Clay hay que volver a ponerlos (busca `Trama:` en `clay.h`).
 
 Los archivos `.trama` siguen siendo el formato editable. Antes de renderizar, Trama los compila a un bytecode interno de operaciones de apertura, dibujo y cierre de elementos; el intérprete consume ese programa para construir el layout.
@@ -127,7 +127,7 @@ en textos y atributos, y `<slot/>` es donde van los hijos del uso.
   y `trama.load("pagina.trama", valores)` ([Trama en los scripts](bindings/kintsugi/README.md#un-programa-que-ejecuta-archivos-trama)).
 
 Prueba: `TramaMarkupTests` (`test_components`) y los ejemplos de
-`ejemplos/trama` (`TramaEjemplos`).
+`ejemplos/` (`TramaEjemplos`).
 
 ## Editar texto: `<input>` y `<textarea>`
 
@@ -322,7 +322,7 @@ Un campo lleva el borde del tema (`input_border`, 1 px) y, con el foco, `input_b
 
 En la ventana lo lleva el motor de animaciones (`src/animation.c`): cada elemento tiene una clave estable (la de su padre más su posición y etiqueta, o su `id`) y cada fotograma pide el valor de cada propiedad; si el destino cambió empieza una transición desde lo que se ve, y lo que no se dibuja en un fotograma se olvida. Los colores se mezclan premultiplicados (de transparente a un color no pasa por negro). En TramaWeb se convierte en `transition` de CSS y clases `:hover`/`:focus`/`:active`; el borde y la sombra son un `box-shadow` hecho con variables (`--bw`, `--bc`, `--sh`), que cada estado cambia. El motor también limita los fotogramas por segundo: `max_fps` en `trama.window`, `--max-fps` en `kintsugictl` o `TRAMA_MAX_FPS` (sin límite: lo marca el vsync). Pruebas: `TramaAnimationTests`, `render_motion` en `TramaRenderTests` y `test_motion` en `TramaWebTests`.
 
-Transformaciones (`translate-x`, `translate-y`, `scale`, `rotate`) y animaciones con fotogramas clave (`animate`): se aplican al elemento y a todo lo suyo, alrededor del centro de su caja, sin cambiar el layout ni dónde recibe el ratón (como `transform` en CSS). En la ventana, `ui.c` (`apply_transform`) junta la del atributo o su estado, la transición (`transition-transform` o `all`) y la de `animate`, la apunta por id de Clay y pone al elemento un `overlayColor` casi transparente: así Clay rodea lo suyo con `OVERLAY_COLOR_START/END`, y el renderer (`push_transform`) lo dibuja en una escena de ThorVG con esa matriz. Las animaciones (`trama_keyframes_sample` en `animation.c`) empiezan el primer fotograma en que se dibuja el elemento; las de entrada (`fade-in`, `slide-*`, `zoom-in`, `shake`) se ven una vez y las demás se repiten; `duration` y `delay` también valen para ellas. Para verlas otra vez, `trama_animation_replay(id)` (la acción `replay id` de un `.trama`, `trama.replay("id")` en un script) pide que en el fotograma siguiente el elemento con ese id y todo lo de dentro (`replay` en `OpenFrame` y `Motion`) empiecen de nuevo sus `animate` y `enter` (`test_replay`). En TramaWeb son las propiedades `translate`, `rotate` y `scale` de CSS hechas de variables (`--tx`, `--ty`, `--rt`, `--sc`, clase `x`, y las de los estados: `--hx`, `--az`...) y `animation` con las `@keyframes trama-NOMBRE` de `TRAMA_KEYFRAMES_CSS` (`animation.h`; la copia de `web/trama/src/render.js` debe ser igual). Pruebas: `test_transform` y `test_keyframes` en `TramaAnimationTests`, `render_transforms` y `render_keyframes` en `TramaRenderTests`, `test_transforms` en `TramaWebTests` y `motion` en `trama_js`. Ejemplo: `ejemplos/trama/motion.trama`.
+Transformaciones (`translate-x`, `translate-y`, `scale`, `rotate`) y animaciones con fotogramas clave (`animate`): se aplican al elemento y a todo lo suyo, alrededor del centro de su caja, sin cambiar el layout ni dónde recibe el ratón (como `transform` en CSS). En la ventana, `ui.c` (`apply_transform`) junta la del atributo o su estado, la transición (`transition-transform` o `all`) y la de `animate`, la apunta por id de Clay y pone al elemento un `overlayColor` casi transparente: así Clay rodea lo suyo con `OVERLAY_COLOR_START/END`, y el renderer (`push_transform`) lo dibuja en una escena de ThorVG con esa matriz. Las animaciones (`trama_keyframes_sample` en `animation.c`) empiezan el primer fotograma en que se dibuja el elemento; las de entrada (`fade-in`, `slide-*`, `zoom-in`, `shake`) se ven una vez y las demás se repiten; `duration` y `delay` también valen para ellas. Para verlas otra vez, `trama_animation_replay(id)` (la acción `replay id` de un `.trama`, `trama.replay("id")` en un script) pide que en el fotograma siguiente el elemento con ese id y todo lo de dentro (`replay` en `OpenFrame` y `Motion`) empiecen de nuevo sus `animate` y `enter` (`test_replay`). En TramaWeb son las propiedades `translate`, `rotate` y `scale` de CSS hechas de variables (`--tx`, `--ty`, `--rt`, `--sc`, clase `x`, y las de los estados: `--hx`, `--az`...) y `animation` con las `@keyframes trama-NOMBRE` de `TRAMA_KEYFRAMES_CSS` (`animation.h`; la copia de `web/trama/src/render.js` debe ser igual). Pruebas: `test_transform` y `test_keyframes` en `TramaAnimationTests`, `render_transforms` y `render_keyframes` en `TramaRenderTests`, `test_transforms` en `TramaWebTests` y `motion` en `trama_js`. Ejemplo: `ejemplos/motion.trama`.
 
 ### Muelles, layout, entrar y salir, ventanas
 
@@ -350,7 +350,7 @@ Pruebas: `test_springs`, `test_presence` y la validación en `TramaAnimationTest
 - `controls="true|false"` (por defecto `true`): un clic pausa o reanuda, y en pausa se ve un botón de reproducir. Al terminar, otro clic lo reinicia.
 - `fit="contain|cover|fill"`, como en `<image>`, y los eventos de siempre (`onClick`...).
 
-Ejemplo completo: `kintsugictl ejemplos/trama/media.trama`.
+Ejemplo completo: `kintsugictl ejemplos/media.trama`.
 
 ```html
 <video src="media/intro.webm" width="640" md:width="960" height="360" fit="cover" loop="true" muted="true"/>
@@ -385,7 +385,7 @@ Las variantes se admiten para atributos de estilo y layout como `width`, `height
 
 Los elementos visuales admiten `id` y eventos: `onClick`, `onhover`, `onwheel`, `onmousedown`, `onmouseup`, `onkeydown`, `onkeyup`, `onkey` (cada tecla, también al mantenerla) y `onresize` (en `<ui>`). Los botones muestran estados de hover y presión definidos por el tema. Si no defines `color` en un botón, Trama elige entre `button_text` y `text` el color con mejor contraste respecto al fondo; un `color` explícito siempre tiene prioridad. Los campos aceptan movimiento del cursor con flechas, `Home`/`End`, selección con `Shift` + flechas, `Ctrl+A`, copiar, pegar, `Backspace` y `Delete`; el cursor también puede colocarse con un clic. Los atributos de evento ejecutan `set variable = expresion`, `toggle variable`, `inc variable`, `dec variable`, `emit texto_o_variable` y `render ruta.trama`. `render` carga otro documento en la misma ventana y resuelve la ruta relativa al archivo actual; por ejemplo, `<button onClick="render pages/about.trama">Acerca de</button>`. También admiten condicionales `if (condicion) { acciones } else { acciones }`, que pueden anidarse; las condiciones comparan expresiones numéricas con `==`, `!=`, `<`, `<=`, `>` o `>=`, y aceptan variables booleanas. Las acciones se encadenan con `;`; las expresiones numéricas aceptan `+`, `-`, `*`, `/` y paréntesis. Usa `--check` para validar también nombres de variables y acciones antes de abrir la ventana.
 
-Para crear subpáginas dentro de una misma pantalla, declara `<outlet id="ajustes" src="settings/general.trama" width="fill" height="fill"/>` dentro de un contenedor. `src` y las rutas de navegación son relativas al documento que contiene el outlet. Usa `navigate ajustes settings/appearance.trama` en un evento para cambiar el contenido sin reemplazar la página principal; cada subpágina visitada conserva su propio contexto mientras siga abierta. `render` continúa reemplazando la página completa. El ejemplo `ejemplos/trama/pages/settings.trama`, enlazado desde `ejemplos/trama/basic.trama`, muestra un menú adaptable con paneles de ajustes embebidos.
+Para crear subpáginas dentro de una misma pantalla, declara `<outlet id="ajustes" src="settings/general.trama" width="fill" height="fill"/>` dentro de un contenedor. `src` y las rutas de navegación son relativas al documento que contiene el outlet. Usa `navigate ajustes settings/appearance.trama` en un evento para cambiar el contenido sin reemplazar la página principal; cada subpágina visitada conserva su propio contexto mientras siga abierta. `render` continúa reemplazando la página completa. El ejemplo `ejemplos/pages/settings.trama`, enlazado desde `ejemplos/basic.trama`, muestra un menú adaptable con paneles de ajustes embebidos.
 
 En el texto de un documento `.trama`, `<` empieza una etiqueta: para escribirlo se usa `&lt;` (y `&gt;`, `&amp;`, `&quot;`), como en HTML. `trama.markup` los escribe así para que el resultado se pueda volver a leer. En los scripts no hace falta: `{"<"}`.
 
@@ -424,7 +424,17 @@ TramaWeb). En los dos casos se escribe `trama.window(...)`, `trama.state`...
 
 ## Compilar y ejecutar
 
-Trama se compila con Kintsugi. ThorVG se usa del sistema si está instalado y, si no, CMake lo descarga y lo compila. La ventana necesita SDL2 (sin SDL2 no se compila `trama_app` ni el plugin) y el video, FFmpeg (`libavformat`, `libavcodec`, `libswscale`, `libswresample`); sin FFmpeg Trama funciona igual, pero `<video>` da un error al abrir el documento (`-DTRAMA_WITH_VIDEO=OFF` lo desactiva a propósito).
+Es un proyecto aparte de Kintsugi. Sola compila las bibliotecas y sus pruebas, sin la VM:
+
+```sh
+cmake --preset debug-asan && cmake --build --preset debug-asan && ctest --preset debug-asan
+```
+
+(también `debug-tsan` y `release`). El plugin `trama` lo compila Kintsugi, que incluye esta carpeta: `~/Desktop/KintsugiProjects/Trama` o la de `-DKINTSUGI_TRAMA_DIR=/ruta`. `include/trama_host.h` y `include/trama_layer.h` son el contrato con Kintsugi, que guarda una copia en su `include/trama/`: si cambian, hay que copiarlas (lo comprueban sus pruebas `TramaContrato_*`).
+
+Las rutas `docs/`, `ejemplos/interfaces/` y `tests/lenguaje`, `tests/variantes`, `tests/rendimiento`... que se citan aquí son de Kintsugi.
+
+ThorVG se usa del sistema si está instalado y, si no, CMake lo descarga y lo compila. La ventana necesita SDL2 (sin SDL2 no se compila `trama_app` ni el plugin) y el video, FFmpeg (`libavformat`, `libavcodec`, `libswscale`, `libswresample`); sin FFmpeg Trama funciona igual, pero `<video>` da un error al abrir el documento (`-DTRAMA_WITH_VIDEO=OFF` lo desactiva a propósito).
 
 Para que pese menos: `-DTRAMA_IMAGE_JPG=OFF` y `-DTRAMA_IMAGE_WEBP=OFF` quitan esos lectores de imágenes (unos 140 KB menos entre los dos; `<image>` los rechaza con un mensaje). Solo afectan cuando ThorVG se compila aquí. Con el ThorVG del sistema, `libtrama.so` pesa unos 400 KB menos y ThorVG se comparte: es la forma recomendada de empaquetar. En release, `KINTSUGI_SMALL` (activado) quita al enlazar lo que nadie usa. Para medir: `tests/rendimiento/tamano.sh`.
 
@@ -434,11 +444,11 @@ Desde la raíz de Kintsugi:
 cmake --preset debug-asan && cmake --build --preset debug-asan
 ctest --preset debug-asan
 
-kintsugictl ejemplos/trama/basic.trama --size 1280x720
-kintsugictl ejemplos/trama/basic.trama --theme kit/Trama/themes/nord.conf
-kintsugictl ejemplos/trama/basic.trama --check  # solo valida
-kintsugictl ejemplos/trama/basic.trama --frames 3 --capture captura.png
-kintsugictl ejemplos/trama/basic.trama --screen  # pantalla completa; sin escritorio, con KMS/DRM
+kintsugictl ejemplos/basic.trama --size 1280x720
+kintsugictl ejemplos/basic.trama --theme themes/nord.conf
+kintsugictl ejemplos/basic.trama --check  # solo valida
+kintsugictl ejemplos/basic.trama --frames 3 --capture captura.png
+kintsugictl ejemplos/basic.trama --screen  # pantalla completa; sin escritorio, con KMS/DRM
 ```
 
 `--screen` (y `trama.screen` en los scripts) abre el documento a pantalla
@@ -495,7 +505,7 @@ cmake --build out/build/lite --target trama
 cp out/build/lite/plugins/libtrama-lite.so out/build/release/plugins/
 ```
 
-El parser C (`src/markup_parser.c`) está generado desde `parser/markup_parser.y`; para regenerarlo, desde `kit/Trama`:
+El parser C (`src/markup_parser.c`) está generado desde `parser/markup_parser.y`; para regenerarlo, desde esta carpeta:
 
 ```sh
 lemon -dsrc -T/ruta/a/lempar.c parser/markup_parser.y
@@ -526,7 +536,7 @@ preset=nord
 primary=#ff8800
 ```
 
-Presets oscuros: `default`, `dracula`, `nord`, `tokyo-night`, `catppuccin-mocha` y `solarized-dark`. Claros: `light`, `catppuccin-latte` y `solarized-light`. Hay archivos listos en `themes/` (`kintsugictl ejemplos/trama/basic.trama --theme kit/Trama/themes/nord.conf`).
+Presets oscuros: `default`, `dracula`, `nord`, `tokyo-night`, `catppuccin-mocha` y `solarized-dark`. Claros: `light`, `catppuccin-latte` y `solarized-light`. Hay archivos listos en `themes/` (`kintsugictl ejemplos/basic.trama --theme themes/nord.conf`).
 
 Los colores base son `canvas`, `text`, `muted`, `surface`, `primary`, `secondary`, `accent`, `success`, `warning`, `danger` y `border`. Los de botones, campos, menús y el visor de fotogramas salen de ellos (al cambiar `primary` cambian también `button`, `button_hover`...; el texto de los botones es el claro o el oscuro del tema, el que más contraste; `input_border` es `border` acercado a `text` hasta que da 3:1 con `canvas` y `surface`). También se pueden cambiar uno a uno: `button_text`, `input_text`, `input_placeholder`, `context_header`, `context_text`, `context_text_hover`, `inspector_title`, `inspector_line`...
 
