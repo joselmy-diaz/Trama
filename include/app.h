@@ -80,4 +80,8 @@ int trama_app_run(
     const char *font_path
 );
 
+/** El socket de TRAMA_REMOTE_FD (src/backend_remote.c), o -1. La primera vez lo
+ *  toma: los programas que lance este ya no lo ven. */
+int trama_remote_socket(void);
+
 #endif

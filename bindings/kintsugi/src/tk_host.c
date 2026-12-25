@@ -1,7 +1,9 @@
 // Las llamadas clave (trama_host.h) de esta Trama: lo que kintsugictl usa
-// para abrir documentos .trama y para `kintsugictl theme`, sin enlazar Trama.
+// para abrir documentos .trama sin enlazar Trama.
 
 #include "tk_host.h"
+
+#include <stddef.h>
 
 #include "document_run.h"
 #include "theme_command.h"
@@ -47,7 +49,7 @@ static _Thread_local const TramaLayer* next_layer;
 
 static bool set_layer(const TramaLayer* layer) {
     next_layer = NULL;
-    if (layer && (layer->size < sizeof(TramaLayer) || !layer->open || !layer->frame || !layer->draw)) return false;
+    if (layer && (layer->size < offsetof(TramaLayer, stream) || !layer->open || !layer->frame || !layer->draw)) return false;
     next_layer = layer;
     return true;
 }

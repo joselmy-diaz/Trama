@@ -111,7 +111,7 @@ typedef enum {
     TRAMA_KEYFRAMES_COUNT,
 } TramaKeyframes;
 
-// Las mismas animaciones en CSS (TramaWeb y web/trama/src/render.js): con
+// Las mismas animaciones en CSS (TramaWeb y trama/src/render.js, en KintsugiWed): con
 // animation-timing-function, la curva de trama_keyframes_css_ease; los
 // fotogramas de cada una, los de trama_keyframes_sample.
 #define TRAMA_KEYFRAMES_CSS \

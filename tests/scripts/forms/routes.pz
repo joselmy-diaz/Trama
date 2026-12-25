@@ -1,0 +1,19 @@
+// Rutas con la ventana abierta: onroute, una redirección, Alt con las flechas
+// y que la vista se rehaga aunque no cambie ninguna variable.
+!# import "trama"
+var seen = [];
+var frames = 0;
+function routed(r) {
+    seen.push(r.text);
+    if (r.path == "/old") { trama.go("/new", {replace: true}); }
+}
+function App() {
+    var note = trama.match("/notes/:id");
+    return <ui p-0 gap-0>
+        <button id="go" w-[200] h-[40] onClick={() => { trama.go(["notes", 7]); }}>Go</button>
+        <button id="old" w-[200] h-[40] onClick={() => { trama.go("/old"); }}>Old</button>
+        {note != null && <button id="note" w-[200] h-[40] onClick={() => { seen.push("note " + note.id); }}>Note</button>}
+    </ui>;
+}
+trama.window(App, {width: 200, height: 200, route: "/start", onroute: routed});
+console.log(seen.join(" "));

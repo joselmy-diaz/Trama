@@ -1,0 +1,27 @@
+!# import "trama"
+let clicks = 0;
+let name = "Ana";
+let age = 30;
+let shown = "";
+function add() { clicks = clicks + 1; }
+function changed(e) { shown = "changed:" + e.value; }
+function sent(e) { shown = "sent:" + e.value; }
+function key(e) { shown = "key:" + e.key; }
+function resized(e) { shown = "size:" + e.width; }
+function again() { trama.replay("box"); }
+function size() { let m = trama.measure("hello", {size: 20}); shown = "measure:" + m.width; }
+function menu(id) { return [{label: "Add \"one\"", onselect: add}, "-", {label: "Off", enabled: false}]; }
+function View() {
+    return <ui onkeydown={key} onresize={resized}><column>
+        <text id="count">clicks {clicks}</text>
+        <button onClick={add}>Add</button>
+        <input id="name" bind={name} onChange={changed} onSubmit={sent}/>
+        <input id="age" type="number" bind={age} max="50"/>
+        <text>{shown}</text>
+        <button id="box" onClick={again}>Again</button>
+        <button onClick={size}>Size</button>
+        <image src="dot.svg" width="4" height="4"/>
+    </column></ui>;
+}
+trama.window(View, {title: "Remote \"view\"", menu: menu});
+console.log("end", clicks, name, age);

@@ -36,5 +36,10 @@ void           tk_events_call(TkEvents* events, KValue fn, KValue event);
 /** El objeto que recibe un manejador: {event, evento (el nombre de antes), id}
  *  (sin id si es NULL o vacío). Referencia nueva. */
 KValue         tk_event_new(const char* name, const char* id);
+/** onChange y onSubmit: value (lo que tiene el campo, con su tipo) y valid. */
+void           tk_event_put_field(KValue event, const MarkupNode* node, const char* text);
+/** Llama al manejador `handler` del nodo con `event` (prestado). false si no existe. */
+bool           tk_events_fire(TkEvents* events, const MarkupNode* node, const char* event_name, const char* handler,
+                              KValue event, char* error, size_t error_size);
 
 #endif

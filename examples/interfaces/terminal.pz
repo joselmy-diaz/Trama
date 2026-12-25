@@ -13,18 +13,32 @@
 !# import "trama"
 !# import "terminal"
 
-var COLS = 92;
-var ROWS = 28;
+var FONT = 18;
+var cols = 92;
+var rows = 28;
 
 // Con un argumento, esa orden (sh -c); sin él, la shell del usuario.
 var command = args().length > 0 ? args().join(" ") : null;
-var t = terminal.open({command: command, cols: COLS, rows: ROWS});
+var t = terminal.open({command: command, cols: cols, rows: rows});
 var screen = "";
 var status = "";
 var scroll = 0;   // líneas hacia atrás en el historial
 
-// En cada fotograma: lo nuevo que escribió el programa.
-function tick() {
+// Las columnas y filas que caben en la ventana (48 y 72: márgenes y título).
+function fit(width, height) {
+    var cell = trama.measure("0000000000", {size: FONT, font: "mono"});
+    if (cell == null) { return; }
+    var c = math.max(20, math.floor((width - 48) / (cell.width / 10)));
+    var r = math.max(4, math.floor((height - 72) / cell.height));
+    if (c == cols && r == rows) { return; }
+    cols = c;
+    rows = r;
+    terminal.resize(t, cols, rows);
+}
+
+// En cada fotograma: el tamaño y lo nuevo que escribió el programa.
+function tick(frame) {
+    fit(frame.width, frame.height);
     var info = terminal.info(t);
     if (info == null) { return; }
     if (info.changed || scroll > 0) {
@@ -37,7 +51,7 @@ function tick() {
 
 function key(e) {
     if (e.shift && (e.key == "PageUp" || e.key == "PageDown")) {
-        var step = e.key == "PageUp" ? ROWS / 2 : -ROWS / 2;
+        var step = e.key == "PageUp" ? math.floor(rows / 2) : -math.floor(rows / 2);
         var top = terminal.info(t).history;
         scroll = math.clamp(scroll + step, 0, top);
         return;
@@ -52,7 +66,7 @@ function App() {
         <column gap-0.5 overflow-hidden w-full h-full>
             <text bind={status} text-sm text-muted/>
             <column gap-0.5 overflow-hidden p-3>
-                <text bind={screen} ansi font-mono text-[18] w-full h-full select-text/>
+                <text bind={screen} ansi font-mono size={FONT} w-full h-full select-text/>
             </column>
         </column>
     </ui>;

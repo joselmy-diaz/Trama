@@ -1,0 +1,19 @@
+/ / [] {} false false
+true false
+/notes/3?a=&tab=all /notes/3 ["notes","3"] {"a":"","tab":"all"} true false
+/net/It's%20a%2Fb%3F%20%C3%B1%20100%25/7?n=2.5&on=true&q=x%20y%26z /net/It's a/b? ñ 100%/7 ["net","It's a/b? ñ 100%","7"] {"n":"2.5","on":"true","q":"x y&z"} true false
+{"id":"7","name":"It's a/b? ñ 100%"} {"rest":"It's a/b? ñ 100%/7"} {"rest":"net/It's a/b? ñ 100%/7"}
+/net/It's%20a%2Fb%3F%20%C3%B1%20100%25/7?tab=one /net/It's a/b? ñ 100%/7 ["net","It's a/b? ñ 100%","7"] {"tab":"one"} true false
+/net/It's%20a%2Fb%3F%20%C3%B1%20100%25/7?tab=two /net/It's a/b? ñ 100%/7 ["net","It's a/b? ñ 100%","7"] {"tab":"two"} true false
+true true
+/notes/3?a=&tab=all /notes/3 ["notes","3"] {"a":"","tab":"all"} true true
+true false 0 {"rest":""}
+/home /home ["home"] {} true false
+true true false
+/ / [] {} false true
+true
+/bad/%25zz/%2500/%25ff/A /bad/%zz/%00/%ff/A ["bad","%zz","%00","%ff","A"] {} true false
+false false false false
+false false 
+/bad/%25zz/%2500/%25ff/A /bad/%zz/%00/%ff/A ["bad","%zz","%00","%ff","A"] {} true false
+199 /n/100

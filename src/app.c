@@ -164,6 +164,7 @@ typedef struct {
     TramaGlLayer *gl_layer;
     TramaLayerFrame layer_frame;
     bool layer_open;
+    const TramaDocumentSource *source;
     TramaFrameStats frame_stats;  // visor de fotogramas (fps, TRAMA_FPS, F3)
     TramaEventState events;
     Clay_Vector2 scroll_delta;
@@ -352,7 +353,14 @@ static void layer_key(const TramaApp *app, const char *name, bool down) {
     if (app->layer && app->layer->key) app->layer->key(app->layer->self, name, down);
 }
 
+static bool navigate(const TramaApp *app, int direction) {
+    return app->source && app->source->navigate && app->source->navigate(app->source->self, direction);
+}
+
 static void on_key_down(TramaApp *app, const TramaInput *key) {
+    // Alt+Izquierda y Alt+Derecha: atrás y adelante, como en un navegador.
+    if (key->alt && !key->ctrl && !key->shift && (key->key == TRAMA_KEY_LEFT || key->key == TRAMA_KEY_RIGHT) &&
+        navigate(app, key->key == TRAMA_KEY_LEFT ? -1 : 1)) return;
     TramaEventState *events = &app->events;
     bool initial_press = !key->repeat;
     events->key_pressed |= initial_press;
@@ -534,6 +542,7 @@ static bool on_input(TramaApp *app, const TramaInput *input) {
         case TRAMA_INPUT_BUTTON_DOWN:
             if (input->button == TRAMA_BUTTON_LEFT) on_left_button_down(app, input->x, input->y);
             else if (input->button == TRAMA_BUTTON_RIGHT) request_context_menu(app, input->x, input->y);
+            else if (ui_free && input->button >= TRAMA_BUTTON_BACK) navigate(app, input->button == TRAMA_BUTTON_BACK ? -1 : 1);
             break;
         case TRAMA_INPUT_BUTTON_UP:
             if (input->button == TRAMA_BUTTON_LEFT) on_left_button_up(app);
@@ -798,7 +807,12 @@ int trama_app_run(
     const TramaWindowOptions *window_options,
     const char *font_path
 ) {
-    return trama_app_run_with_backend(source, window_options, font_path, NULL);
+    TramaBackend *backend = NULL;
+    if (trama_backend_remote_wanted()) {
+        backend = trama_backend_remote_open(window_options);
+        if (!backend) return 1;
+    }
+    return trama_app_run_with_backend(source, window_options, font_path, backend);
 }
 
 int trama_app_run_with_backend(
@@ -818,6 +832,7 @@ int trama_app_run_with_backend(
                                 window_options->transparent);
     }
     if (!app_open(&app, window_options, font_path, backend)) return 1;
+    app.source = source;
     load_input_script(&app);
 
     // Límite de fotogramas: lo lleva el motor de animaciones (animation.c).

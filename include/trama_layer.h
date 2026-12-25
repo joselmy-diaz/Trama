@@ -29,6 +29,9 @@ typedef struct {
 /** Una función de OpenGL por su nombre, o NULL. */
 typedef void* (*TramaGlProc)(void* host, const char* name);
 
+/** Manda un trozo de lo que hay que pintar (copia los bytes). */
+typedef void (*TramaLayerSend)(void* host, const void* data, size_t length);
+
 typedef struct {
     uint32_t size;               // sizeof(TramaLayer) de quien la pone
     void*    self;
@@ -45,6 +48,11 @@ typedef struct {
     void (*key)(void* self, const char* name, bool down);
     /** Con el contexto todavía activo, si open fue bien. */
     void (*close)(void* self);
+    /** Opcional. La interfaz se enseña en otro sitio (una página del navegador):
+     *  en vez de open, draw y close, tras frame se llama a esta, que manda lo
+     *  que se pintaría a su otra mitad de allí. Trama no mira qué es. `all`:
+     *  allí no hay nada de antes (imágenes incluidas). */
+    void (*stream)(void* self, const TramaLayerFrame* frame, bool all, TramaLayerSend send, void* host);
 } TramaLayer;
 
 #endif

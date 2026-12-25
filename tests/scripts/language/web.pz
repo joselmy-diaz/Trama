@@ -1,0 +1,13 @@
+!# import "trama"
+let n = "";
+// as, href, action y type="submit": son para la web, y aquí también valen.
+console.log(trama.check(<ui as="main"><text as="h1" href="/a">A</text><button href="https://x.y/z?q=1">B</button></ui>));
+console.log(trama.check(<ui><row action="/api/x"><input id="n" bind={n}/><button type="submit">Send</button></row></ui>));
+console.log(trama.check(<ui><text href="#there" focus:border-primary>x</text><column as="ul"><text as="li" href="mailto:a@b.c">x</text></column></ui>));
+console.log(trama.markup(<text as="h2" href="notes/1">x</text>));
+for (view in [
+    <ui><text href="javascript:alert(1)">x</text></ui>, <ui><text href="JavaScript:x">x</text></ui>, <ui><text href="">x</text></ui>,
+    <ui><text href="a b">x</text></ui>, <ui><text as="nav">x</text></ui>, <ui><column as="h1"/></ui>, <ui><row action="//evil.example/x"/></ui>,
+    <ui><button type="reset">x</button></ui>, <ui><row href="/a"><text href="/b">x</text></row></ui>,
+    <ui><row action="/a"><row action="/b"/></row></ui>, <ui><input bind={n} href="/x"/></ui>, <ui><row md:href="/x"/></ui>
+]) { console.log(trama.check(view)); }

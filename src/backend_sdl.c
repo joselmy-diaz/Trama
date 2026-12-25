@@ -336,7 +336,9 @@ static void translate(SdlBackend *sdl, SDL_Event *event) {
         case SDL_MOUSEBUTTONUP: {
             TramaButton button = event->button.button == SDL_BUTTON_LEFT ? TRAMA_BUTTON_LEFT
                                : event->button.button == SDL_BUTTON_RIGHT ? TRAMA_BUTTON_RIGHT
-                               : event->button.button == SDL_BUTTON_MIDDLE ? TRAMA_BUTTON_MIDDLE : 0;
+                               : event->button.button == SDL_BUTTON_MIDDLE ? TRAMA_BUTTON_MIDDLE
+                               : event->button.button == SDL_BUTTON_X1 ? TRAMA_BUTTON_BACK
+                               : event->button.button == SDL_BUTTON_X2 ? TRAMA_BUTTON_FORWARD : 0;
             if (!button) break;
             TramaInput input = {
                 .type = event->type == SDL_MOUSEBUTTONDOWN ? TRAMA_INPUT_BUTTON_DOWN : TRAMA_INPUT_BUTTON_UP,

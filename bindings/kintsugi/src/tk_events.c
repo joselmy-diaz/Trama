@@ -5,6 +5,7 @@
 #include "animation.h"
 #include "input_type.h"
 #include "tk_document.h"
+#include "tk_remote.h"
 #include "ui.h"
 
 #include <math.h>
@@ -85,9 +86,8 @@ KValue tk_event_new(const char* name, const char* id) {
     return event;
 }
 
-static bool events_dispatch(void* self, const MarkupNode* node, const char* event_name,
-                            const char* handler, char* error, size_t error_size) {
-    TkEvents* events = self;
+bool tk_events_fire(TkEvents* events, const MarkupNode* node, const char* event_name, const char* handler,
+                    KValue event, char* error, size_t error_size) {
     KValue fn = tk_document_handler(events->document, handler);
     if (kv_is_null(fn)) fn = function_named(events->vm, handler);
     // onClick="replay id": la acción de los .trama, también en la vista de un
@@ -100,7 +100,7 @@ static bool events_dispatch(void* self, const MarkupNode* node, const char* even
         if (n && n < sizeof clean) {
             memcpy(clean, id, n);
             clean[n] = '\0';
-            trama_animation_replay(clean);
+            if (!tk_remote_replay(clean)) trama_animation_replay(clean);
             return true;
         }
     }
@@ -108,6 +108,28 @@ static bool events_dispatch(void* self, const MarkupNode* node, const char* even
         snprintf(error, error_size, "<%s> %s: there is no function called '%s'", node->name, event_name, handler);
         return false;
     }
+    tk_events_call(events, fn, event);
+    return true;
+}
+
+void tk_event_put_field(KValue event, const MarkupNode* node, const char* field) {
+    TramaInputSpec spec = trama_input_spec(node);
+    double number;
+    KValue value;
+    if (spec.type == TRAMA_INPUT_TYPE_CHECKBOX) {
+        value = strcmp(field, "true") == 0 ? KV_TRUE : KV_FALSE;
+    } else if (trama_input_is_numeric(spec.type) && trama_input_number(field, &number)) {
+        value = number == floor(number) && fabs(number) < 1e15 ? kv_int((int64_t)number) : kv_double(number);
+    } else {
+        value = dc_string_new(field);
+    }
+    dc_dict_put(event, "value", value);
+    dc_release(value);
+    dc_dict_put(event, "valid", trama_input_valid(&spec, field) ? KV_TRUE : KV_FALSE);
+}
+
+static bool events_dispatch(void* self, const MarkupNode* node, const char* event_name,
+                            const char* handler, char* error, size_t error_size) {
     KValue event = tk_event_new(event_name, markup_get_attribute(node, "id"));
     // Arrastrar y soltar: qué se lleva y dónde.
     TramaDragInfo drag;
@@ -155,19 +177,7 @@ static bool events_dispatch(void* self, const MarkupNode* node, const char* even
     // number, integer y range; true o false en checkbox), y si vale.
     const char* field = trama_ui_field_value();
     if (field) {
-        TramaInputSpec spec = trama_input_spec(node);
-        double number;
-        KValue value;
-        if (spec.type == TRAMA_INPUT_TYPE_CHECKBOX) {
-            value = strcmp(field, "true") == 0 ? KV_TRUE : KV_FALSE;
-        } else if (trama_input_is_numeric(spec.type) && trama_input_number(field, &number)) {
-            value = number == floor(number) && fabs(number) < 1e15 ? kv_int((int64_t)number) : kv_double(number);
-        } else {
-            value = dc_string_new(field);
-        }
-        dc_dict_put(event, "value", value);
-        dc_release(value);
-        dc_dict_put(event, "valid", trama_input_valid(&spec, field) ? KV_TRUE : KV_FALSE);
+        tk_event_put_field(event, node, field);
     }
     // resize: lo que mide al soltarlo.
     float width, height;
@@ -175,9 +185,9 @@ static bool events_dispatch(void* self, const MarkupNode* node, const char* even
         dc_dict_put(event, "width", kv_double(width));
         dc_dict_put(event, "height", kv_double(height));
     }
-    tk_events_call(events, fn, event);
+    bool ok = tk_events_fire(self, node, event_name, handler, event, error, error_size);
     dc_release(event);
-    return true;
+    return ok;
 }
 
 void tk_events_call(TkEvents* events, KValue fn, KValue event) {

@@ -5,6 +5,7 @@
 #include "tk_document.h"
 #include "tk_events.h"
 #include "tk_node.h"
+#include "tk_route.h"
 #include "tk_values.h"
 #include "tk_watch.h"
 
@@ -22,6 +23,10 @@ struct TkView {
     TkEvents    events;
     TramaScope  scope;         // dirección estable: ui.c la usa para el foco
     uint64_t    rendered_version;
+    KValue      onroute;       // onroute de trama.window (retenido) o null
+    uint64_t    seen_route;    // la última ruta que se le dio a onroute
+    bool        route_seen;    // ya se le dio la primera
+    uint64_t    rendered_route;
     KValue      window_menu;   // menu de trama.window: lista o función (retenido) o null
     KValue      open_menu;     // opciones del menú abierto (lista, retenida) o null
     char        open_menu_id[MARKUP_MAX_VALUE_LENGTH];
@@ -41,6 +46,7 @@ static TkDocument* render(TkView* view, char* error, size_t error_size) {
     TkDocument* document = tk_document_build(view->vm, node, view->base_path, error, error_size);
     dc_release(node);
     view->rendered_version = kvm_state_version(view->vm);
+    view->rendered_route = tk_route_version(view->vm);
     return document;
 }
 
@@ -109,15 +115,11 @@ static KValue menu_list(TkView* view, KValue menu, const char* element_id) {
     return KV_NULL;
 }
 
-static size_t view_menu_open(void* self, const char* value, const char* element_id, TramaMenuItem* items,
-                             size_t max) {
-    TkView* view = self;
+size_t tk_view_open_menu(TkView* view, const TkDocument* document, const char* value, const char* element_id,
+                         TramaMenuItem* items, size_t max) {
     dc_release(view->open_menu);
     view->open_menu = KV_NULL;
-    // La etiqueta se anotó al construir el frame que se dibujó: si después
-    // el documento se rehízo, ese frame es el de `previous`.
-    const TkDocument* drawn = view->previous ? view->previous : view->current;
-    KValue menu = value ? tk_document_menu(drawn, value) : view->window_menu;
+    KValue menu = value ? tk_document_menu(document, value) : view->window_menu;
     KValue list = menu_list(view, menu, element_id);
     if (kv_is_null(list)) return 0;
     uint32_t length = dc_array_len(list);
@@ -136,6 +138,14 @@ static size_t view_menu_open(void* self, const char* value, const char* element_
     view->open_menu = list;
     snprintf(view->open_menu_id, sizeof view->open_menu_id, "%s", element_id ? element_id : "");
     return count;
+}
+
+static size_t view_menu_open(void* self, const char* value, const char* element_id, TramaMenuItem* items,
+                             size_t max) {
+    TkView* view = self;
+    // La etiqueta se anotó al construir el frame que se dibujó: si después
+    // el documento se rehízo, ese frame es el de `previous`.
+    return tk_view_open_menu(view, view->previous ? view->previous : view->current, value, element_id, items, max);
 }
 
 static void view_menu_choose(void* self, size_t index) {
@@ -157,13 +167,43 @@ static void view_menu_choose(void* self, size_t index) {
     dc_release(list);
 }
 
+// Da la ruta a onroute si es otra. Él puede llevar a otra (una redirección):
+// se repite, con un límite para no colgar la ventana con un ciclo.
+static void follow_route(TkView* view) {
+    if (!vm_is_callable(view->onroute)) return;
+    for (int round = 0; !view->route_seen || view->seen_route != tk_route_version(view->vm); round++) {
+        view->seen_route = tk_route_version(view->vm);
+        view->route_seen = true;
+        if (round == 8) {
+            TK_ERROR("trama: onroute changes the route every time it is called\n");
+            return;
+        }
+        KValue route = tk_route_value(view->vm);
+        tk_events_call(&view->events, view->onroute, route);
+        dc_release(route);
+    }
+}
+
+static bool view_navigate(void* self, int direction) { return tk_route_move(((TkView*)self)->vm, direction); }
+
 void tk_view_set_menu(TkView* view, KValue menu) {
     dc_release(view->window_menu);
     view->window_menu = menu;
     dc_retain(menu);
 }
 
-TkView* tk_view_new(struct VM* vm, KValue view_value, const char* base_path, char* error, size_t error_size) {
+bool tk_view_has_menu(const TkView* view) { return !kv_is_null(view->window_menu); }
+TkDocument* tk_view_document(TkView* view) { return view->current; }
+TkEvents* tk_view_events(TkView* view) { return &view->events; }
+TkValues* tk_view_values(TkView* view) { return &view->values; }
+
+TkDocument* tk_view_take_previous(TkView* view) {
+    TkDocument* document = view->previous;
+    view->previous = NULL;
+    return document;
+}
+
+TkView* tk_view_new(struct VM* vm, KValue view_value, KValue onroute, const char* base_path, char* error, size_t error_size) {
     TkView* view = calloc(1, sizeof *view);
     if (!view) {
         snprintf(error, error_size, "out of memory for the view");
@@ -172,6 +212,8 @@ TkView* tk_view_new(struct VM* vm, KValue view_value, const char* base_path, cha
     view->vm = vm;
     view->view = view_value;
     dc_retain(view_value);
+    view->onroute = onroute;
+    dc_retain(onroute);
     snprintf(view->base_path, sizeof view->base_path, "%s", base_path ? base_path : "");
     tk_values_init(&view->values, vm);
     tk_events_init(&view->events, vm);
@@ -180,6 +222,7 @@ TkView* tk_view_new(struct VM* vm, KValue view_value, const char* base_path, cha
     view->scope.canvas = (TramaCanvasSource){ .self = view, .points = view_points };
     view->scope.menu = (TramaMenuSource){ .self = view, .open = view_menu_open, .choose = view_menu_choose };
 
+    follow_route(view);
     view->current = render(view, error, error_size);
     if (!view->current) {
         tk_view_destroy(view);
@@ -198,6 +241,7 @@ void tk_view_destroy(TkView* view) {
     tk_values_destroy(&view->values);
     dc_release(view->window_menu);
     dc_release(view->open_menu);
+    dc_release(view->onroute);
     dc_release(view->view);
     free(view);
 }
@@ -220,13 +264,15 @@ static bool view_update(void* self, TramaDocumentChange* change, char* error, si
     view->previous = NULL;
 
     tk_events_resume(&view->events);   // manejadores que esperaban (await)
+    follow_route(view);
     tk_watch_check(view->vm);
     // exit() en un evento, en onframe o en la vista: se cierra la ventana.
     if (kvm_exit_requested(view->vm, NULL)) {
         *change = TRAMA_DOCUMENT_CLOSE;
         return true;
     }
-    if (!vm_is_callable(view->view) || kvm_state_version(view->vm) == view->rendered_version) return true;
+    if (!vm_is_callable(view->view) || (kvm_state_version(view->vm) == view->rendered_version &&
+                                        tk_route_version(view->vm) == view->rendered_route)) return true;
 
     char detail[512] = { 0 };
     TkDocument* document = render(view, detail, sizeof detail);
@@ -251,5 +297,6 @@ void tk_view_source(TkView* view, TramaDocumentSource* source) {
         .program = view_program,
         .scope = view_scope,
         .update = view_update,
+        .navigate = view_navigate,
     };
 }

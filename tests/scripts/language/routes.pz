@@ -1,0 +1,32 @@
+// Rutas sin ventana: las reglas de trama.route, go, back, forward y match.
+// La web tiene la misma prueba (KintsugiWed/trama/tests/scripts/routes.pz).
+!# import "trama"
+function show() { var r = trama.route(); console.log(r.text, r.path, to_json(r.parts), to_json(r.query), r.back, r.forward); }
+show();
+console.log(trama.go("/notes/3?tab=all&a"), trama.go("//notes//3/?a=&tab=all"));
+show();
+trama.go(["net", "It's a/b? ñ 100%", 7], {query: {q: "x y&z", n: 2.5, on: true, none: null}});
+show();
+console.log(to_json(trama.match("/net/:name/:id")), to_json(trama.match("/net/*")), trama.match("/net/:name"), trama.match("/wifi/:name/:id"), to_json(trama.match("/*")));
+trama.go("", {query: {tab: "one"}});
+show();
+trama.go("?tab=two", {replace: true});
+show();
+console.log(trama.back(), trama.back());
+show();
+console.log(trama.go("#/home"), trama.forward(), trama.match("/home").keys().length, to_json(trama.match("/home/*")));
+show();
+console.log(trama.back(), trama.back(), trama.back());
+show();
+console.log(trama.forward());
+trama.go("/bad/%zz/%00/%ff/%41");
+show();
+// Lo que no vale no mueve nada.
+console.log(trama.go("notes"), trama.go(["a", ""]), trama.go({a: 1}), trama.go("/x", {query: {a: [1]}}));
+var long = "x".repeat(3000);
+console.log(trama.go("/" + long), trama.go(["y", long]), trama.match(3));
+show();
+for (var i = 0; i < 300; i += 1) { trama.go(["n", i]); }
+var steps = 0;
+while (trama.back()) { steps += 1; }
+console.log(steps, trama.route().text);

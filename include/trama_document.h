@@ -41,6 +41,10 @@ typedef struct TramaDocumentSource {
         char *error,
         size_t error_size
     );
+    // Atrás (-1) o adelante (1): Alt con las flechas y los botones laterales
+    // del ratón. false si no hay adónde ir (la tecla sigue su camino). NULL si
+    // el documento no tiene rutas.
+    bool (*navigate)(void *self, int direction);
 } TramaDocumentSource;
 
 #endif

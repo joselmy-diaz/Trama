@@ -146,6 +146,7 @@ endif()
 add_library(trama_app STATIC
     src/app.c
     src/audio_sdl.c
+    src/backend_remote.c
     src/backend_sdl.c
     src/hyprland.c
     src/renderer_thorvg.c
@@ -185,6 +186,8 @@ trama_add_test(TramaFrameStatsTests tests/frame_stats_test.c trama_app)
 trama_add_test(TramaHyprlandTests tests/hyprland_test.c trama_app)
 # app.c con un backend falso: el bucle no depende de SDL (backend.h).
 trama_add_test(TramaAppBackendTests tests/app_backend_test.c trama_app)
+# El backend por un socket: los mensajes, y una página entera por él.
+trama_add_test(TramaRemoteTests tests/backend_remote_test.c trama_app)
 # El puntero propio de KMS/DRM: incluye src/backend_sdl.c (sus funciones son
 # static), así que no se enlaza con trama_app.
 trama_add_test(TramaPointerTests tests/pointer_test.c trama_ui)

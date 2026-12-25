@@ -1,0 +1,13 @@
+4 move 100 20
+5 down 100 20
+7 up 100 20
+10 move 100 100
+11 down 100 100
+13 up 100 100
+16 key Alt+Left
+19 key Alt+Left
+22 key Alt+Right
+25 move 100 60
+26 down 100 60
+28 up 100 60
+31 key Alt+Left

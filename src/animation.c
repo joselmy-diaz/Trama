@@ -243,7 +243,7 @@ float trama_ease_apply(TramaEase ease, float t) {
 }
 
 // ----------------------------------------------------------------- fotogramas clave
-// Las mismas que escribe TramaWeb en CSS (web_client.c y web/trama): si
+// Las mismas que escribe TramaWeb en CSS (web_client.c y trama/, en KintsugiWed): si
 // cambia una, cambia allí también.
 
 static const struct {

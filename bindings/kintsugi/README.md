@@ -249,6 +249,11 @@ etiqueta más interior bajo el ratón; si no hay opciones, no se abre nada.
 `onselect` recibe `{label, id}` y puede hacer `await`. Una opción mal
 escrita se avisa con ❌ y ese menú no se abre.
 
+**En una página**: con `TRAMA_REMOTE_FD` y `TRAMA_REMOTE_HTML=1` la vista no
+abre ventana: manda el documento por ese socket y recibe los eventos
+(`src/tk_remote.c`; los mensajes, en `include/tk_remote.h`). Lo usa
+`kintsugi-web.js --apps`.
+
 **Widgets de escritorio**: `widget: true` o `widget: {anchor: "top right",
 margin: 20}` (`anchor`: `top`, `bottom`, `left`, `right` o `center`,
 combinadas). Por ahora solo en Hyprland (`src/hyprland.c`): antes de abrir la
@@ -272,6 +277,31 @@ instalada, `kintsugi-NOMBRE`, que llega en `TRAMA_CLASS` y le da su icono). Ejem
 `{width, height}` de una línea con la ventana abierta (en `onframe` o en un
 evento); sin ventana, `null`. Lo usa `examples/interfaces/terminal-tabs.pz` para
 saber cuántas columnas caben.
+
+**Rutas**: qué se está viendo, como en un navegador. La vista decide con ellas:
+
+```js
+function App() {
+    var note = trama.match("/notes/:id");          // {id: "3"}, o null si es otra
+    return note != null ? <Note id={note.id}/> : <List/>;
+}
+trama.window(App, {route: "/notes", onroute: r => { load(r); }});
+```
+
+| Función | Hace |
+|---|---|
+| `trama.go(ruta, {query, replace})` | Va a `"/notes/3?tab=all"` o `["notes", 3]` (cada parte se codifica: vale cualquier nombre). `""`: el mismo sitio con otra `query`. `replace: true` no añade al historial. Da `true` si cambió |
+| `trama.back()`, `trama.forward()` | Por el historial (200 rutas); `false` si no hay. También Alt+Izquierda, Alt+Derecha y los botones laterales del ratón |
+| `trama.route()` | `{path, parts, query, text, back, forward}`; `text` es como se escribe en un enlace |
+| `trama.match("/files/*")` | `{rest}`; con `:nombre`, `{nombre}`; `null` si la ruta es otra |
+
+- `route`: por dónde empieza si no se da otra desde fuera: `kintsugictl 'app.pz#/notes/3'`,
+  `kintsugictl run 'app#/notes/3'` o `TRAMA_ROUTE=/notes/3`.
+- `onroute(r)`: antes del primer fotograma y en cada cambio. Puede llevar a otra (`trama.go(..., {replace: true})`).
+- En la web (KintsugiWed) la ruta va tras `#` en la dirección: recargar, atrás y copiar el enlace funcionan.
+- Una ruta viene de fuera: trátala como un dato cualquiera, que puede no existir.
+- `src/tk_route.c` y `trama/src/routes.js` de KintsugiWed siguen las mismas reglas; las dos pasan
+  `tests/scripts/language/routes.pz`.
 
 **Ventana transparente**: `transparent: true` pide a SDL una ventana con alfa
 y no pinta el fondo del tema (`TramaRenderer.transparent`): se ve el
@@ -315,7 +345,7 @@ trama.screen(App, {title: "Instalador"});   // Ctrl+Q la cierra
 ```
 
 - Opciones: `title`, `theme` (un preset como `"nord"` o un archivo; el tema
-  del usuario, `kintsugictl theme`, manda sobre él), `frames`, `capture` y `driver` (`"auto"` por
+  del usuario, `trama theme`, manda sobre él), `frames`, `capture` y `driver` (`"auto"` por
   defecto; también `"kmsdrm"`, `"wayland"`, `"x11"`...). Con escritorio,
   `"auto"` abre la pantalla completa en el escritorio; `SDL_VIDEODRIVER`, si
   está, manda. `width` y `height` no se usan: ocupa toda la pantalla.

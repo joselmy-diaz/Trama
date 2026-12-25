@@ -655,20 +655,23 @@ bool markup_attribute_allowed(const char *tag, const char *attribute) {
         "radius", "border", "border-width", "shadow", "shadow-color"
     static const char *const ui_attributes[] = {
         "background", "padding", "padding-top", "padding-right", "padding-bottom", "padding-left",
-        "gap", "width", "height", "direction", "align", "valign", "justify"
+        "gap", "width", "height", "direction", "align", "valign", "justify", "as", "action"
     };
     static const char *const container_attributes[] = {
         MARKUP_BOX_ATTRIBUTES, "gap", "width", "height", "direction", "align", "valign", "justify", "clip",
-        "modal", "onClose"
+        "modal", "onClose", "as", "href", "action"
     };
     static const char *const grid_attributes[] = {
-        MARKUP_BOX_ATTRIBUTES, "gap", "width", "height", "columns", "clip", "modal", "onClose"
+        MARKUP_BOX_ATTRIBUTES, "gap", "width", "height", "columns", "clip", "modal", "onClose",
+        "as", "href", "action"
     };
     static const char *const text_attributes[] = {
-        MARKUP_BOX_ATTRIBUTES, "width", "height", "align", "valign", "color", "size", "underline", "selectable", "bind", "ansi", "font", "bold"
+        MARKUP_BOX_ATTRIBUTES, "width", "height", "align", "valign", "color", "size", "underline", "selectable", "bind", "ansi", "font", "bold",
+        "as", "href"
     };
     static const char *const button_attributes[] = {
-        MARKUP_BOX_ATTRIBUTES, "color", "size", "width", "height", "gap", "align", "valign", "clip", "font", "bold", "disabled"
+        MARKUP_BOX_ATTRIBUTES, "color", "size", "width", "height", "gap", "align", "valign", "clip", "font", "bold", "disabled",
+        "href", "type"
     };
     static const char *const input_attributes[] = {
         MARKUP_BOX_ATTRIBUTES, "color", "size", "width", "height", "bind", "placeholder", "placeholder-color",
@@ -730,6 +733,9 @@ bool markup_attribute_allowed(const char *tag, const char *attribute) {
     }
     if (responsive &&
         (strcmp(base_name, "bind") == 0 ||
+         strcmp(base_name, "as") == 0 ||
+         strcmp(base_name, "href") == 0 ||
+         strcmp(base_name, "action") == 0 ||
          strcmp(base_name, "colors") == 0 ||
          strcmp(base_name, "disabled") == 0 ||
          strcmp(base_name, "modal") == 0 ||
@@ -838,6 +844,17 @@ bool markup_attribute_allowed(const char *tag, const char *attribute) {
     return false;
 }
 
+// El navegador no admite un enlace dentro de otro, ni un formulario.
+static const MarkupNode *find_nested(const MarkupNode *node, const char *name) {
+    for (const MarkupNode *child = node->children; child; child = child->next) {
+        if (child->type != MARKUP_NODE_ELEMENT) continue;
+        if (markup_get_attribute(child, name)) return child;
+        const MarkupNode *found = find_nested(child, name);
+        if (found) return found;
+    }
+    return NULL;
+}
+
 static bool markup_validate_node(
     MarkupDocument *document,
     const MarkupNode *node,
@@ -901,7 +918,8 @@ static bool markup_validate_node(
         // Se mira aquí y no al leer la utilidad: en un componente, el onClick
         // puede ponerlo quien lo usa.
         if (markup_attribute_state(node->attributes[i].name) == MARKUP_STATE_FOCUS &&
-            !markup_attribute_allowed(node->name, "disabled") && !markup_get_attribute(node, "onClick")) {
+            !markup_attribute_allowed(node->name, "disabled") && !markup_get_attribute(node, "onClick") &&
+            !markup_get_attribute(node, "href")) {
             char message[160];
             snprintf(message, sizeof message, "focus: needs an onClick on <%s> (without it, it never has the focus): "
                      "'%s'", node->name, node->attributes[i].name);
@@ -910,6 +928,15 @@ static bool markup_validate_node(
         }
     }
 
+    static const char *const alone[] = { "href", "action" };
+    for (size_t i = 0; i < 2 && strcmp(node->name, "context") != 0; i++) {
+        const MarkupNode *nested = markup_get_attribute(node, alone[i]) ? find_nested(node, alone[i]) : NULL;
+        if (!nested) continue;
+        char message[96];
+        snprintf(message, sizeof message, "'%s' cannot be inside another '%s'", alone[i], alone[i]);
+        markup_set_error(document, nested->line, message);
+        return false;
+    }
     bool is_text = strcmp(node->name, "text") == 0;
     bool is_button = strcmp(node->name, "button") == 0;
     bool is_rect = strcmp(node->name, "rect") == 0;

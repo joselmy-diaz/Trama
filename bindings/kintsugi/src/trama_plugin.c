@@ -18,10 +18,14 @@
 //   trama.parse(texto)                         marcado .trama -> objeto de Trama (o {error, line})
 //   trama.load("pagina.trama", {n: 1})         una página .trama como vista del programa
 //   trama.components("ui.trama")               sus <component> como etiquetas: <ui.Card/>
+//   trama.route()                              por dónde va el programa: {path, parts, query, text, back, forward}
+//   trama.go("/notes/3", opciones)             ir a una ruta; trama.back() y trama.forward(), por el historial
+//   trama.match("/notes/:id")                  {id} si la ruta es de esa forma; si no, null
 //   trama.replay("id")                         reinicia las animaciones de ese elemento
 
 #include "ui.h"
 #include "tk_error.h"
+#include "tk_remote.h"
 #include "kintsugi_sdk.h"
 
 #include "animation.h"
@@ -33,6 +37,7 @@
 #include "tk_components.h"
 #include "tk_document.h"
 #include "tk_node.h"
+#include "tk_route.h"
 #include "tk_view.h"
 #include "tk_host.h"
 #include "tk_watch.h"
@@ -157,6 +162,16 @@ static KValue open_view(KContext* ctx, KValue args, bool screen, const char* nam
         TK_ERROR("%s: no font found; set TRAMA_FONT to the path of a TTF/OTF\n", name);
         return KV_FALSE;
     }
+    // route: por dónde empieza si no la dan desde fuera. onroute: al cambiar.
+    if (!tk_route_open(kctx_vm(ctx), option_text(options, "route", NULL), error, sizeof error)) {
+        TK_ERROR("%s: route: %s\n", name, error);
+        return KV_FALSE;
+    }
+    KValue onroute = option(options, "onroute", NULL);
+    if (!kv_is_null(onroute) && !vm_is_callable(onroute)) {
+        TK_ERROR("%s: onroute must be a function\n", name);
+        return KV_FALSE;
+    }
     // trama.window("app.trama"): una página .trama que usa lo del programa.
     KValue page = KV_NULL;
     if (dc_is_string(view)) {
@@ -167,7 +182,7 @@ static KValue open_view(KContext* ctx, KValue args, bool screen, const char* nam
         }
         view = page;
     }
-    TkView* tk_view = tk_view_new(kctx_vm(ctx), view, script_path(ctx), error, sizeof error);
+    TkView* tk_view = tk_view_new(kctx_vm(ctx), view, onroute, script_path(ctx), error, sizeof error);
     dc_release(page);
     if (!tk_view) {
         TK_ERROR("%s: %s\n", name, error);
@@ -250,7 +265,15 @@ static KValue open_view(KContext* ctx, KValue args, bool screen, const char* nam
     tk_view_set_menu(tk_view, menu);
     TramaDocumentSource source;
     tk_view_source(tk_view, &source);
-    int result = trama_app_run(&source, &window, font);
+    // Una capa (un juego) que no sabe mandar lo que pinta solo tiene píxeles.
+    int result;
+    if (tk_remote_shows(layer) && tk_remote_wanted()) {
+        result = tk_remote_run(kctx_vm(ctx), tk_view, &window);
+    } else {
+        void* under = tk_remote_leave();
+        result = trama_app_run(&source, &window, font);
+        tk_remote_back(under);
+    }
     tk_view_destroy(tk_view);
     return result == 0 ? KV_TRUE : KV_FALSE;
 }
@@ -262,6 +285,8 @@ KFN_DESC(trama_window) {
            "max_fps (frames per second limit, animations included), "
            "vsync (false: do not wait for the monitor), values ({name} of a .trama page), "
            "onframe (function called every frame with {time, dt, frame, x, y, width, height, screen_*}), "
+           "route (where it starts, \"/home\", unless it is opened with another: kintsugictl 'app.pz#/notes'), "
+           "onroute (function called with trama.route() when it opens and every time the route changes), "
            "class (window class for desktop rules), widget (true or {anchor: \"top right\", margin: 20}: "
            "a desktop widget; for now on Hyprland: floating, on every workspace, without border or focus), "
            "transparent (true: the desktop shows through where the view paints nothing or a color with opacity, "
@@ -283,6 +308,58 @@ KFN_FUN(trama_screen) {
     (void)self;
     if (!outside_daemon(ctx, "screen")) return KV_NULL;
     return open_view(ctx, args, true, "trama.screen");
+}
+
+KFN_DESC(trama_route) {
+    return "Where the program is: {path: \"/notes/my list\", parts, query, text, back, forward}. text is the route as it "
+           "is written in a link; back and forward say if there is history";
+}
+KFN_FUN(trama_route) {
+    (void)self;
+    (void)args;
+    return tk_route_value(kctx_vm(ctx));
+}
+
+KFN_DESC(trama_go) {
+    return "Goes to a route: go(\"/notes/3?tab=all\"), go([\"notes\", name], {query: {tab: \"all\"}}) or, on the same path, "
+           "go(\"\", {query}). replace: true does not add it to the history. true if the route changed";
+}
+KFN_FUN(trama_go) {
+    (void)self;
+    char error[200] = { 0 };
+    bool changed = false;
+    if (!tk_route_go(kctx_vm(ctx), kfn_arg(args, 0), kfn_arg(args, 1), &changed, error, sizeof error)) {
+        TK_ERROR("trama.go: %s\n", error);
+    }
+    return changed ? KV_TRUE : KV_FALSE;
+}
+
+KFN_DESC(trama_back) { return "Goes back to the previous route (also Alt+Left); false if there is none"; }
+KFN_FUN(trama_back) {
+    (void)self;
+    (void)args;
+    return tk_route_move(kctx_vm(ctx), -1) ? KV_TRUE : KV_FALSE;
+}
+
+KFN_DESC(trama_forward) { return "Goes forward again after trama.back (also Alt+Right); false if there is nowhere to go"; }
+KFN_FUN(trama_forward) {
+    (void)self;
+    (void)args;
+    return tk_route_move(kctx_vm(ctx), 1) ? KV_TRUE : KV_FALSE;
+}
+
+KFN_DESC(trama_match) {
+    return "Compares the route with a pattern: match(\"/notes/:id\") gives {id: \"3\"} in /notes/3, match(\"/files/*\") "
+           "gives {rest: \"a/b\"} in /files/a/b, and null if it is another route";
+}
+KFN_FUN(trama_match) {
+    (void)self;
+    KValue pattern = kfn_arg(args, 0);
+    if (!dc_is_string(pattern)) {
+        TK_ERROR("trama.match: usage: trama.match(\"/notes/:id\")\n");
+        return KV_NULL;
+    }
+    return tk_route_match(kctx_vm(ctx), dc_string_chars(pattern));
 }
 
 KFN_DESC(trama_watch) { return "Calls function(new, old) when the global variable changes"; }
@@ -311,9 +388,12 @@ KFN_FUN(trama_measure) {
     int size = option_int(options, "size", NULL, 16);
     const char* font = option_text(options, "font", NULL);
     float width, height;
+    bool mono = font && strcmp(font, "mono") == 0;
     if (size < 1 || size > 1000 ||
-        !trama_ui_measure_text(dc_string_chars(text), dc_string_len(text), (uint16_t)size,
-                               font && strcmp(font, "mono") == 0, &width, &height)) return KV_NULL;
+        (!tk_remote_measure(dc_string_chars(text), size, mono, &width, &height) &&
+         !trama_ui_measure_text(dc_string_chars(text), dc_string_len(text), (uint16_t)size, mono, &width, &height))) {
+        return KV_NULL;
+    }
     KValue result = dc_tree_new();
     put_number(result, "width", width);
     put_number(result, "height", height);
@@ -332,7 +412,7 @@ KFN_FUN(trama_replay) {
         TK_ERROR("trama.replay: usage: trama.replay(\"id\")\n");
         return KV_FALSE;
     }
-    trama_animation_replay(dc_string_chars(id));
+    if (!tk_remote_replay(dc_string_chars(id))) trama_animation_replay(dc_string_chars(id));
     return KV_TRUE;
 }
 

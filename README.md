@@ -14,7 +14,7 @@ El código se agrupa en capas, cada una compilada como una biblioteca de CMake, 
 |------|----------|----------|--------------|
 | Lenguaje | `trama_core` | `markup.c`, `markup_parser.c`, `actions.c`, `layout_bytecode.c`, `theme.c` | ninguna (solo libc) |
 | Interfaz | `trama_ui` | `page.c`, `ui.c`, `clay_impl.c`, `media.c`, `video.c` | `trama_core`, Clay, ThorVG, FFmpeg (opcional) |
-| Aplicación | `trama_app` | `app.c`, `backend_sdl.c`, `audio_sdl.c`, `renderer_thorvg.c`, `png_writer.c` | `trama_ui`, SDL2 |
+| Aplicación | `trama_app` | `app.c`, `backend_sdl.c`, `backend_remote.c`, `audio_sdl.c`, `renderer_thorvg.c`, `png_writer.c` | `trama_ui`, SDL2 |
 | Documentos | `trama_document` | `document_run.c`, `theme_command.c` | `trama_app` |
 | Programa | `trama_cli` (binario `trama`) | `cli.c` | `trama_document` |
 | Kintsugi | `trama_kintsugi`, plugin `trama` | `bindings/kintsugi/` | `trama_document`, VM |
@@ -28,6 +28,7 @@ El código se agrupa en capas, cada una compilada como una biblioteca de CMake, 
 - `src/clay_impl.c`: única unidad que compila la implementación de Clay.
 - `src/app.c`: ciclo de eventos y coordinación de frames, sin depender del sistema de ventanas.
 - `src/backend.h`, `src/backend_sdl.c`: el backend de ventanas (eventos, tamaño, presentar los píxeles, portapapeles); hoy SDL2, también con KMS/DRM y su puntero propio.
+- `src/backend_remote.c`: el backend sin ventana. Con `TRAMA_REMOTE_FD=N` (un socket que dejó abierto quien lanza el programa) salen por él los fotogramas, solo lo que cambió, y entran el ratón y el teclado; los mensajes, al principio del archivo. Lo usa `kintsugi-web.js --apps` de KintsugiWed para enseñar las apps instaladas en el navegador. Prueba: `TramaRemoteTests`.
 - `src/audio_sdl.c`: el sonido de los videos, con el audio de SDL.
 - `src/media.c`: carga de imágenes (PNG, SVG y, si se compilaron, JPEG y WebP) y videos; la web usa su propio cargador.
 - `src/video.c`: reproductor con FFmpeg (un hilo de decodificación por video, audio mezclado a 48 kHz).
@@ -321,13 +322,13 @@ COLOR es un color del tema (`primary`, `surface`, `muted`…), `white`, `black`,
 <input bind="q" border-0 bg-transparent focus:border-2 focus:border-primary/>
 ```
 
-`disabled` en `<button>`, `<input>` y `<textarea>` los deja a media tinta y sin responder. `disabled:` cambia cómo se ven (`disabled:opacity-N`, en vez de la media tinta). `modal` en `<row>`, `<column>` o `<grid>` retiene el tabulador (`open_modal` y `update_modals` en `ui.c`), devuelve el foco al cerrarse y con Escape llama a `onClose`. El tabulador recorre los campos, los botones y lo que tiene `onClick`, menos los contenedores vacíos (salvo si hay un `onkey`: las teclas son suyas) e Intro o el espacio pulsan el botón con el foco. Un campo tiene además `onChange` y `onSubmit` (Intro en un `<input>`).
+`disabled` en `<button>`, `<input>` y `<textarea>` los deja a media tinta y sin responder. `disabled:` cambia cómo se ven (`disabled:opacity-N`, en vez de la media tinta). `modal` en `<row>`, `<column>` o `<grid>` retiene el tabulador (`open_modal` y `update_modals` en `ui.c`), devuelve el foco al cerrarse y con Escape llama a `onClose`. `as`, `href`, `action` y el `type` de `<button>` (`button` o `submit`) son para la web (KintsugiWed: etiquetas HTML, enlaces y formularios sin JavaScript); aquí se comprueban igual (`validate_web` en `ui_style.c`), pero una ventana no hace nada con ellos. El tabulador recorre los campos, los botones y lo que tiene `onClick`, menos los contenedores vacíos (salvo si hay un `onkey`: las teclas son suyas) e Intro o el espacio pulsan el botón con el foco. Un campo tiene además `onChange` y `onSubmit` (Intro en un `<input>`).
 
 Un campo lleva el borde del tema (`input_border`, 1 px) y, con el foco, `input_border_focused` de 2 px; `border-0` lo quita siempre y `focus:` cambia solo el del foco. Un botón con el foco lleva un anillo de 2 px por fuera (`render_focus_ring`), salvo que tenga `focus:border-*` (`focus:ring-N` y `focus:ring-COLOR` lo cambian): un borde del color del foco no se vería sobre un botón `primary`. Al recibir el foco con el tabulador, sus `<scroll>` se desplazan hasta que se vea (`reveal_focus`). Prueba: `TramaFocusTests`. Un borde que solo está en un estado (`hover:border-2`) no ocupa sitio fuera de él si no hay `border-width`.
 
 En la ventana lo lleva el motor de animaciones (`src/animation.c`): cada elemento tiene una clave estable (la de su padre más su posición y etiqueta, o su `id`) y cada fotograma pide el valor de cada propiedad; si el destino cambió empieza una transición desde lo que se ve, y lo que no se dibuja en un fotograma se olvida. Los colores se mezclan premultiplicados (de transparente a un color no pasa por negro). En TramaWeb se convierte en `transition` de CSS y clases `:hover`/`:focus`/`:active`; el borde y la sombra son un `box-shadow` hecho con variables (`--bw`, `--bc`, `--sh`), que cada estado cambia. El motor también limita los fotogramas por segundo: `max_fps` en `trama.window`, `--max-fps` en `kintsugictl` o `TRAMA_MAX_FPS` (sin límite: lo marca el vsync). Pruebas: `TramaAnimationTests`, `render_motion` en `TramaRenderTests` y `test_motion` en `TramaWebTests`.
 
-Transformaciones (`translate-x`, `translate-y`, `scale`, `rotate`) y animaciones con fotogramas clave (`animate`): se aplican al elemento y a todo lo suyo, alrededor del centro de su caja, sin cambiar el layout ni dónde recibe el ratón (como `transform` en CSS). En la ventana, `ui.c` (`apply_transform`) junta la del atributo o su estado, la transición (`transition-transform` o `all`) y la de `animate`, la apunta por id de Clay y pone al elemento un `overlayColor` casi transparente: así Clay rodea lo suyo con `OVERLAY_COLOR_START/END`, y el renderer (`push_transform`) lo dibuja en una escena de ThorVG con esa matriz. Las animaciones (`trama_keyframes_sample` en `animation.c`) empiezan el primer fotograma en que se dibuja el elemento; las de entrada (`fade-in`, `slide-*`, `zoom-in`, `shake`) se ven una vez y las demás se repiten; `duration` y `delay` también valen para ellas. Para verlas otra vez, `trama_animation_replay(id)` (la acción `replay id` de un `.trama`, `trama.replay("id")` en un script) pide que en el fotograma siguiente el elemento con ese id y todo lo de dentro (`replay` en `OpenFrame` y `Motion`) empiecen de nuevo sus `animate` y `enter` (`test_replay`). En TramaWeb son las propiedades `translate`, `rotate` y `scale` de CSS hechas de variables (`--tx`, `--ty`, `--rt`, `--sc`, clase `x`, y las de los estados: `--hx`, `--az`...) y `animation` con las `@keyframes trama-NOMBRE` de `TRAMA_KEYFRAMES_CSS` (`animation.h`; la copia de `web/trama/src/render.js` debe ser igual). Pruebas: `test_transform` y `test_keyframes` en `TramaAnimationTests`, `render_transforms` y `render_keyframes` en `TramaRenderTests`, `test_transforms` en `TramaWebTests` y `motion` en `trama_js`. Ejemplo: `examples/motion.trama`.
+Transformaciones (`translate-x`, `translate-y`, `scale`, `rotate`) y animaciones con fotogramas clave (`animate`): se aplican al elemento y a todo lo suyo, alrededor del centro de su caja, sin cambiar el layout ni dónde recibe el ratón (como `transform` en CSS). En la ventana, `ui.c` (`apply_transform`) junta la del atributo o su estado, la transición (`transition-transform` o `all`) y la de `animate`, la apunta por id de Clay y pone al elemento un `overlayColor` casi transparente: así Clay rodea lo suyo con `OVERLAY_COLOR_START/END`, y el renderer (`push_transform`) lo dibuja en una escena de ThorVG con esa matriz. Las animaciones (`trama_keyframes_sample` en `animation.c`) empiezan el primer fotograma en que se dibuja el elemento; las de entrada (`fade-in`, `slide-*`, `zoom-in`, `shake`) se ven una vez y las demás se repiten; `duration` y `delay` también valen para ellas. Para verlas otra vez, `trama_animation_replay(id)` (la acción `replay id` de un `.trama`, `trama.replay("id")` en un script) pide que en el fotograma siguiente el elemento con ese id y todo lo de dentro (`replay` en `OpenFrame` y `Motion`) empiecen de nuevo sus `animate` y `enter` (`test_replay`). En TramaWeb son las propiedades `translate`, `rotate` y `scale` de CSS hechas de variables (`--tx`, `--ty`, `--rt`, `--sc`, clase `x`, y las de los estados: `--hx`, `--az`...) y `animation` con las `@keyframes trama-NOMBRE` de `TRAMA_KEYFRAMES_CSS` (`animation.h`; la copia de `trama/src/render.js`, en KintsugiWed, debe ser igual). Pruebas: `test_transform` y `test_keyframes` en `TramaAnimationTests`, `render_transforms` y `render_keyframes` en `TramaRenderTests`, `test_transforms` en `TramaWebTests` y `motion` en `trama_js`. Ejemplo: `examples/motion.trama`.
 
 ### Muelles, layout, entrar y salir, ventanas
 
@@ -484,7 +485,7 @@ Los documentos `.trama` se leen al abrirlos: se pueden editar y volver a abrir s
 
 ### Trama como plugin: llamadas clave y versiones
 
-`kintsugictl` no enlaza Trama: los documentos `.trama` y `kintsugictl theme`
+`kintsugictl` no enlaza Trama: los documentos `.trama`
 abren el plugin (`plugins/libtrama.so`) con `dlopen` y usan su tabla de
 **llamadas clave**, definida en [`include/trama_host.h`](include/trama_host.h):
 la función `trama_host_api()` devuelve un `TramaHostApi` con su nombre,
@@ -540,7 +541,7 @@ El tema se arma por capas; cada una cambia solo lo que dice:
 2. El de la app: `trama.window(App, {theme: "nord"})` (un preset o un archivo `.conf`).
 3. El del usuario, que manda sobre la app: `--theme` (un preset o un archivo), si no `TRAMA_THEME`, si no `$XDG_CONFIG_HOME/trama/theme.conf` (o `~/.config/trama/theme.conf`).
 
-El del usuario se cambia con `trama theme` (o `kintsugictl theme`, que hace lo mismo), y **las ventanas abiertas lo aplican al momento** (revisan el archivo cada medio segundo; si a medio guardar no vale, se queda el de antes):
+El del usuario se cambia con `trama theme`, y **las ventanas abiertas lo aplican al momento** (revisan el archivo cada medio segundo; si a medio guardar no vale, se queda el de antes):
 
 ```sh
 trama theme                       # el tema actual y los presets

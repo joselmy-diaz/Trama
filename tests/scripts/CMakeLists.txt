@@ -36,6 +36,11 @@ trama_script_test(TramaExamples 180
 # Scripts con marcado, comparados con su .esperado.
 trama_script_test(TramaLanguage 60
     COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/run_expected.sh ${Kintsugi_CTL} ${CMAKE_CURRENT_SOURCE_DIR}/language)
+# La vista de un programa en otro sitio (una página): documento y eventos por un socket.
+add_executable(TramaRemoteView remote/remote_view_test.c)
+trama_script_test(TramaRemoteView 60
+    COMMAND TramaRemoteView ${Kintsugi_CTL} ${CMAKE_CURRENT_SOURCE_DIR}/remote/view.pz ${CMAKE_CURRENT_SOURCE_DIR}/remote/nested.pz)
+set_tests_properties(TramaRemoteView PROPERTIES PASS_REGULAR_EXPRESSION "end 1 1 8.*ok")
 # Ventanas que se ven a través de un módulo del demonio.
 trama_script_test(TramaParticles 120
     COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/space/run_space.sh ${Kintsugi_CTL} ${Kintsugi_DAEMON} ${Kintsugi_INSTALLER}

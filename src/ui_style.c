@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 static unsigned style_width;
 
@@ -196,6 +197,46 @@ bool ui_style_alignment(const MarkupNode *node, Clay_ChildAlignment *alignment,
 // Validación de los atributos de un documento (antes de dibujarlo)
 // ============================================================================
 
+static bool one_of(const char *value, const char *const *names, size_t count) {
+    for (size_t i = 0; i < count; i++) if (strcmp(value, names[i]) == 0) return true;
+    return false;
+}
+
+// Una ruta, #algo o una dirección http, https, mailto o tel; nunca javascript:.
+static bool href_valid(const char *value) {
+    if (!*value) return false;
+    for (const char *c = value; *c; c++) if ((unsigned char)*c <= ' ' || *c == 127 || *c == '\\') return false;
+    size_t scheme = strcspn(value, "/?#:");
+    if (value[scheme] != ':') return true;
+    static const char *const known[] = { "http", "https", "mailto", "tel" };
+    for (size_t i = 0; i < sizeof known / sizeof known[0]; i++) {
+        if (strlen(known[i]) == scheme && strncasecmp(value, known[i], scheme) == 0) return true;
+    }
+    return false;
+}
+
+static bool validate_web(const MarkupNode *node, const char *name, const char *value, char *error, size_t error_size) {
+    static const char *const texts[] = { "h1", "h2", "h3", "h4", "h5", "h6", "p", "strong", "em", "li" };
+    static const char *const boxes[] = { "header", "nav", "main", "section", "article", "aside", "footer", "ul", "ol", "li", "label" };
+    if (strcmp(name, "as") == 0) {
+        bool text = strcmp(node->name, "text") == 0;
+        if (text ? one_of(value, texts, sizeof texts / sizeof texts[0]) : one_of(value, boxes, sizeof boxes / sizeof boxes[0])) return true;
+        snprintf(error, error_size, text
+            ? "'as' must be h1, h2, h3, h4, h5, h6, p, strong, em, li (line %u)"
+            : "'as' must be header, nav, main, section, article, aside, footer, ul, ol, li, label (line %u)", node->line);
+    } else if (strcmp(name, "href") == 0) {
+        if (href_valid(value)) return true;
+        snprintf(error, error_size, "'href' must be a path or an http, https, mailto or tel address (line %u)", node->line);
+    } else if (strcmp(name, "action") == 0) {
+        if (value[0] == '/' && value[1] != '/' && href_valid(value)) return true;
+        snprintf(error, error_size, "'action' must be a path of the site, like /api/notes (line %u)", node->line);
+    } else {
+        if (strcmp(value, "button") == 0 || strcmp(value, "submit") == 0) return true;
+        snprintf(error, error_size, "'type' of a <button> must be button or submit (line %u)", node->line);
+    }
+    return false;
+}
+
 bool trama_ui_validate_styles(const MarkupNode *root, char *error, size_t error_size) {
     if (strcmp(root->name, "context") == 0) {
         return true;
@@ -234,6 +275,12 @@ bool trama_ui_validate_styles(const MarkupNode *root, char *error, size_t error_
                 snprintf(error, error_size, "'fit' must be contain, cover or fill (line %u)", root->line);
                 return false;
             }
+            continue;
+        }
+        // Los que son para la web (KintsugiWed): aquí solo se comprueban.
+        if (strcmp(name, "as") == 0 || strcmp(name, "href") == 0 || strcmp(name, "action") == 0 ||
+            (strcmp(name, "type") == 0 && strcmp(root->name, "button") == 0)) {
+            if (!validate_web(root, name, value, error, error_size)) return false;
             continue;
         }
         // Los de los tipos de <input>: trama_input_validate, al acabar el bucle.

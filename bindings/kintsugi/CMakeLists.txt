@@ -28,6 +28,8 @@ add_library(trama_kintsugi STATIC
     src/tk_events.c
     src/tk_watch.c
     src/tk_view.c
+    src/tk_route.c
+    src/tk_remote.c
 )
 set_target_properties(trama_kintsugi PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(trama_kintsugi PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)

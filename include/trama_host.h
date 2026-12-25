@@ -51,7 +51,7 @@ typedef struct TramaHostApi {
      *  ya está en stderr y devuelve 1. */
     int (*open_file)(const char* path, const TramaHostOpenOptions* options);
 
-    /** `kintsugictl theme ...`: argv[1] es "theme". Devuelve el código de salida. */
+    /** `trama theme ...` (kintsugictl ya no lo llama): argv[1] es "theme". Devuelve el código de salida. */
     int (*theme_command)(int argc, const char* argv[]);
 
     /** La siguiente ventana que abra este hilo (trama.window, trama.screen)
