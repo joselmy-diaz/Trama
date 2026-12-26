@@ -8,7 +8,7 @@
 // segundo para la ventana.
 //
 // Funcionamiento: cada fotograma empieza con trama_animation_begin_frame().
-// Al dibujar un elemento, ui.c pide el valor de cada propiedad con su
+// Al dibujar un elemento, ui_motion.c pide el valor de cada propiedad con su
 // clave (el elemento y la propiedad) y el valor que debería tener ahora
 // (target). Si el target cambió, empieza una transición desde el valor
 // que se ve en ese momento; el motor devuelve el valor intermedio. Lo que
@@ -125,7 +125,7 @@ void trama_keyframes_sample(TramaKeyframes keyframes, float progress, TramaTrans
 // aparece o se va. La entrada empieza el primer fotograma en que se dibuja;
 // la salida la dibuja el renderer con lo último que se vio del elemento
 // (renderer_thorvg.c). EXPAND y EXPAND_X no son una transformación: crecen
-// de verdad desde alto (o ancho) 0, y lo de alrededor se aparta (ui.c, con
+// de verdad desde alto (o ancho) 0, y lo de alrededor se aparta (ui_layer.c, con
 // las transiciones de Clay).
 typedef enum {
     TRAMA_PRESENCE_NONE,
@@ -216,15 +216,15 @@ TramaTransform trama_animation_transform(uint64_t element, const TramaTransition
 void trama_animation_keyframes(uint64_t element, TramaKeyframes keyframes, float duration, float delay,
                                TramaTransform *transform, float *opacity);
 
-/** La clave de animación de un elemento con id (la que usa ui.c). */
+/** La clave de animación de un elemento con id (la que usa ui_frame.c). */
 uint64_t trama_animation_id_key(const char *id);
 /** Reinicia las animaciones animate= y enter= del elemento con ese id y de
  *  todo lo que tiene dentro, en el siguiente fotograma (como si apareciera
  *  otra vez). Hasta 32 por fotograma; un id que no se dibuja se olvida. */
 void trama_animation_replay(const char *id);
-/** ui.c: ¿pidió alguien reiniciar el elemento con esta clave en este fotograma? */
+/** ui_motion.c: ¿pidió alguien reiniciar el elemento con esta clave en este fotograma? */
 bool trama_animation_replay_wanted(uint64_t element);
-/** ui.c: lo que se dibuja a continuación está dentro de algo que se
+/** ui_motion.c: lo que se dibuja a continuación está dentro de algo que se
  *  reinicia (true) o no: sus animate= y enter= empiezan de nuevo. */
 void trama_animation_set_replaying(bool replaying);
 

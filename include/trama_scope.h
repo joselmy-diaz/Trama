@@ -70,14 +70,14 @@ typedef struct TramaPoint {
     uint32_t color;
 } TramaPoint;
 
-// Lo que dibuja un <canvas> (ui.c lo pasa al renderer como elemento propio de Clay).
+// Lo que dibuja un <canvas> (ui_element.c lo pasa al renderer como elemento propio de Clay).
 typedef struct TramaCanvasDraw {
     const TramaPoint *points;
     size_t count;
     float opacity;   // del elemento y sus contenedores (opacity), de 0 a 1
 } TramaCanvasDraw;
 
-// La sombra de un elemento (shadow="md"): ui.c la pone en el userData de su
+// La sombra de un elemento (shadow="md"): ui_motion.c la pone en el userData de su
 // fondo y el renderer la dibuja debajo, fuera de su recorte.
 typedef struct TramaShadowDraw {
     float offset_y, blur, spread;

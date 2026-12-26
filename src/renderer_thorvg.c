@@ -51,7 +51,7 @@ static Tvg_Paint add_rect(
     float radius,
     Clay_Color color
 ) {
-    // Menos de medio paso de alfa no se ve (ui.c usa 0.01 para que Clay dé
+    // Menos de medio paso de alfa no se ve (ui_motion.c usa 0.01 para que Clay dé
     // el fondo de un elemento con sombra).
     if (width <= 0.0f || height <= 0.0f || color.a < 0.5f) {
         return NULL;
@@ -1081,7 +1081,7 @@ static void render_image_command(Tvg_Paint parent, const Clay_RenderCommand *com
     }
     tvg_picture_set_size(picture, width, height);
     tvg_paint_translate(picture, x, y);
-    // Opacidad del elemento: ui.c pone un tinte blanco con ese alfa.
+    // Opacidad del elemento: ui_motion.c pone un tinte blanco con ese alfa.
     Clay_Color tint = command->renderData.image.backgroundColor;
     if (tint.r == 255.0f && tint.g == 255.0f && tint.b == 255.0f && tint.a < 255.0f) {
         tvg_paint_set_opacity(picture, (uint8_t)tint.a);
@@ -1655,7 +1655,7 @@ static void render_commands(TramaRenderer *renderer, Tvg_Paint root, Clay_Render
                 mark_command(renderer, &stack[depth].marks, command, false);
                 break;
             case CLAY_RENDER_COMMAND_TYPE_IMAGE: {
-                // El "fondo" de una imagen es su opacidad (ui.c), y Clay lo
+                // El "fondo" de una imagen es su opacidad (ui_motion.c), y Clay lo
                 // manda además como un rectángulo detrás de ella: la taparía.
                 const Clay_RenderCommand *next = i + 1 < commands.length ? Clay_RenderCommandArray_Get(&commands, i + 1) : NULL;
                 if (next && next->commandType == CLAY_RENDER_COMMAND_TYPE_RECTANGLE && next->id == command->id) i++;
