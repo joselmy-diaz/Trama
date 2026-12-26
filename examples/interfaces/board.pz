@@ -1,6 +1,6 @@
 // Tablero de tareas: una interfaz completa con Trama dentro de Kintsugi.
 //   kintsugictl install examples/interfaces/board.pz   (instala también global.pz)
-//   kintsugictl run tablero                              (la app instalada)
+//   kintsugictl run board                                (la app instalada)
 //   kintsugictl examples/interfaces/board.pz           (o sin instalar)
 //
 // Muestra componentes con props (como en React), datos de un módulo del
@@ -13,7 +13,7 @@
 // global.pz es un módulo del demonio: sus datos se leen como global.tareas
 // y solo cambian con sus funciones (global.agregar(...), global.alternar(i)...).
 // Tras cada llamada la vista se vuelve a dibujar con los datos nuevos.
-// Una app instalada no corre en el demonio: se abre con  kintsugictl run tablero.
+// Una app instalada no corre en el demonio: se abre con  kintsugictl run board.
 !# app
 !# connect "./global.pz" in global
 !# import "trama"
