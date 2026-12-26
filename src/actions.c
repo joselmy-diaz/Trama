@@ -4,6 +4,7 @@
 
 #include <ctype.h>
 #include <math.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,12 +17,22 @@ typedef enum { ACTION_RUN, ACTION_CHECK, ACTION_SKIP } ActionMode;
 
 typedef struct {
     const char *cursor;
-    unsigned depth;
-    bool skip;   // los valores no importan: ACTION_SKIP
+    unsigned depth;      // paréntesis abiertos en la expresión
+    ActionMode mode;
     TramaContext *context;
     char *error;
     size_t error_size;
-} ExpressionParser;
+} ActionParser;
+
+// Deja el motivo en el error. Siempre false, para devolverlo.
+__attribute__((format(printf, 2, 3)))
+static bool fail(ActionParser *parser, const char *format, ...) {
+    va_list arguments;
+    va_start(arguments, format);
+    vsnprintf(parser->error, parser->error_size, format, arguments);
+    va_end(arguments);
+    return false;
+}
 
 static void skip_space(const char **cursor) {
     while (isspace((unsigned char)**cursor)) {
@@ -138,13 +149,13 @@ bool trama_context_initialize(
     return true;
 }
 
-static bool parse_expression(ExpressionParser *parser, double *value);
+static bool parse_expression(ActionParser *parser, double *value);
 
-static bool parse_factor(ExpressionParser *parser, double *value) {
+static bool parse_factor(ActionParser *parser, double *value) {
     skip_space(&parser->cursor);
     if (++parser->depth > 32) {
         parser->depth--;
-        snprintf(parser->error, parser->error_size, "expresion demasiado anidada");
+        fail(parser, "expresion demasiado anidada");
         return false;
     }
 
@@ -158,7 +169,7 @@ static bool parse_factor(ExpressionParser *parser, double *value) {
         }
         skip_space(&parser->cursor);
         if (*parser->cursor != ')') {
-            snprintf(parser->error, parser->error_size, "missing ')' in the expression");
+            fail(parser, "missing ')' in the expression");
             success = false;
         } else {
             parser->cursor++;
@@ -188,7 +199,7 @@ static bool parse_factor(ExpressionParser *parser, double *value) {
                 } else if (!success && strcmp(stored, "false") == 0) {
                     *value = 0.0;
                     success = true;
-                } else if (!success && parser->skip) {
+                } else if (!success && parser->mode == ACTION_SKIP) {
                     *value = 0.0;
                     success = true;
                 }
@@ -200,17 +211,17 @@ static bool parse_factor(ExpressionParser *parser, double *value) {
                 success = true;
             }
             if (!success) {
-                snprintf(parser->error, parser->error_size, "expected a number in '%s'", name);
+                fail(parser, "expected a number in '%s'", name);
             }
         } else {
-            snprintf(parser->error, parser->error_size, "expected a number in the expression");
+            fail(parser, "expected a number in the expression");
         }
     }
     parser->depth--;
     return success;
 }
 
-static bool parse_term(ExpressionParser *parser, double *value) {
+static bool parse_term(ActionParser *parser, double *value) {
     if (!parse_factor(parser, value)) {
         return false;
     }
@@ -225,23 +236,21 @@ static bool parse_term(ExpressionParser *parser, double *value) {
         if (!parse_factor(parser, &rhs)) {
             return false;
         }
-        if (parser->skip) {
+        if (parser->mode == ACTION_SKIP) {
             *value = 0.0;
             continue;
         }
         if (op == '/' && rhs == 0.0) {
-            snprintf(parser->error, parser->error_size, "division por cero");
-            return false;
+            return fail(parser, "division por cero");
         }
         *value = op == '*' ? *value * rhs : *value / rhs;
         if (!isfinite(*value)) {
-            snprintf(parser->error, parser->error_size, "numeric result out of range");
-            return false;
+            return fail(parser, "numeric result out of range");
         }
     }
 }
 
-static bool parse_expression(ExpressionParser *parser, double *value) {
+static bool parse_expression(ActionParser *parser, double *value) {
     if (!parse_term(parser, value)) {
         return false;
     }
@@ -257,15 +266,14 @@ static bool parse_expression(ExpressionParser *parser, double *value) {
             return false;
         }
         *value = op == '+' ? *value + rhs : *value - rhs;
-        if (parser->skip) *value = 0.0;
+        if (parser->mode == ACTION_SKIP) *value = 0.0;
         if (!isfinite(*value)) {
-            snprintf(parser->error, parser->error_size, "numeric result out of range");
-            return false;
+            return fail(parser, "numeric result out of range");
         }
     }
 }
 
-static bool parse_condition(ExpressionParser *parser, bool *result) {
+static bool parse_condition(ActionParser *parser, bool *result) {
     double left;
     if (!parse_expression(parser, &left)) {
         return false;
@@ -303,359 +311,242 @@ static bool parse_condition(ExpressionParser *parser, bool *result) {
     return true;
 }
 
-static bool parse_string_literal(
-    const char **cursor,
-    char *value,
-    size_t capacity,
-    char *error,
-    size_t error_size
-) {
-    char quote = *(*cursor)++;
+static bool parse_string_literal(ActionParser *parser, char *value, size_t capacity) {
+    char quote = *parser->cursor++;
     size_t length = 0;
-    while (**cursor && **cursor != quote) {
-        char c = *(*cursor)++;
-        if (c == '\\' && **cursor) {
-            c = *(*cursor)++;
+    while (*parser->cursor && *parser->cursor != quote) {
+        char c = *parser->cursor++;
+        if (c == '\\' && *parser->cursor) {
+            c = *parser->cursor++;
             if (c == 'n') c = '\n';
             else if (c == 't') c = '\t';
         }
-        if (length + 1 >= capacity) {
-            snprintf(error, error_size, "literal demasiado largo");
-            return false;
-        }
+        if (length + 1 >= capacity) return fail(parser, "literal demasiado largo");
         value[length++] = c;
     }
-    if (**cursor != quote) {
-        snprintf(error, error_size, "unterminated text literal");
-        return false;
-    }
-    (*cursor)++;
+    if (*parser->cursor != quote) return fail(parser, "unterminated text literal");
+    parser->cursor++;
     value[length] = '\0';
     return true;
 }
 
-static bool read_page_path(
-    const char **cursor,
-    char *path,
-    size_t path_size,
-    const char *action,
-    char *error,
-    size_t error_size
-) {
-    skip_space(cursor);
-    if (**cursor == '"' || **cursor == '\'') {
-        if (!parse_string_literal(cursor, path, path_size, error, error_size)) {
-            return false;
-        }
+// Salta los espacios. ¿Empieza aquí un texto entre comillas?
+static bool at_string(ActionParser *parser) {
+    skip_space(&parser->cursor);
+    return *parser->cursor == '"' || *parser->cursor == '\'';
+}
+
+// ¿Sigue la palabra `word`? Si es así, la salta.
+static bool accept_word(ActionParser *parser, const char *word) {
+    size_t length = strlen(word);
+    skip_space(&parser->cursor);
+    if (strncmp(parser->cursor, word, length) != 0 || is_identifier_char(parser->cursor[length])) return false;
+    parser->cursor += length;
+    return true;
+}
+
+static bool accept_char(ActionParser *parser, char c) {
+    skip_space(&parser->cursor);
+    if (*parser->cursor != c) return false;
+    parser->cursor++;
+    return true;
+}
+
+static bool read_page_path(ActionParser *parser, char *path, size_t path_size, const char *action) {
+    size_t length = 0;
+    if (at_string(parser)) {
+        if (!parse_string_literal(parser, path, path_size)) return false;
     } else {
-        size_t length = 0;
-        while (**cursor && !isspace((unsigned char)**cursor) &&
-               **cursor != ';' && **cursor != '}') {
-            if (length + 1 >= path_size) {
-                snprintf(error, error_size, "path too long after '%s'", action);
-                return false;
-            }
-            path[length++] = *(*cursor)++;
+        while (*parser->cursor && !isspace((unsigned char)*parser->cursor) &&
+               *parser->cursor != ';' && *parser->cursor != '}') {
+            if (length + 1 >= path_size) return fail(parser, "path too long after '%s'", action);
+            path[length++] = *parser->cursor++;
         }
         path[length] = '\0';
     }
-
-    size_t length = strlen(path);
+    length = strlen(path);
     if (length < 6 || strcmp(path + length - 6, ".trama") != 0) {
-        snprintf(error, error_size, "'%s' needs a path ending in .trama", action);
-        return false;
+        return fail(parser, "'%s' needs a path ending in .trama", action);
     }
-    if (path[0] == '/' || path[0] == '\\' ||
-        (isalpha((unsigned char)path[0]) && path[1] == ':')) {
-        snprintf(error, error_size, "the path of '%s' must be relative", action);
-        return false;
+    if (path[0] == '/' || path[0] == '\\' || (isalpha((unsigned char)path[0]) && path[1] == ':')) {
+        return fail(parser, "the path of '%s' must be relative", action);
     }
     return true;
 }
 
-// `set`, `toggle`, `inc` y `dec`: en una rama que no toca, la variable solo tiene que existir.
-static bool assign(TramaContext *context, const char *name, const char *value, ActionMode mode,
-                   char *error, size_t error_size) {
-    if (mode != ACTION_SKIP) return trama_context_set(context, name, value, error, error_size);
-    if (trama_context_get(context, name)) return true;
-    snprintf(error, error_size, "variable not declared: '%s'", name);
-    return false;
+// El valor de una variable, o NULL (con el motivo) si no existe.
+static const char *stored_value(ActionParser *parser, const char *name) {
+    const char *value = trama_context_get(parser->context, name);
+    if (!value) fail(parser, "variable not declared: '%s'", name);
+    return value;
 }
 
-static bool execute_action_sequence(
-    TramaContext *context,
-    const char **cursor,
-    bool stop_at_brace,
-    char *error,
-    size_t error_size,
-    ActionMode mode
-) {
+// En una rama que no toca, la variable solo tiene que existir.
+static bool assign(ActionParser *parser, const char *name, const char *value) {
+    if (parser->mode == ACTION_SKIP) return stored_value(parser, name) != NULL;
+    return trama_context_set(parser->context, name, value, parser->error, parser->error_size);
+}
+
+static bool run_sequence(ActionParser *parser, bool in_block);
+
+// El bloque de un `if` o de su `else`, ya abierto: el que no toca, sin ejecutar.
+static bool run_block(ActionParser *parser, bool taken) {
+    ActionMode mode = parser->mode;
+    if (!taken) parser->mode = ACTION_SKIP;
+    bool ok = run_sequence(parser, true);
+    parser->mode = mode;
+    return ok;
+}
+
+static bool run_if(ActionParser *parser) {
+    bool condition = false;
+    if (!accept_char(parser, '(')) return fail(parser, "expected '(' after 'if'");
+    if (!parse_condition(parser, &condition)) return false;
+    if (!accept_char(parser, ')')) return fail(parser, "expected ')' in the 'if' condition");
+    if (!accept_char(parser, '{')) return fail(parser, "expected '{' after the 'if' condition");
+    if (!run_block(parser, condition)) return false;
+    if (!accept_word(parser, "else")) return true;
+    if (!accept_char(parser, '{')) return fail(parser, "expected '{' after 'else'");
+    return run_block(parser, !condition);
+}
+
+static bool run_set(ActionParser *parser) {
+    char name[MARKUP_MAX_NAME_LENGTH], value[TRAMA_CONTEXT_VALUE_LENGTH];
+    if (!read_identifier(&parser->cursor, name, sizeof(name))) {
+        return fail(parser, "expected a variable name after 'set'");
+    }
+    if (!accept_char(parser, '=')) return fail(parser, "expected '=' in the assignment");
+    if (at_string(parser)) {
+        if (!parse_string_literal(parser, value, sizeof(value))) return false;
+    } else if (accept_word(parser, "true")) {
+        strcpy(value, "true");
+    } else if (accept_word(parser, "false")) {
+        strcpy(value, "false");
+    } else {
+        double number;
+        if (!parse_expression(parser, &number)) return false;
+        snprintf(value, sizeof(value), "%.15g", number);
+    }
+    return assign(parser, name, value);
+}
+
+// toggle, inc y dec.
+static bool run_change(ActionParser *parser, const char *command) {
+    char name[MARKUP_MAX_NAME_LENGTH], updated[TRAMA_CONTEXT_VALUE_LENGTH];
+    if (!read_identifier(&parser->cursor, name, sizeof(name))) {
+        return fail(parser, "expected a variable after '%s'", command);
+    }
+    const char *current = stored_value(parser, name);
+    if (!current) return false;
+    if (parser->mode == ACTION_SKIP) return true;
+    if (strcmp(command, "toggle") == 0) {
+        bool on = strcmp(current, "true") == 0;
+        if (!on && strcmp(current, "false") != 0) return fail(parser, "'toggle' needs a boolean variable");
+        return assign(parser, name, on ? "false" : "true");
+    }
+    char *end = NULL;
+    double number = strtod(current, &end);
+    if (end == current || *end != '\0' || !isfinite(number)) {
+        return fail(parser, "'%s' needs a numeric variable", command);
+    }
+    number += strcmp(command, "inc") == 0 ? 1.0 : -1.0;
+    if (!isfinite(number)) return fail(parser, "numeric result out of range");
+    snprintf(updated, sizeof(updated), "%.15g", number);
+    return assign(parser, name, updated);
+}
+
+static bool run_emit(ActionParser *parser) {
+    char text[TRAMA_CONTEXT_VALUE_LENGTH], name[MARKUP_MAX_NAME_LENGTH];
+    const char *value = text;
+    if (at_string(parser)) {
+        if (!parse_string_literal(parser, text, sizeof(text))) return false;
+    } else if (!read_identifier(&parser->cursor, name, sizeof(name))) {
+        return fail(parser, "expected text or a variable after 'emit'");
+    } else if (!(value = stored_value(parser, name))) {
+        return false;
+    }
+    if (parser->mode == ACTION_RUN) {
+        printf("%s\n", value);
+        fflush(stdout);
+    }
+    return true;
+}
+
+// replay id (o "id"): reinicia las animaciones de ese elemento.
+static bool run_replay(ActionParser *parser) {
+    char id[MARKUP_MAX_VALUE_LENGTH];
+    if (at_string(parser)) {
+        if (!parse_string_literal(parser, id, sizeof(id))) return false;
+    } else {
+        size_t length = 0;
+        while (is_identifier_char(*parser->cursor) || *parser->cursor == '-') {
+            if (length + 1 >= sizeof(id)) return fail(parser, "id too long after 'replay'");
+            id[length++] = *parser->cursor++;
+        }
+        id[length] = '\0';
+    }
+    if (!id[0]) return fail(parser, "expected an element id after 'replay'");
+    if (parser->mode == ACTION_RUN) trama_animation_replay(id);
+    return true;
+}
+
+static bool run_render(ActionParser *parser) {
+    char path[MARKUP_MAX_VALUE_LENGTH];
+    if (!read_page_path(parser, path, sizeof(path), "render")) return false;
+    if (parser->mode == ACTION_RUN) {
+        parser->context->render_requested = true;
+        snprintf(parser->context->render_path, sizeof(parser->context->render_path), "%s", path);
+    }
+    return true;
+}
+
+static bool run_navigate(ActionParser *parser) {
+    char view_id[MARKUP_MAX_NAME_LENGTH], path[MARKUP_MAX_VALUE_LENGTH];
+    if (!read_identifier(&parser->cursor, view_id, sizeof(view_id))) {
+        return fail(parser, "expected an <outlet> id after 'navigate'");
+    }
+    if (!read_page_path(parser, path, sizeof(path), "navigate")) return false;
+    if (parser->mode == ACTION_RUN) {
+        parser->context->view_requested = true;
+        snprintf(parser->context->view_id, sizeof(parser->context->view_id), "%s", view_id);
+        snprintf(parser->context->view_path, sizeof(parser->context->view_path), "%s", path);
+    }
+    return true;
+}
+
+static bool run_command(ActionParser *parser, const char *command) {
+    if (strcmp(command, "if") == 0) return run_if(parser);
+    if (strcmp(command, "set") == 0) return run_set(parser);
+    if (strcmp(command, "toggle") == 0 || strcmp(command, "inc") == 0 || strcmp(command, "dec") == 0) {
+        return run_change(parser, command);
+    }
+    if (strcmp(command, "emit") == 0) return run_emit(parser);
+    if (strcmp(command, "render") == 0) return run_render(parser);
+    if (strcmp(command, "replay") == 0) return run_replay(parser);
+    if (strcmp(command, "navigate") == 0) return run_navigate(parser);
+    return fail(parser, "accion desconocida: '%s'", command);
+}
+
+// Acciones separadas por ';', hasta el final o hasta el '}' de su bloque.
+static bool run_sequence(ActionParser *parser, bool in_block) {
     while (true) {
-        skip_space(cursor);
-        if (stop_at_brace && **cursor == '}') {
-            (*cursor)++;
-            return true;
-        }
-        if (!**cursor) {
-            if (stop_at_brace) {
-                snprintf(error, error_size, "missing '}' closing the 'if' block");
-                return false;
-            }
-            return true;
-        }
-        if (**cursor == '}') {
-            snprintf(error, error_size, "unexpected '}' in the actions");
-            return false;
-        }
         char command[16];
-        if (!read_identifier(cursor, command, sizeof(command))) {
-            snprintf(error, error_size, "expected an action");
-            return false;
-        }
-        if (strcmp(command, "if") == 0) {
-            ExpressionParser parser = {
-                .cursor = *cursor,
-                .skip = mode == ACTION_SKIP,
-                .context = context,
-                .error = error,
-                .error_size = error_size
-            };
-            skip_space(&parser.cursor);
-            if (*parser.cursor++ != '(') {
-                snprintf(error, error_size, "expected '(' after 'if'");
-                return false;
-            }
-            bool condition = false;
-            if (!parse_condition(&parser, &condition)) {
-                return false;
-            }
-            skip_space(&parser.cursor);
-            if (*parser.cursor++ != ')') {
-                snprintf(error, error_size, "expected ')' in the 'if' condition");
-                return false;
-            }
-            skip_space(&parser.cursor);
-            if (*parser.cursor++ != '{') {
-                snprintf(error, error_size, "expected '{' after the 'if' condition");
-                return false;
-            }
-            *cursor = parser.cursor;
-
-            if (!execute_action_sequence(
-                    context,
-                    cursor,
-                    true,
-                    error,
-                    error_size,
-                    condition ? mode : ACTION_SKIP)) {
-                return false;
-            }
-
-            skip_space(cursor);
-            bool has_else = strncmp(*cursor, "else", 4) == 0 &&
-                !is_identifier_char((*cursor)[4]);
-            if (has_else) {
-                *cursor += 4;
-                skip_space(cursor);
-                if (*(*cursor)++ != '{') {
-                    snprintf(error, error_size, "expected '{' after 'else'");
-                    return false;
-                }
-                if (!execute_action_sequence(
-                        context,
-                        cursor,
-                        true,
-                        error,
-                        error_size,
-                        condition ? ACTION_SKIP : mode)) {
-                    return false;
-                }
-            }
-        } else if (strcmp(command, "set") == 0) {
-            char name[MARKUP_MAX_NAME_LENGTH];
-            if (!read_identifier(cursor, name, sizeof(name))) {
-                snprintf(error, error_size, "expected a variable name after 'set'");
-                return false;
-            }
-            skip_space(cursor);
-            if (*(*cursor)++ != '=') {
-                snprintf(error, error_size, "expected '=' in the assignment");
-                return false;
-            }
-            skip_space(cursor);
-            char value[TRAMA_CONTEXT_VALUE_LENGTH];
-            if (**cursor == '"' || **cursor == '\'') {
-                if (!parse_string_literal(cursor, value, sizeof(value), error, error_size)) {
-                    return false;
-                }
-            } else if (strncmp(*cursor, "true", 4) == 0 &&
-                       !is_identifier_char((*cursor)[4])) {
-                snprintf(value, sizeof(value), "true");
-                *cursor += 4;
-            } else if (strncmp(*cursor, "false", 5) == 0 &&
-                       !is_identifier_char((*cursor)[5])) {
-                snprintf(value, sizeof(value), "false");
-                *cursor += 5;
-            } else {
-                ExpressionParser parser = {
-                    .cursor = *cursor,
-                    .skip = mode == ACTION_SKIP,
-                    .context = context,
-                    .error = error,
-                    .error_size = error_size
-                };
-                double number;
-                if (!parse_expression(&parser, &number)) {
-                    return false;
-                }
-                *cursor = parser.cursor;
-                snprintf(value, sizeof(value), "%.15g", number);
-            }
-            if (!assign(context, name, value, mode, error, error_size)) {
-                return false;
-            }
-        } else if (strcmp(command, "toggle") == 0 ||
-                   strcmp(command, "inc") == 0 ||
-                   strcmp(command, "dec") == 0) {
-            char name[MARKUP_MAX_NAME_LENGTH];
-            if (!read_identifier(cursor, name, sizeof(name))) {
-                snprintf(error, error_size, "expected a variable after '%s'", command);
-                return false;
-            }
-            const char *current = trama_context_get(context, name);
-            if (!current) {
-                snprintf(error, error_size, "variable not declared: '%s'", name);
-                return false;
-            }
-            char updated[TRAMA_CONTEXT_VALUE_LENGTH];
-            if (mode == ACTION_SKIP) {
-                updated[0] = '\0';
-            } else if (strcmp(command, "toggle") == 0) {
-                if (strcmp(current, "true") == 0) {
-                    snprintf(updated, sizeof(updated), "false");
-                } else if (strcmp(current, "false") == 0) {
-                    snprintf(updated, sizeof(updated), "true");
-                } else {
-                    snprintf(error, error_size, "'toggle' needs a boolean variable");
-                    return false;
-                }
-            } else {
-                char *end = NULL;
-                double number = strtod(current, &end);
-                if (end == current || *end != '\0' || !isfinite(number)) {
-                    snprintf(error, error_size, "'%s' needs a numeric variable", command);
-                    return false;
-                }
-                number += strcmp(command, "inc") == 0 ? 1.0 : -1.0;
-                if (!isfinite(number)) {
-                    snprintf(error, error_size, "numeric result out of range");
-                    return false;
-                }
-                snprintf(updated, sizeof(updated), "%.15g", number);
-            }
-            if (!assign(context, name, updated, mode, error, error_size)) {
-                return false;
-            }
-        } else if (strcmp(command, "emit") == 0) {
-            char value[TRAMA_CONTEXT_VALUE_LENGTH];
-            skip_space(cursor);
-            if (**cursor == '"' || **cursor == '\'') {
-                if (!parse_string_literal(cursor, value, sizeof(value), error, error_size)) {
-                    return false;
-                }
-            } else {
-                char name[MARKUP_MAX_NAME_LENGTH];
-                if (!read_identifier(cursor, name, sizeof(name))) {
-                    snprintf(error, error_size, "expected text or a variable after 'emit'");
-                    return false;
-                }
-                const char *stored = trama_context_get(context, name);
-                if (!stored) {
-                    snprintf(error, error_size, "variable not declared: '%s'", name);
-                    return false;
-                }
-                snprintf(value, sizeof(value), "%s", stored);
-            }
-            if (mode == ACTION_RUN) {
-                printf("%s\n", value);
-                fflush(stdout);
-            }
-        } else if (strcmp(command, "render") == 0) {
-            char path[MARKUP_MAX_VALUE_LENGTH];
-            if (!read_page_path(cursor, path, sizeof(path), command, error, error_size)) {
-                return false;
-            }
-            if (mode == ACTION_RUN) {
-                context->render_requested = true;
-                snprintf(context->render_path, sizeof(context->render_path), "%s", path);
-            }
-        } else if (strcmp(command, "replay") == 0) {
-            // replay id (o "id"): reinicia las animaciones de ese elemento.
-            char id[MARKUP_MAX_VALUE_LENGTH];
-            skip_space(cursor);
-            if (**cursor == '"' || **cursor == '\'') {
-                if (!parse_string_literal(cursor, id, sizeof(id), error, error_size)) {
-                    return false;
-                }
-            } else {
-                size_t length = 0;
-                while (is_identifier_char(**cursor) || **cursor == '-') {
-                    if (length + 1 >= sizeof(id)) {
-                        snprintf(error, error_size, "id too long after 'replay'");
-                        return false;
-                    }
-                    id[length++] = *(*cursor)++;
-                }
-                id[length] = '\0';
-            }
-            if (!id[0]) {
-                snprintf(error, error_size, "expected an element id after 'replay'");
-                return false;
-            }
-            if (mode == ACTION_RUN) trama_animation_replay(id);
-        } else if (strcmp(command, "navigate") == 0) {
-            char view_id[MARKUP_MAX_NAME_LENGTH];
-            char path[MARKUP_MAX_VALUE_LENGTH];
-            if (!read_identifier(cursor, view_id, sizeof(view_id))) {
-                snprintf(error, error_size, "expected an <outlet> id after 'navigate'");
-                return false;
-            }
-            if (!read_page_path(cursor, path, sizeof(path), command, error, error_size)) {
-                return false;
-            }
-            if (mode == ACTION_RUN) {
-                context->view_requested = true;
-                snprintf(context->view_id, sizeof(context->view_id), "%s", view_id);
-                snprintf(context->view_path, sizeof(context->view_path), "%s", path);
-            }
-        } else {
-            snprintf(error, error_size, "accion desconocida: '%s'", command);
-            return false;
-        }
-
-        skip_space(cursor);
-        if (**cursor == ';') {
-            (*cursor)++;
-        } else if (stop_at_brace && **cursor == '}') {
-            continue;
-        } else if (!**cursor && !stop_at_brace) {
-            return true;
-        } else {
-            snprintf(error, error_size, "expected ';' between actions");
-            return false;
-        }
+        if (in_block && accept_char(parser, '}')) return true;
+        skip_space(&parser->cursor);
+        if (!*parser->cursor) return !in_block || fail(parser, "missing '}' closing the 'if' block");
+        if (*parser->cursor == '}') return fail(parser, "unexpected '}' in the actions");
+        if (!read_identifier(&parser->cursor, command, sizeof(command))) return fail(parser, "expected an action");
+        if (!run_command(parser, command)) return false;
+        if (accept_char(parser, ';')) continue;
+        if (*parser->cursor != (in_block ? '}' : '\0')) return fail(parser, "expected ';' between actions");
     }
 }
 
-static bool execute_action(
-    TramaContext *context,
-    const char *source,
-    char *error,
-    size_t error_size,
-    ActionMode mode
-) {
-    const char *cursor = source;
-    return execute_action_sequence(context, &cursor, false, error, error_size, mode);
+static bool run_actions(TramaContext *context, const char *source, ActionMode mode, char *error, size_t error_size) {
+    ActionParser parser = {
+        .cursor = source, .mode = mode, .context = context, .error = error, .error_size = error_size
+    };
+    return run_sequence(&parser, false);
 }
 
 bool trama_action_execute(
@@ -664,7 +555,7 @@ bool trama_action_execute(
     char *error,
     size_t error_size
 ) {
-    return execute_action(context, source, error, error_size, ACTION_RUN);
+    return run_actions(context, source, ACTION_RUN, error, error_size);
 }
 
 static bool validate_action_source(
@@ -675,7 +566,7 @@ static bool validate_action_source(
     size_t error_size
 ) {
     TramaContext test_context = *context;
-    if (execute_action(&test_context, source, error, error_size, ACTION_CHECK)) {
+    if (run_actions(&test_context, source, ACTION_CHECK, error, error_size)) {
         return true;
     }
 

@@ -251,16 +251,15 @@ escrita se avisa con ❌ y ese menú no se abre.
 
 **Widgets de escritorio**: `widget: true` o `widget: {anchor: "top right",
 margin: 20}` (`anchor`: `top`, `bottom`, `left`, `right` o `center`,
-combinadas). Por ahora solo en Hyprland (`src/hyprland.c`): antes de abrir la
-ventana Trama añade por el socket de Hyprland reglas para su clase
-(flotante, fija, sin borde, sombra, foco ni animación): en 0.55+ con
-`hyprctl eval 'hl.window_rule({...})'` (también tamaño y posición, así nace
-en su sitio), en 0.53-0.54 con `windowrule ... match:class` y antes con
-`windowrulev2`. Cuando la ventana aparece (la busca por el PID en
+combinadas). Por ahora solo en Hyprland 0.55 o posterior con su configuración
+en Lua (`src/hyprland.c`): antes de abrir la ventana Trama añade por el socket de
+Hyprland una regla para su clase (`hyprctl eval 'hl.window_rule({...})'`: flotante,
+fija, sin borde, sombra, foco ni animación, con su tamaño y su posición, así nace
+en su sitio). Cuando la ventana aparece (la busca por el PID en
 `j/clients`), la hace flotante, le da su tamaño, la ancla en su monitor
 (fuera de las barras) y la fija en todos los escritorios, con los
-dispatchers de Lua (`hl.dsp.window.*`) o los de antes. Las reglas viven
-hasta que se recarga Hyprland (en 0.55+ con nombre: no se repiten).
+dispatchers `hl.dsp.window.*`. La regla lleva nombre (no se repite) y vive
+hasta que se recarga Hyprland.
 Probado contra un Hyprland falso; la posición final con 0.57, pendiente. En otro
 escritorio avisa y abre una ventana normal. `class` fija la clase de la
 ventana (`app_id`/`WM_CLASS`; con `widget`, `kintsugi-widget`; en una app

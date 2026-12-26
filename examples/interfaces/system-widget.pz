@@ -7,9 +7,11 @@
 // Con widget: true, en Hyprland basta con ejecutarlo: Trama le pide a
 // Hyprland (por su socket) que trate la ventana como un widget: flotante,
 // en todos los escritorios, sin borde ni foco, arriba a la derecha. Para
-// arrancarlo con la sesión, en ~/.config/hypr/hyprland.conf:
+// arrancarlo con la sesión, en ~/.config/hypr/hyprland.lua:
 //
-//   exec-once = kintsugictl /ruta/a/system-widget.pz
+//   hl.on("hyprland.start", function()
+//     hl.exec_cmd("kintsugictl /ruta/a/system-widget.pz")
+//   end)
 //
 // En otro escritorio sale como una ventana normal.
 //

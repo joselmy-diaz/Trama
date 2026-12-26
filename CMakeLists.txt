@@ -92,6 +92,17 @@ trama_target_warnings(trama_core)
 add_library(trama_ui STATIC
     src/page.c
     src/ui.c
+    src/ui_colored.c
+    src/ui_drag.c
+    src/ui_element.c
+    src/ui_events.c
+    src/ui_field.c
+    src/ui_frame.c
+    src/ui_input.c
+    src/ui_layer.c
+    src/ui_motion.c
+    src/ui_scroll.c
+    src/ui_text.c
     src/ui_style.c
     src/clay_impl.c
     src/media.c

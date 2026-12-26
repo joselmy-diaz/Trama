@@ -7,16 +7,13 @@
 // ventana como un widget: flotante, en todos los escritorios, sin borde ni
 // foco, con su tamaño y anclada a una esquina de la pantalla.
 //
-// Dos pasos:
-//   1. Antes de crear la ventana, reglas para su clase (sin borde, sin foco,
-//      flotante...). La sintaxis cambia entre versiones de Hyprland: se
-//      prueba la de Lua (0.55+: eval hl.window_rule, también con tamaño y
-//      posición), la de 0.53-0.54 (windowrule ... match:class) y las de
-//      antes (windowrulev2, windowrule); vale la primera que acepte.
+// Con Hyprland 0.55 o posterior y su configuración en Lua. Dos pasos:
+//   1. Antes de crear la ventana, una regla para su clase (eval
+//      hl.window_rule): flotante, fijada, sin borde ni foco, con su tamaño y su
+//      posición.
 //   2. Cuando la ventana aparece (se busca por el PID en j/clients):
-//      flotante, tamaño, posición y fijada en todos los escritorios, con
-//      los dispatchers de Lua (hl.dsp.window.*) o, si no los acepta, con
-//      los de antes (setfloating, resizewindowpixel, movewindowpixel, pin).
+//      flotante, tamaño, posición y fijada en todos los escritorios, con los
+//      dispatchers hl.dsp.window.*.
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -32,7 +29,6 @@ typedef struct {
     bool found;
     char address[32];   // "0x5612..."
     int monitor;        // id del monitor (-1 si no lo dice)
-    bool pinned;        // ya está en todos los escritorios (dispatch pin alterna)
 } TramaHyprClient;
 
 typedef struct {
@@ -73,10 +69,11 @@ typedef struct {
 // ¿Corre Hyprland? (HYPRLAND_INSTANCE_SIGNATURE y su socket).
 bool trama_hypr_available(void);
 
-// Paso 1: reglas para la clase, antes de crear la ventana (width × height:
-// el tamaño que tendrá; 0 si no se sabe). Sin Hyprland, avisa una vez y deja
-// widget->active en false (la ventana es normal). `blur`: que Hyprland
-// desenfoque lo de detrás (una ventana transparente).
+// Paso 1: la regla para la clase, antes de crear la ventana (width × height:
+// el tamaño que tendrá; 0 si no se sabe: entonces no hay regla). Sin
+// Hyprland, avisa una vez y deja widget->active en false (la ventana es
+// normal). `blur`: que Hyprland desenfoque lo de detrás (una ventana
+// transparente).
 void trama_hypr_widget_begin(TramaHyprWidget *widget, const char *window_class,
                              unsigned anchor, int margin, int width, int height, bool blur);
 

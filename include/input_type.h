@@ -3,7 +3,7 @@
 
 // Los tipos de <input> (type="number", "date", "checkbox"...): qué se puede
 // escribir en cada uno, cuándo vale lo escrito y cómo se enseña. Solo trata
-// textos: el foco, el dibujo y la variable enlazada son cosa de ui.c.
+// textos: el foco, el dibujo y la variable enlazada son cosa de ui_field.c y ui_input.c.
 
 #include "markup.h"
 

@@ -23,7 +23,7 @@ static const char *CLIENTS =
     "  \"class\": \"kitty\", \"title\": \"a \\\"quoted\\\" title\", \"pid\": 100, \"monitor\": 0,\n"
     "  \"grouped\": [], \"tags\": [\"x\"], \"pinned\": false},\n"
     " {\"address\": \"0x2222\", \"class\": \"kintsugi-widget\", \"pid\": %ld, \"monitor\": 1,\n"
-    "  \"workspace\": {\"id\": 2, \"name\": \"2\"}, \"pinned\": %s}]";
+    "  \"workspace\": {\"id\": 2, \"name\": \"2\"}, \"pinned\": false}]";
 
 static const char *MONITORS =
     "[{\"id\": 0, \"name\": \"eDP-1\", \"width\": 2880, \"height\": 1800, \"x\": 0, \"y\": 0,\n"
@@ -33,10 +33,10 @@ static const char *MONITORS =
 
 static void test_json(void) {
     char clients[1024];
-    snprintf(clients, sizeof clients, CLIENTS, 4242L, "false");
+    snprintf(clients, sizeof clients, CLIENTS, 4242L);
     TramaHyprClient client;
     assert(trama_hypr_find_client(clients, LEN(clients), 4242, &client));
-    assert(client.found && strcmp(client.address, "0x2222") == 0 && client.monitor == 1 && !client.pinned);
+    assert(client.found && strcmp(client.address, "0x2222") == 0 && client.monitor == 1);
     assert(trama_hypr_find_client(clients, LEN(clients), 100, &client) && strcmp(client.address, "0x1111") == 0);
     assert(!trama_hypr_find_client(clients, LEN(clients), 7, &client) && !client.found);
     // Cortado por cualquier sitio: nunca lee de más ni da algo a medias.
@@ -84,16 +84,9 @@ static void test_anchor_and_place(void) {
 
 // ---------------------------------------------------------------- Hyprland falso
 
-typedef enum {
-    HYPR_LUA,                  // 0.55+: eval hl.window_rule y dispatch hl.dsp.*
-    HYPR_053,                  // 0.53-0.54: keyword windowrule ... match:class
-    HYPR_OLD                   // antes: keyword windowrulev2 y dispatch setfloating...
-} HyprVersion;
-
 typedef struct {
     int listener;
-    HyprVersion version;
-    bool pinned;               // lo que dice j/clients de la ventana
+    bool lua;                  // su configuración es de Lua: acepta eval y hl.dsp.*
     char log[64][512];         // órdenes recibidas
     int count;
     pthread_mutex_t lock;
@@ -117,20 +110,15 @@ static void *serve(void *self) {
         }
         pthread_mutex_lock(&fake->lock);
         if (fake->count < 64) snprintf(fake->log[fake->count++], sizeof fake->log[0], "%s", command);
-        HyprVersion version = fake->version;
-        bool pinned = fake->pinned;
+        bool lua = fake->lua;
         pthread_mutex_unlock(&fake->lock);
         char reply[2048];
         if (strcmp(command, "j/clients") == 0) {
-            snprintf(reply, sizeof reply, CLIENTS, (long)getpid(), pinned ? "true" : "false");
+            snprintf(reply, sizeof reply, CLIENTS, (long)getpid());
         } else if (strcmp(command, "j/monitors") == 0) {
             snprintf(reply, sizeof reply, "%s", MONITORS);
         } else if (starts(command, "eval hl.window_rule(") || starts(command, "dispatch hl.dsp.")) {
-            snprintf(reply, sizeof reply, "%s", version == HYPR_LUA ? "ok" : "invalid dispatcher");
-        } else if (starts(command, "keyword windowrule ") && strstr(command, "match:class")) {
-            snprintf(reply, sizeof reply, "%s", version == HYPR_053 ? "ok" : "invalid field windowrule");
-        } else if (starts(command, "keyword windowrulev2 ") || starts(command, "dispatch ")) {
-            snprintf(reply, sizeof reply, "%s", version != HYPR_LUA ? "ok" : "keyword is not available with lua");
+            snprintf(reply, sizeof reply, "%s", lua ? "ok" : "eval is only supported with the lua config manager");
         } else {
             snprintf(reply, sizeof reply, "unknown request");
         }
@@ -191,10 +179,9 @@ static bool logged(FakeHyprland *fake, const char *command) {
     return found;
 }
 
-static void set_fake(FakeHyprland *fake, HyprVersion version, bool pinned) {
+static void set_fake(FakeHyprland *fake, bool lua) {
     pthread_mutex_lock(&fake->lock);
-    fake->version = version;
-    fake->pinned = pinned;
+    fake->lua = lua;
     fake->count = 0;
     pthread_mutex_unlock(&fake->lock);
 }
@@ -207,23 +194,22 @@ static void place(TramaHyprWidget *widget, int width, int height) {
 }
 
 static void test_widget(void) {
-    FakeHyprland fake = { .version = HYPR_LUA };
+    FakeHyprland fake = { .lua = true };
     pthread_t thread;
     start_fake(&fake, &thread);
     assert(trama_hypr_available());
     TramaHyprWidget widget;
 
-    // 0.55+ (Lua): una regla con todo, tamaño y posición incluidos; luego,
+    // Una regla con todo, tamaño y posición incluidos; luego,
     // al aparecer la ventana (j/clients con nuestro PID, monitor 1), los
     // dispatchers de Lua con su dirección.
-    set_fake(&fake, HYPR_LUA, false);
+    set_fake(&fake, true);
     trama_hypr_widget_begin(&widget, "kintsugi-widget", TRAMA_ANCHOR_TOP | TRAMA_ANCHOR_RIGHT, 20, 260, 190, false);
     assert(widget.active);
     assert(logged(&fake, "eval hl.window_rule({ name = \"trama-kintsugi-widget\", match = { class = "
                          "\"^(kintsugi-widget)$\" }, float = true, pin = true, size = { 260, 190 }, "
                          "move = { \"monitor_w - window_w - 20\", \"20\" }, border_size = 0, no_shadow = true, "
                          "no_focus = true, no_anim = true, no_blur = true, no_dim = true })"));
-    assert(!logged(&fake, "keyword windowrulev2 float,class:^(kintsugi-widget)$"));
     place(&widget, 260, 190);
     assert(logged(&fake, "dispatch hl.dsp.window.float({ window = \"address:0x2222\", action = \"set\" })"));
     assert(logged(&fake, "dispatch hl.dsp.window.resize({ window = \"address:0x2222\", x = 260, y = 190, "
@@ -231,39 +217,35 @@ static void test_widget(void) {
     assert(logged(&fake, "dispatch hl.dsp.window.move({ window = \"address:0x2222\", x = 3080, y = 60, "
                          "relative = false })"));   // 1440+1920-20-260, 40+20
     assert(logged(&fake, "dispatch hl.dsp.window.pin({ window = \"address:0x2222\", action = \"set\" })"));
-    assert(!logged(&fake, "dispatch setfloating address:0x2222"));
 
     // Una ventana transparente sí quiere el desenfoque.
-    set_fake(&fake, HYPR_LUA, false);
+    set_fake(&fake, true);
     trama_hypr_widget_begin(&widget, "glass", TRAMA_ANCHOR_TOP, 0, 10, 10, true);
     assert(logged(&fake, "eval hl.window_rule({ name = \"trama-glass\", match = { class = \"^(glass)$\" }, "
                          "float = true, pin = true, size = { 10, 10 }, move = { \"(monitor_w - window_w) * 0.5\", "
                          "\"0\" }, border_size = 0, no_shadow = true, no_focus = true, no_anim = true, "
                          "no_blur = false, no_dim = true })"));
 
-    // 0.53-0.54: reglas "efecto valor, match:class" y dispatchers de antes.
-    set_fake(&fake, HYPR_053, false);
-    trama_hypr_widget_begin(&widget, "clock", TRAMA_ANCHOR_BOTTOM | TRAMA_ANCHOR_LEFT, 5, 100, 50, false);
-    assert(logged(&fake, "keyword windowrule float on, match:class ^(clock)$"));
-    assert(logged(&fake, "keyword windowrule border_size 0, match:class ^(clock)$"));
-    assert(logged(&fake, "keyword windowrule no_focus on, match:class ^(clock)$"));
+    // Sin tamaño no hay regla: se coloca al aparecer.
+    set_fake(&fake, true);
+    trama_hypr_widget_begin(&widget, "clock", TRAMA_ANCHOR_BOTTOM, 0, 0, 0, false);
+    pthread_mutex_lock(&fake.lock);
+    assert(fake.count == 0);
+    pthread_mutex_unlock(&fake.lock);
     place(&widget, 100, 50);
-    assert(logged(&fake, "dispatch setfloating address:0x2222"));
-    assert(logged(&fake, "dispatch movewindowpixel exact 1445 1025,address:0x2222"));   // 1440+5, 1080-5-50
-    assert(logged(&fake, "dispatch pin address:0x2222"));
+    assert(logged(&fake, "dispatch hl.dsp.window.move({ window = \"address:0x2222\", x = 2350, y = 1030, "
+                         "relative = false })"));   // centrado abajo
 
-    // Antes de 0.53: windowrulev2. Si ya está fijada, no se manda pin (alternaría).
-    set_fake(&fake, HYPR_OLD, true);
-    trama_hypr_widget_begin(&widget, "clock", TRAMA_ANCHOR_BOTTOM, 0, 100, 50, false);
-    assert(logged(&fake, "keyword windowrulev2 float,class:^(clock)$"));
-    assert(logged(&fake, "keyword windowrulev2 nofocus,class:^(clock)$"));
+    // Un Hyprland sin Lua no acepta nada: se avisa y la ventana se queda como está.
+    set_fake(&fake, false);
+    trama_hypr_widget_begin(&widget, "clock", TRAMA_ANCHOR_BOTTOM | TRAMA_ANCHOR_LEFT, 5, 100, 50, false);
     place(&widget, 100, 50);
-    assert(logged(&fake, "dispatch resizewindowpixel exact 100 50,address:0x2222"));
-    assert(logged(&fake, "dispatch movewindowpixel exact 2350 1030,address:0x2222"));   // centrado abajo
-    assert(!logged(&fake, "dispatch pin address:0x2222"));
+    pthread_mutex_lock(&fake.lock);
+    assert(fake.count == 7);   // la regla, j/clients, j/monitors y los cuatro dispatchers, una vez cada uno
+    pthread_mutex_unlock(&fake.lock);
 
     // Una clase con caracteres raros no entra en reglas (va en una regex y en Lua).
-    set_fake(&fake, HYPR_LUA, false);
+    set_fake(&fake, true);
     trama_hypr_widget_begin(&widget, "a\" }) os.exit(", TRAMA_ANCHOR_TOP, 0, 10, 10, false);
     assert(widget.active);
     pthread_mutex_lock(&fake.lock);

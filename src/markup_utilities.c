@@ -434,7 +434,7 @@ static bool expand_one(Expansion *e, const char *prefix, const char *name) {
                                              : class_error(e, "unknown ease (linear, in, out, in-out, emphasized, "
                                                               "spring, snappy, bouncy)");
     }
-    // Movimiento del layout, entrada y salida (animation.h, ui.c).
+    // Movimiento del layout, entrada y salida (animation.h, ui_layer.c).
     if (strcmp(name, "layout") == 0) return put(e, prefix, "layout", "all");
     if (strcmp(name, "layout-position") == 0) return put(e, prefix, "layout", "position");
     if (strcmp(name, "layout-size") == 0) return put(e, prefix, "layout", "size");
