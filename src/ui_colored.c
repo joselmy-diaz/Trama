@@ -300,7 +300,7 @@ const char *ui_textarea_colors(const MarkupNode *node, const TramaScope *scope) 
 
 // <text ansi>: el texto de bind o de sus hijos, con colores.
 bool ui_emit_ansi_text(const MarkupNode *node, const char *bound_value, Clay_Color color,
-                           uint16_t font_size, bool selectable, char *error, size_t error_size) {
+                       uint16_t font_size, bool selectable, char *error, size_t error_size) {
     ColoredEmit e = colored_emit_new(node, color, font_size, false, error, error_size);
     e.selectable = selectable;
     if (bound_value) return walk_colored(&e.walk, bound_value, NULL);
@@ -313,7 +313,7 @@ bool ui_emit_ansi_text(const MarkupNode *node, const char *bound_value, Clay_Col
 
 // <textarea colors={x}>: el texto del campo (`value`) con sus colores.
 bool ui_emit_colored_field(const MarkupNode *node, const char *colors, const char *value, Clay_Color color,
-                               const ElementStyle *st, bool focused, char *error, size_t error_size) {
+                           const ElementStyle *st, bool focused, char *error, size_t error_size) {
     ColoredEmit e = colored_emit_new(node, color, st->font_size, true, error, error_size);
     e.focused = focused;
     // Las líneas que se ven (y dos más por cada lado): el alto del campo

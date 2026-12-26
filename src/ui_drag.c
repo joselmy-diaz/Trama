@@ -16,11 +16,11 @@
 // guarda por elemento (su clave) hasta cambiar de página: al cerrarse y
 // volver a abrirse, la ventana sigue donde la dejaron.
 
-// Velocidad del gesto (drag y drag-and-drop): suavizada en el tiempo, la de
-// los últimos ~50 ms, igual a 60 que a 144 Hz.
 // Lo que se mueve el ratón con el botón pulsado antes de empezar un gesto.
 #define GESTURE_SLOP 3.0f
 
+// Velocidad del gesto (drag y drag-and-drop): suavizada en el tiempo, la de
+// los últimos ~50 ms, igual a 60 que a 144 Hz.
 typedef struct {
     float vx, vy;          // px/s
     double moved_at;       // cuándo se movió por última vez
@@ -464,7 +464,7 @@ bool trama_ui_drag_info(TramaDragInfo *info) {
 
 // Los eventos de arrastrar y soltar del elemento (tras los del ratón).
 bool ui_dispatch_drag_events(const MarkupNode *node, const Motion *m, TramaScope *scope,
-                                 char *error, size_t error_size) {
+                             char *error, size_t error_size) {
     // resize: soltado este fotograma.
     if (ui_resize.released && m->key && m->key == ui_resize.released_key &&
         !ui_dispatch_markup_event(node, "onresize", scope, error, error_size)) {
@@ -598,7 +598,7 @@ static bool has_drag_handle(const MarkupNode *node) {
 // Un elemento recién abierto: lo que hace el ratón con él (resize, draggable,
 // las zonas donde se suelta y drag).
 void ui_apply_drag(const MarkupNode *node, const ElementKind *k, Clay_ElementDeclaration *d, Motion *m,
-                       bool hovered) {
+                   bool hovered) {
     uint32_t parent_id = ui_top_frame()->clay_id;
     bool pressed = hovered && ui_frame.events->mouse_pressed;
     // Un control dentro de lo que se arrastra no lo mueve.

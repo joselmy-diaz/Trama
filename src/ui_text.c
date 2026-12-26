@@ -10,7 +10,6 @@
 #include <string.h>
 
 UiText ui_text;
-
 UiSelection ui_selection;
 
 static TramaTextRenderState *text_state_at(size_t index) {
@@ -154,7 +153,7 @@ bool ui_emit_plain_text(
 // `out` lo que hay entre start y end, sin pasar de out_size, y devuelve cuánto
 // mide todo. Con out NULL solo mide. SIZE_MAX: bind sin valor.
 size_t ui_copy_text_range(const MarkupNode *node, const TramaScope *scope,
-                              size_t start, size_t end, char *out, size_t out_size) {
+                          size_t start, size_t end, char *out, size_t out_size) {
     const char *binding = markup_get_attribute(node, "bind");
     const MarkupNode *child = binding ? NULL : node->children;
     const char *piece = binding ? trama_scope_get(scope, binding) : child ? child->text : "";

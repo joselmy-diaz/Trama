@@ -275,7 +275,7 @@ static void apply_shadow(const MarkupNode *node, Clay_ElementDeclaration *d, con
 // su recorte dos veces en Clay, y lo que viene detrás deja de recibir el
 // puntero). Devuelve la opacidad efectiva.
 float ui_apply_motion(const MarkupNode *node, const ElementKind *k, ElementStyle *st,
-                          Clay_ElementDeclaration *d, Motion *m, bool hovered) {
+                      Clay_ElementDeclaration *d, Motion *m, bool hovered) {
     motion_set_pointer(m, hovered);
     const char *fill = k->rect || k->separator ? "color" : "background";
     Clay_Color background = d->backgroundColor;

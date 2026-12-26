@@ -352,7 +352,7 @@ void ui_update_focus(const MarkupNode *node, const ElementKind *k, TramaScope *s
 // onChange (el campo cambió), onSubmit (Intro en un <input>) y el botón (o
 // lo que tenga onClick) con el foco, que se pulsa con Intro o el espacio.
 bool ui_dispatch_focus_events(const MarkupNode *node, const ElementKind *k, const Motion *m, TramaScope *scope,
-                                  char *error, size_t error_size) {
+                              char *error, size_t error_size) {
     if (!m->focused) return true;
     if (k->pressable) {
         bool pressed = ui_frame.events->key_pressed &&

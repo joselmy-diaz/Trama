@@ -15,7 +15,7 @@
 #define RANGE_TRACK 6.0f
 
 bool ui_read_input_style(const MarkupNode *node, TramaScope *scope, ElementStyle *st,
-                             char *error, size_t error_size) {
+                         char *error, size_t error_size) {
     const TramaTheme *theme = trama_theme_get();
     const char *binding = markup_get_attribute(node, "bind");
     const char *value = binding ? ui_input_text(node, scope) : NULL;
@@ -87,7 +87,7 @@ bool ui_read_input_style(const MarkupNode *node, TramaScope *scope, ElementStyle
 
 // <input type="checkbox"> y <input type="range">: `color` es el de lo marcado.
 bool ui_read_control_style(const MarkupNode *node, const ElementKind *k, TramaScope *scope, ElementStyle *st,
-                               char *error, size_t error_size) {
+                           char *error, size_t error_size) {
     const TramaTheme *theme = trama_theme_get();
     const char *binding = markup_get_attribute(node, "bind");
     const char *value = binding ? trama_scope_get(scope, binding) : NULL;
@@ -230,7 +230,7 @@ void ui_emit_range_content(const MarkupNode *node, const TramaScope *scope, cons
 }
 
 bool ui_emit_input_content(const MarkupNode *node, TramaScope *scope, const ElementStyle *st,
-                               bool hovered, char *error, size_t error_size) {
+                           bool hovered, char *error, size_t error_size) {
     const TramaTheme *theme = trama_theme_get();
     Clay_Color text_color = st->text_color;
     const char *binding = markup_get_attribute(node, "bind");
@@ -295,7 +295,7 @@ static uint64_t dragged_range;   // el <input type="range"> que se arrastra (0: 
 // <input type="checkbox"> y <input type="range">: un clic, arrastrar o el
 // teclado con el foco cambian la variable (y avisan con onChange).
 bool ui_use_control(const MarkupNode *node, const ElementKind *k, const ElementStyle *st, const Motion *m,
-                        TramaScope *scope, bool hovered, char *error, size_t error_size) {
+                    TramaScope *scope, bool hovered, char *error, size_t error_size) {
     const TramaEventState *events = ui_frame.events;
     const char *binding = markup_get_attribute(node, "bind");
     const char *stored = trama_scope_get(scope, binding);

@@ -241,7 +241,7 @@ static bool read_padding_sides(const MarkupNode *node, ElementStyle *st, char *e
 }
 
 bool ui_read_element_style(const MarkupNode *node, const ElementKind *k, TramaScope *scope,
-                               ElementStyle *st, char *error, size_t error_size) {
+                           ElementStyle *st, char *error, size_t error_size) {
     bool ok;
     if (k->input) ok = ui_read_input_style(node, scope, st, error, error_size);
     else if (k->control) ok = ui_read_control_style(node, k, scope, st, error, error_size);
@@ -364,8 +364,8 @@ static TramaCanvasDraw *canvas_draw(const MarkupNode *node, TramaScope *scope) {
 }
 
 bool ui_build_declaration(const MarkupNode *node, const ElementKind *k, const ElementStyle *st,
-                              TramaScope *scope, Clay_ElementDeclaration *d,
-                              char *error, size_t error_size) {
+                          TramaScope *scope, Clay_ElementDeclaration *d,
+                          char *error, size_t error_size) {
     const TramaTheme *theme = trama_theme_get();
     *d = (Clay_ElementDeclaration){ 0 };
     d->layout.sizing = element_sizing(node, k, st);

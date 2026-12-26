@@ -1,6 +1,6 @@
 // Encima de lo demás (position="absolute|fixed", top/right/bottom/left, z,
 // anchor), movimiento del layout (layout, enter="expand" con las
-// transiciones de Clay), arrastrar (drag, drag-handle) y recortar (clip).
+// transiciones de Clay) y recortar (clip). Arrastrar, en ui_drag.c.
 #include "ui_internal.h"
 
 #include <math.h>
@@ -164,7 +164,7 @@ static Clay_TransitionData expand_from_width(Clay_TransitionData target, Clay_Tr
 // Recién abierto (ya se sabe si el puntero está encima), antes de
 // ui_apply_motion: capa, layout, recorte y arrastre.
 void ui_apply_layer(const MarkupNode *node, const ElementKind *k, Clay_ElementDeclaration *d, Motion *m,
-                        bool hovered) {
+                    bool hovered) {
     apply_position(node, d, m);
     ui_apply_drag(node, k, d, m, hovered);
 

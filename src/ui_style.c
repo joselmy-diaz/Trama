@@ -14,8 +14,8 @@
 static unsigned style_width;
 
 void ui_style_set_width(unsigned width) { style_width = width; }
-
-const char *ui_style_attribute(const MarkupNode *node, const char *name) {
+                        
+                        const char *ui_style_attribute(const MarkupNode *node, const char *name) {
     return markup_get_attribute_at_width(node, name, style_width);
 }
 
