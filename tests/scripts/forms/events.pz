@@ -1,13 +1,17 @@
-// Lo que traen onwheel y onkey (la rueda y lo pegado) y trama.measure.
+// Lo que traen onwheel y onkey (la rueda y lo pegado) trama.measure, trama.mouse y trama.copy.
 !# import "trama"
 var log = [];
 var name = "copied";
 var before = trama.measure("abc");
 var ten = null;
 var one = null;
+var seen = "";
+var copied = trama.mouse() == null && trama.copy("no window") ? "early" : null;
 function tick() {
     ten = trama.measure("0000000000", {size: 20, font: "mono"});
     one = trama.measure("0", {size: 20, font: "mono"});
+    let m = trama.mouse();
+    if (m.down && seen == "") { seen = m.x + " " + m.y + " " + m.shift; copied = trama.copy("ñ copied"); }
 }
 function key(e) {
     if (e.paste != null) { log.push("paste " + e.paste + " " + e.shift); }
@@ -20,3 +24,4 @@ function App() {
 trama.window(App, {width: 200, height: 100, onframe: tick});
 console.log(log.join("; "));
 console.log("measure", before == null, ten.width > one.width * 9, ten.width < one.width * 11, one.height >= 20);
+console.log("mouse", seen, copied, trama.mouse() == null);

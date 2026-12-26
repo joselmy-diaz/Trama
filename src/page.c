@@ -8,23 +8,12 @@
 #include <stdlib.h>
 #include <string.h>
 
-// Imagen o video cargado por un TramaMediaLoader (el que estaba puesto al
-// cargar la página: con él se libera).
+// Imagen o video cargado por un TramaMediaLoader (con él se libera).
 struct TramaPageImage {
     TramaImageResource *resource;
     const TramaMediaLoader *loader;
     struct TramaPageImage *next;
 };
-
-static const TramaMediaLoader *media_loader = NULL;
-
-void trama_page_set_media_loader(const TramaMediaLoader *loader) {
-    media_loader = loader;
-}
-
-static const TramaMediaLoader *current_media_loader(void) {
-    return media_loader ? media_loader : trama_media_default_loader();
-}
 
 enum {
     TRAMA_PAGE_MAX_VIEW_DEPTH = 16
@@ -244,7 +233,7 @@ static bool load_page_images(
             snprintf(error, error_size, "out of memory loading: %s", source);
             return false;
         }
-        page_image->loader = current_media_loader();
+        page_image->loader = trama_media_default_loader();
         if (!page_image->loader->load(node, media_path, &page_image->resource, error, error_size)) {
             free(page_image);
             return false;
@@ -385,6 +374,10 @@ bool trama_page_load(
     }
     trama_page_destroy(page);
     *page = candidate;
+    // Las vistas apuntaban a la candidata, que está en esta pila.
+    for (TramaPageView *view = page->views; view; view = view->next) {
+        for (TramaPage *embedded = view->pages; embedded; embedded = embedded->cache_next) embedded->parent_page = page;
+    }
     return true;
 }
 

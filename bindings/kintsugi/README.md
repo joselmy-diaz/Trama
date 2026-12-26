@@ -249,11 +249,6 @@ etiqueta más interior bajo el ratón; si no hay opciones, no se abre nada.
 `onselect` recibe `{label, id}` y puede hacer `await`. Una opción mal
 escrita se avisa con ❌ y ese menú no se abre.
 
-**En una página**: con `TRAMA_REMOTE_FD` y `TRAMA_REMOTE_HTML=1` la vista no
-abre ventana: manda el documento por ese socket y recibe los eventos
-(`src/tk_remote.c`; los mensajes, en `include/tk_remote.h`). Lo usa
-`kintsugi-web.js --apps`.
-
 **Widgets de escritorio**: `widget: true` o `widget: {anchor: "top right",
 margin: 20}` (`anchor`: `top`, `bottom`, `left`, `right` o `center`,
 combinadas). Por ahora solo en Hyprland (`src/hyprland.c`): antes de abrir la
@@ -269,7 +264,7 @@ hasta que se recarga Hyprland (en 0.55+ con nombre: no se repiten).
 Probado contra un Hyprland falso; la posición final con 0.57, pendiente. En otro
 escritorio avisa y abre una ventana normal. `class` fija la clase de la
 ventana (`app_id`/`WM_CLASS`; con `widget`, `kintsugi-widget`; en una app
-instalada, `kintsugi-NOMBRE`, que llega en `TRAMA_CLASS` y le da su icono). Ejemplo:
+instalada, `kintsugi-NOMBRE`, que llega en `KINTSUGI_WINDOW_CLASS` y le da su icono). Ejemplo:
 `examples/interfaces/system-widget.pz`. El plan para widgets de verdad
 (layer-shell, fondo transparente): `docs/implementation/widgets-wayland.md`.
 
@@ -277,6 +272,11 @@ instalada, `kintsugi-NOMBRE`, que llega en `TRAMA_CLASS` y le da su icono). Ejem
 `{width, height}` de una línea con la ventana abierta (en `onframe` o en un
 evento); sin ventana, `null`. Lo usa `examples/interfaces/terminal-tabs.pz` para
 saber cuántas columnas caben.
+
+**El ratón y el portapapeles**: `trama.mouse()` da `{x, y, down, shift}` (en la
+ventana; `down`, el botón izquierdo; `shift`, la tecla) o `null` sin ventana: para
+arrastrar, se mira en `onframe`. `trama.copy(texto)` lo pone en el portapapeles y da
+`true` si pudo. Lo que pega el usuario llega en `onkey` (`e.paste`).
 
 **Rutas**: qué se está viendo, como en un navegador. La vista decide con ellas:
 
@@ -296,7 +296,7 @@ trama.window(App, {route: "/notes", onroute: r => { load(r); }});
 | `trama.match("/files/*")` | `{rest}`; con `:nombre`, `{nombre}`; `null` si la ruta es otra |
 
 - `route`: por dónde empieza si no se da otra desde fuera: `kintsugictl 'app.pz#/notes/3'`,
-  `kintsugictl run 'app#/notes/3'` o `TRAMA_ROUTE=/notes/3`.
+  `kintsugictl run 'app#/notes/3'` o `KINTSUGI_ROUTE=/notes/3`.
 - `onroute(r)`: antes del primer fotograma y en cada cambio. Puede llevar a otra (`trama.go(..., {replace: true})`).
 - En la web (KintsugiWed) la ruta va tras `#` en la dirección: recargar, atrás y copiar el enlace funcionan.
 - Una ruta viene de fuera: trátala como un dato cualquiera, que puede no existir.

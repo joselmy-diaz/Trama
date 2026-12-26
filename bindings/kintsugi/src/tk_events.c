@@ -5,7 +5,6 @@
 #include "animation.h"
 #include "input_type.h"
 #include "tk_document.h"
-#include "tk_remote.h"
 #include "ui.h"
 
 #include <math.h>
@@ -100,7 +99,7 @@ bool tk_events_fire(TkEvents* events, const MarkupNode* node, const char* event_
         if (n && n < sizeof clean) {
             memcpy(clean, id, n);
             clean[n] = '\0';
-            if (!tk_remote_replay(clean)) trama_animation_replay(clean);
+            trama_animation_replay(clean);
             return true;
         }
     }

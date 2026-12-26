@@ -1,0 +1,11 @@
+// La ventana de un programa de vm.run: sin pantalla, se cierra sola y deja su
+// captura; la captura y los fotogramas de quien lo lanza no son para ella.
+!# import "fs"
+!# import "vm"
+var parent = env("TRAMA_CAPTURE");
+var folder = fs.temp_dir();
+if (fs.exists(parent)) { fs.remove(parent); }
+var code = "!# import \"trama\"\nconsole.log(trama.window(() => <text>hi</text>, {width: 80, height: 60}));";
+var r = await vm.run(code, {capture: folder + "/child.png", timeout: 40});
+console.log("window " + (r.ok && r.output.trim() == "true") + ", capture " + fs.exists(folder + "/child.png") + ", parent " + fs.exists(parent));
+fs.remove_all(folder);

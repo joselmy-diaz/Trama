@@ -1,4 +1,9 @@
-# Lo que el compilador de Kintsugi sabe de este plugin (docs/vm/SDK.md).
+# Lo que Kintsugi sabe de este plugin (docs/vm/SDK.md).
 module trama
 window yes
-variant tramaweb
+markup yes
+opens .trama
+by_name load
+by_name components
+by_name window text
+by_name screen text

@@ -111,38 +111,12 @@ typedef enum {
     TRAMA_KEYFRAMES_COUNT,
 } TramaKeyframes;
 
-// Las mismas animaciones en CSS (TramaWeb y trama/src/render.js, en KintsugiWed): con
-// animation-timing-function, la curva de trama_keyframes_css_ease; los
-// fotogramas de cada una, los de trama_keyframes_sample.
-#define TRAMA_KEYFRAMES_CSS \
-    "@keyframes trama-spin{to{transform:rotate(360deg)}}\n" \
-    "@keyframes trama-ping{75%,100%{transform:scale(2);opacity:0}}\n" \
-    "@keyframes trama-pulse{50%{opacity:.5}}\n" \
-    "@keyframes trama-bounce{0%,100%{transform:translateY(-25%);animation-timing-function:cubic-bezier(.8,0,1,1)}" \
-    "50%{transform:none;animation-timing-function:cubic-bezier(0,0,.2,1)}}\n" \
-    "@keyframes trama-wiggle{0%,100%{transform:rotate(-3deg)}50%{transform:rotate(3deg)}}\n" \
-    "@keyframes trama-float{0%,100%{transform:none}50%{transform:translateY(-6px)}}\n" \
-    "@keyframes trama-fade-in{from{opacity:0}}\n" \
-    "@keyframes trama-slide-up{from{opacity:0;transform:translateY(16px)}}\n" \
-    "@keyframes trama-slide-down{from{opacity:0;transform:translateY(-16px)}}\n" \
-    "@keyframes trama-slide-left{from{opacity:0;transform:translateX(16px)}}\n" \
-    "@keyframes trama-slide-right{from{opacity:0;transform:translateX(-16px)}}\n" \
-    "@keyframes trama-zoom-in{from{opacity:0;transform:scale(.9)}}\n" \
-    "@keyframes trama-shake{0%,100%{transform:none}10%{transform:translateX(-6px)}20%{transform:translateX(6px)}" \
-    "30%{transform:translateX(-6px)}40%{transform:translateX(6px)}50%{transform:translateX(-4px)}" \
-    "60%{transform:translateX(4px)}70%{transform:translateX(-2px)}80%{transform:translateX(2px)}" \
-    "90%{transform:translateX(-1px)}}\n"
-
 /** El nombre ("spin", "slide-up"...) o "none". */
 bool trama_keyframes_parse(const char *text, TramaKeyframes *keyframes);
-/** Nombre de la animación (el de @keyframes trama-NOMBRE en CSS). */
-const char *trama_keyframes_name(TramaKeyframes keyframes);
 /** Duración por defecto en ms. */
 float trama_keyframes_duration_ms(TramaKeyframes keyframes);
 /** ¿Se repite sin parar (o se ve una vez al aparecer)? */
 bool trama_keyframes_infinite(TramaKeyframes keyframes);
-/** La curva en CSS, como animation-timing-function. */
-const char *trama_keyframes_css_ease(TramaKeyframes keyframes);
 /** Cómo está la animación en `progress` (0 a 1 de una vuelta): la
  *  transformación y la opacidad (que multiplica la del elemento). */
 void trama_keyframes_sample(TramaKeyframes keyframes, float progress, TramaTransform *transform, float *opacity);
@@ -200,9 +174,6 @@ bool trama_motion_step(TramaMotion *motion, const TramaTransition *transition, d
 bool trama_transition_parse_properties(const char *text, unsigned *properties);
 /** "linear", "in", "out", "in-out", "emphasized", "spring", "snappy", "bouncy". */
 bool trama_ease_parse(const char *text, TramaEase *ease);
-/** La curva como la escribe CSS (TramaWeb): "cubic-bezier(0.4,0,0.2,1)";
- *  un muelle, como linear(...) de su recorrido (dura trama_spring_settle_time). */
-const char *trama_ease_css(TramaEase ease);
 /** Progreso con la curva: t entre 0 y 1 (un muelle, el de su recorrido). */
 float trama_ease_apply(TramaEase ease, float t);
 

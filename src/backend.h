@@ -4,8 +4,7 @@
 // Lo que Trama necesita del sistema de ventanas: abrir una superficie, leer
 // la entrada y mostrar los píxeles que dibuja el renderer. app.c (el bucle,
 // la interfaz y el menú) solo habla con esto; cada sistema es
-// un backend (backend_sdl.c: SDL2, en X11, Wayland y KMS/DRM; backend_remote.c:
-// por un socket, para enseñarlo en otro sitio).
+// un backend (backend_sdl.c: SDL2, en X11, Wayland y KMS/DRM).
 //
 // Coordenadas: unidades lógicas de la ventana (las del layout). Los píxeles
 // de present son los reales (escala HiDPI incluida).
@@ -76,6 +75,7 @@ typedef struct {
 typedef struct {
     int x, y;
     bool left_down;
+    bool shift;               // Mayúsculas, pulsada ahora
 } TramaPointerState;
 
 typedef struct TramaBackend TramaBackend;
@@ -126,11 +126,6 @@ struct TramaBackend {
 
 // SDL2. NULL si no se pudo abrir (ya escribió el motivo en stderr).
 TramaBackend *trama_backend_sdl_open(const TramaWindowOptions *options);
-
-// Sin ventana, por un socket (backend_remote.c): si TRAMA_REMOTE_FD lo pide.
-bool trama_backend_remote_wanted(void);
-// NULL si no se pudo (ya escribió el motivo en stderr).
-TramaBackend *trama_backend_remote_open(const TramaWindowOptions *options);
 
 // trama_app_run con un backend ya abierto (NULL: el de SDL). La app lo
 // cierra al terminar (ops->close), también si falla al abrir.

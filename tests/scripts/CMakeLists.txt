@@ -20,14 +20,6 @@ function(trama_script_test name timeout)
     set_tests_properties(${name} PROPERTIES LABELS "scripts" TIMEOUT ${timeout} ENVIRONMENT "${QUIET};${T_ENV}")
 endfunction()
 
-# El SDK lleva una copia del contrato (include/trama_host.h, trama_layer.h): si
-# aquí cambia, hay que copiarlo a kit/trama-api de Kintsugi.
-get_target_property(SDK_INCLUDE Kintsugi::plugin INTERFACE_INCLUDE_DIRECTORIES)
-foreach(_header trama_host trama_layer)
-    trama_script_test(TramaContract_${_header} 10
-        COMMAND ${CMAKE_COMMAND} -E compare_files ${SDK_INCLUDE}/${_header}.h ${TRAMA_SOURCE_DIR}/include/${_header}.h)
-endforeach()
-
 # Los ejemplos se abren unos fotogramas sin pantalla: no deben dar errores.
 # (board y particles necesitan el demonio: particles se prueba en TramaParticles).
 trama_script_test(TramaExamples 180
@@ -36,11 +28,6 @@ trama_script_test(TramaExamples 180
 # Scripts con marcado, comparados con su .esperado.
 trama_script_test(TramaLanguage 60
     COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/run_expected.sh ${Kintsugi_CTL} ${CMAKE_CURRENT_SOURCE_DIR}/language)
-# La vista de un programa en otro sitio (una página): documento y eventos por un socket.
-add_executable(TramaRemoteView remote/remote_view_test.c)
-trama_script_test(TramaRemoteView 60
-    COMMAND TramaRemoteView ${Kintsugi_CTL} ${CMAKE_CURRENT_SOURCE_DIR}/remote/view.pz ${CMAKE_CURRENT_SOURCE_DIR}/remote/nested.pz)
-set_tests_properties(TramaRemoteView PROPERTIES PASS_REGULAR_EXPRESSION "end 1 1 8.*ok")
 # Ventanas que se ven a través de un módulo del demonio.
 trama_script_test(TramaParticles 120
     COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/space/run_space.sh ${Kintsugi_CTL} ${Kintsugi_DAEMON} ${Kintsugi_INSTALLER}
@@ -54,9 +41,13 @@ trama_script_test(TramaClosureBind 60
     ENV "SDL_VIDEODRIVER=dummy;TRAMA_FRAMES=20;TRAMA_INPUT=${CMAKE_CURRENT_SOURCE_DIR}/forms/closure_bind.txt")
 set_tests_properties(TramaClosureBind PROPERTIES
     PASS_REGULAR_EXPRESSION "cannot change '__env' of a function.*still: \\[kept\\] form: zz")
-# !# import "tramaweb": la variante de Trama que elige un programa.
-trama_script_test(TramaVariants 60
-    COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/variants/run.sh ${Kintsugi_CTL} ${CMAKE_CURRENT_SOURCE_DIR}/variants)
+# Otra compilación de Trama: por nombre, por ruta y guardada.
+trama_script_test(TramaBuilds 60
+    COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/builds.sh ${Kintsugi_CTL} $<TARGET_FILE:trama> ${EXAMPLES}/basic.trama)
+# vm.run abre las ventanas sin pantalla, con su captura.
+trama_script_test(TramaVmRun 60 COMMAND ${Kintsugi_CTL} ${CMAKE_CURRENT_SOURCE_DIR}/vm_run.pz
+    ENV "TRAMA_CAPTURE=${CMAKE_BINARY_DIR}/parent.png;TRAMA_FRAMES=4000")
+set_tests_properties(TramaVmRun PROPERTIES PASS_REGULAR_EXPRESSION "window true, capture true, parent false")
 # Lo que crea kintsugictl init se abre sin errores.
 trama_script_test(TramaProject 120
     COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/project.sh ${Kintsugi_CTL}

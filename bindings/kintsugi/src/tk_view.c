@@ -115,8 +115,12 @@ static KValue menu_list(TkView* view, KValue menu, const char* element_id) {
     return KV_NULL;
 }
 
-size_t tk_view_open_menu(TkView* view, const TkDocument* document, const char* value, const char* element_id,
-                         TramaMenuItem* items, size_t max) {
+static size_t view_menu_open(void* self, const char* value, const char* element_id, TramaMenuItem* items,
+                             size_t max) {
+    TkView* view = self;
+    // La etiqueta se anotó al construir el frame que se dibujó: si después
+    // el documento se rehízo, ese frame es el de `previous`.
+    const TkDocument* document = view->previous ? view->previous : view->current;
     dc_release(view->open_menu);
     view->open_menu = KV_NULL;
     KValue menu = value ? tk_document_menu(document, value) : view->window_menu;
@@ -138,14 +142,6 @@ size_t tk_view_open_menu(TkView* view, const TkDocument* document, const char* v
     view->open_menu = list;
     snprintf(view->open_menu_id, sizeof view->open_menu_id, "%s", element_id ? element_id : "");
     return count;
-}
-
-static size_t view_menu_open(void* self, const char* value, const char* element_id, TramaMenuItem* items,
-                             size_t max) {
-    TkView* view = self;
-    // La etiqueta se anotó al construir el frame que se dibujó: si después
-    // el documento se rehízo, ese frame es el de `previous`.
-    return tk_view_open_menu(view, view->previous ? view->previous : view->current, value, element_id, items, max);
 }
 
 static void view_menu_choose(void* self, size_t index) {
@@ -190,17 +186,6 @@ void tk_view_set_menu(TkView* view, KValue menu) {
     dc_release(view->window_menu);
     view->window_menu = menu;
     dc_retain(menu);
-}
-
-bool tk_view_has_menu(const TkView* view) { return !kv_is_null(view->window_menu); }
-TkDocument* tk_view_document(TkView* view) { return view->current; }
-TkEvents* tk_view_events(TkView* view) { return &view->events; }
-TkValues* tk_view_values(TkView* view) { return &view->values; }
-
-TkDocument* tk_view_take_previous(TkView* view) {
-    TkDocument* document = view->previous;
-    view->previous = NULL;
-    return document;
 }
 
 TkView* tk_view_new(struct VM* vm, KValue view_value, KValue onroute, const char* base_path, char* error, size_t error_size) {

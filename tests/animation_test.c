@@ -69,10 +69,6 @@ static void test_curves(void) {
     assert(near(trama_ease_apply(TRAMA_EASE_OUT, 0.5f), 0.8392f, 2e-3f));
     assert(near(trama_ease_apply(TRAMA_EASE_IN_OUT, 0.1f), 0.0259f, 2e-3f));
     assert(near(trama_ease_apply(TRAMA_EASE_IN_OUT, 0.5f), 0.7756f, 2e-3f));
-
-    assert(strcmp(trama_ease_css(TRAMA_EASE_LINEAR), "linear") == 0);
-    assert(strcmp(trama_ease_css(TRAMA_EASE_IN_OUT), "cubic-bezier(0.4,0,0.2,1)") == 0);
-    assert(strcmp(trama_ease_css(TRAMA_EASE_OUT), "cubic-bezier(0,0,0.2,1)") == 0);
 }
 
 // Muelles: la solución exacta no depende de los fotogramas; sin rebote no
@@ -104,15 +100,11 @@ static void test_springs(void) {
     assert(settle > 0.3f && settle < 1.0f);
     assert(trama_spring_settle_time(0.45f, 0.3f) > settle * 0.8f);
 
-    // Como curva (CSS y trama_ease_apply): de 0 a 1; bouncy se pasa de 1.
+    // Como curva (trama_ease_apply): de 0 a 1; bouncy se pasa de 1.
     assert(trama_ease_apply(TRAMA_EASE_SPRING, 0.0f) == 0.0f && trama_ease_apply(TRAMA_EASE_SPRING, 1.0f) == 1.0f);
     float peak = 0.0f;
     for (int i = 1; i < 100; i++) peak = fmaxf(peak, trama_ease_apply(TRAMA_EASE_BOUNCY, (float)i / 100.0f));
     assert(peak > 1.02f);
-    assert(strncmp(trama_ease_css(TRAMA_EASE_SPRING), "linear(0,", 9) == 0);
-    const char *css = trama_ease_css(TRAMA_EASE_BOUNCY);
-    assert(strstr(css, ",1)") && css[strlen(css) - 1] == ')');
-    assert(strcmp(trama_ease_css(TRAMA_EASE_EMPHASIZED), "cubic-bezier(0.2,0,0,1)") == 0);
 
     // En el motor: interrumpido a medio camino, sigue desde donde va y con
     // su velocidad (sin saltos ni pararse).
@@ -401,8 +393,10 @@ static void test_keyframes(void) {
     assert(trama_keyframes_parse("slide-up", &k) && k == TRAMA_KEYFRAMES_SLIDE_UP);
     assert(trama_keyframes_parse("none", &k) && k == TRAMA_KEYFRAMES_NONE);
     assert(!trama_keyframes_parse("spinning", &k) && !trama_keyframes_parse(NULL, &k));
+    static const char *const names[TRAMA_KEYFRAMES_COUNT] = { "none", "spin", "ping", "pulse", "bounce", "wiggle", "float",
+        "fade-in", "slide-up", "slide-down", "slide-left", "slide-right", "zoom-in", "shake" };
     for (int i = 0; i < TRAMA_KEYFRAMES_COUNT; i++) {
-        assert(trama_keyframes_parse(trama_keyframes_name((TramaKeyframes)i), &k) && k == (TramaKeyframes)i);
+        assert(trama_keyframes_parse(names[i], &k) && k == (TramaKeyframes)i);
         TramaTransform t;
         float opacity;
         // Las de entrada terminan donde está el elemento, sin moverlo.

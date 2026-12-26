@@ -339,7 +339,8 @@ static void paste_clipboard(TramaBackend *backend, TramaEventState *events) {
         snprintf(events->input_error, sizeof(events->input_error), "could not read the clipboard: %s",
                  backend->ops->error(backend));
     } else if (strlen(clipboard_text) >= sizeof(events->paste_text)) {
-        snprintf(events->input_error, sizeof(events->input_error), "the pasted text exceeds the field limit");
+        snprintf(events->input_error, sizeof(events->input_error), "the pasted text is too long (up to %zu bytes)",
+                 sizeof(events->paste_text) - 1);
     } else {
         snprintf(events->paste_text, sizeof(events->paste_text), "%s", clipboard_text);
         events->paste = true;
@@ -601,6 +602,25 @@ static bool follow_window_size(TramaApp *app) {
     return false;
 }
 
+// La ventana abierta, para trama_app_pointer y trama_app_copy.
+static struct {
+    TramaBackend *backend;    // NULL: no hay ninguna
+    TramaPointerState pointer;
+} open_window;
+
+bool trama_app_pointer(int *x, int *y, bool *down, bool *shift) {
+    if (!open_window.backend) return false;
+    *x = open_window.pointer.x;
+    *y = open_window.pointer.y;
+    *down = open_window.pointer.left_down;
+    *shift = open_window.pointer.shift;
+    return true;
+}
+
+bool trama_app_copy(const char *text) {
+    return open_window.backend && open_window.backend->ops->clipboard_set(open_window.backend, text);
+}
+
 // Ratón, menú contextual, barras de desplazamiento y rueda.
 static void update_pointer(TramaApp *app, int *mouse_x, int *mouse_y) {
     TramaEventState *events = &app->events;
@@ -608,8 +628,9 @@ static void update_pointer(TramaApp *app, int *mouse_x, int *mouse_y) {
     TramaPointerState pointer_state = { 0 };
     app->backend->ops->pointer(app->backend, &pointer_state);
     if (app->script.active) {   // TRAMA_INPUT: el ratón grabado manda
-        pointer_state = (TramaPointerState){ app->script.x, app->script.y, app->script.down };
+        pointer_state = (TramaPointerState){ app->script.x, app->script.y, app->script.down, pointer_state.shift };
     }
+    open_window.pointer = pointer_state;
     *mouse_x = pointer_state.x;
     *mouse_y = pointer_state.y;
     events->mouse_down = !menu->visible && !app->menu_blocks_ui && pointer_state.left_down;
@@ -783,7 +804,7 @@ static void advance_layer(TramaApp *app) {
     if (!app->layer) return;
     TramaPointerState pointer = { 0 };
     app->backend->ops->pointer(app->backend, &pointer);
-    if (app->script.active) pointer = (TramaPointerState){ app->script.x, app->script.y, app->script.down };
+    if (app->script.active) pointer = (TramaPointerState){ app->script.x, app->script.y, app->script.down, pointer.shift };
     double now = monotonic_seconds(), before = app->layer_frame.time;
     app->layer_frame = (TramaLayerFrame){
         .size = sizeof(TramaLayerFrame),
@@ -807,12 +828,7 @@ int trama_app_run(
     const TramaWindowOptions *window_options,
     const char *font_path
 ) {
-    TramaBackend *backend = NULL;
-    if (trama_backend_remote_wanted()) {
-        backend = trama_backend_remote_open(window_options);
-        if (!backend) return 1;
-    }
-    return trama_app_run_with_backend(source, window_options, font_path, backend);
+    return trama_app_run_with_backend(source, window_options, font_path, NULL);
 }
 
 int trama_app_run_with_backend(
@@ -833,6 +849,7 @@ int trama_app_run_with_backend(
     }
     if (!app_open(&app, window_options, font_path, backend)) return 1;
     app.source = source;
+    open_window.backend = app.backend;
     load_input_script(&app);
 
     // Límite de fotogramas: lo lleva el motor de animaciones (animation.c).
@@ -846,6 +863,7 @@ int trama_app_run_with_backend(
     double last_frame_time = 0.0;
     unsigned long frames_reported = 0;
     double frame_started = 0.0;
+    int status = 0;
     while (!window_options->max_frames || frame_count++ < window_options->max_frames) {
         // Visor de fotogramas: el frame anterior duró hasta aquí; trabajó
         // hasta que terminó de dibujar (después esperó al vsync).
@@ -871,6 +889,7 @@ int trama_app_run_with_backend(
         app.capture_now = window_options->capture_path && app.renderer.gpu && window_options->max_frames &&
                           frame_count == window_options->max_frames;
         FrameResult frame = run_frame(&app, source);
+        if (frame == FRAME_FAILED) status = 1;
         if (frame == FRAME_FAILED || frame == FRAME_CLOSE) break;
         if (widget.active && !widget.placed) {
             trama_hypr_widget_frame(&widget, app.window_width, app.window_height);
@@ -886,9 +905,9 @@ int trama_app_run_with_backend(
     }
     trama_audio_close(&app.audio);
 
-    int status = 0;
     if (window_options->capture_path && !save_capture(&app, window_options->capture_path)) status = 1;
     free(app.captured);
+    open_window.backend = NULL;
     app_close(&app);
     return status;
 }

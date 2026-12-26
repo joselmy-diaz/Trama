@@ -4,7 +4,7 @@ Trama es el lenguaje de interfaces de Kintsugi. Usa una sintaxis inspirada en HT
 
 - **En los scripts `.pz`**, con el marcado escrito dentro del código y estado del script (ver [bindings/kintsugi/README.md](bindings/kintsugi/README.md)).
 - **Documentos `.trama` sueltos**, que abre el programa [`trama`](#el-programa-trama) sin Kintsugi (`trama archivo.trama`), y también `kintsugictl` con las mismas opciones. Las acciones de los eventos (`set`, `inc`, `render`...) las ejecuta Trama.
-- **En el navegador**, con otra Trama que se elige en el import: `!# import "tramaweb"` (ver [Otras Tramas](#otras-tramas)). TramaWeb es un proyecto aparte.
+- **En el navegador**, con la versión en JavaScript de KintsugiWed (`trama/`), que sirve `kintsugi-web`.
 
 ## Organización del código
 
@@ -14,7 +14,7 @@ El código se agrupa en capas, cada una compilada como una biblioteca de CMake, 
 |------|----------|----------|--------------|
 | Lenguaje | `trama_core` | `markup.c`, `markup_parser.c`, `actions.c`, `layout_bytecode.c`, `theme.c` | ninguna (solo libc) |
 | Interfaz | `trama_ui` | `page.c`, `ui.c`, `clay_impl.c`, `media.c`, `video.c` | `trama_core`, Clay, ThorVG, FFmpeg (opcional) |
-| Aplicación | `trama_app` | `app.c`, `backend_sdl.c`, `backend_remote.c`, `audio_sdl.c`, `renderer_thorvg.c`, `png_writer.c` | `trama_ui`, SDL2 |
+| Aplicación | `trama_app` | `app.c`, `backend_sdl.c`, `audio_sdl.c`, `renderer_thorvg.c`, `png_writer.c` | `trama_ui`, SDL2 |
 | Documentos | `trama_document` | `document_run.c`, `theme_command.c` | `trama_app` |
 | Programa | `trama_cli` (binario `trama`) | `cli.c` | `trama_document` |
 | Kintsugi | `trama_kintsugi`, plugin `trama` | `bindings/kintsugi/` | `trama_document`, VM |
@@ -28,7 +28,6 @@ El código se agrupa en capas, cada una compilada como una biblioteca de CMake, 
 - `src/clay_impl.c`: única unidad que compila la implementación de Clay.
 - `src/app.c`: ciclo de eventos y coordinación de frames, sin depender del sistema de ventanas.
 - `src/backend.h`, `src/backend_sdl.c`: el backend de ventanas (eventos, tamaño, presentar los píxeles, portapapeles); hoy SDL2, también con KMS/DRM y su puntero propio.
-- `src/backend_remote.c`: el backend sin ventana. Con `TRAMA_REMOTE_FD=N` (un socket que dejó abierto quien lanza el programa) salen por él los fotogramas, solo lo que cambió, y entran el ratón y el teclado; los mensajes, al principio del archivo. Lo usa `kintsugi-web.js --apps` de KintsugiWed para enseñar las apps instaladas en el navegador. Prueba: `TramaRemoteTests`.
 - `src/audio_sdl.c`: el sonido de los videos, con el audio de SDL.
 - `src/media.c`: carga de imágenes (PNG, SVG y, si se compilaron, JPEG y WebP) y videos; la web usa su propio cargador.
 - `src/video.c`: reproductor con FFmpeg (un hilo de decodificación por video, audio mezclado a 48 kHz).
@@ -39,7 +38,7 @@ El código se agrupa en capas, cada una compilada como una biblioteca de CMake, 
 - `src/png_writer.c`: capturas en PNG, BMP o QOI.
 - `cmake/ThorVG.cmake`: usa ThorVG del sistema (`thorvg-1`) o descarga la versión 1.1.4 y la compila.
 - `include/`: encabezados públicos e interfaces entre módulos.
-- `tests/`: pruebas de las bibliotecas (`ctest`). Los ejemplos están en `examples/` y las pruebas con scripts `.pz` en `tests/scripts/` (`TramaExamples`, `TramaForms`, `TramaVariants`...).
+- `tests/`: pruebas de las bibliotecas (`ctest`). Los ejemplos están en `examples/` y las pruebas con scripts `.pz` en `tests/scripts/` (`TramaExamples`, `TramaForms`, `TramaBuilds`...).
 - `libs/clay/`: copia de Clay (`clay.h` y su licencia). Un solo parche, para que pese menos: dos `#ifndef CLAY_DISABLE_DEBUG_VIEW` alrededor de las llamadas a `Clay__RenderDebugView` en `Clay_EndLayout` (`clay_impl.c` lo define). Al actualizar Clay hay que volver a ponerlos (busca `Trama:` en `clay.h`).
 
 Los archivos `.trama` siguen siendo el formato editable. Antes de renderizar, Trama los compila a un bytecode interno de operaciones de apertura, dibujo y cierre de elementos; el intérprete consume ese programa para construir el layout.
@@ -128,7 +127,7 @@ en textos y atributos, y `<slot/>` es donde van los hijos del uso.
   una página abierta desde un programa.
 - Se expanden al validar (`markup_expand_components`,
   `src/markup_components.c`), así que valen igual en la ventana, en
-  `--check`, en los `<outlet>` y en TramaWeb.
+  `--check`, y en los `<outlet>`.
 - En los scripts: `trama.window("app.trama")`, `trama.components("x.trama")`
   y `trama.load("pagina.trama", valores)` ([Trama en los scripts](bindings/kintsugi/README.md#un-programa-que-ejecuta-archivos-trama)).
 
@@ -147,12 +146,14 @@ texto (al menos tres líneas); con un alto fijo se desplaza para que el
 cursor siempre se vea. Atributos: `bind` (obligatorio), `placeholder`,
 `size`, `background`, `color`, `width`, `height`, `padding`, `radius` y los
 de movimiento. Cada línea es su propio texto en Clay (`emit_textarea_line`,
-`ui.c`). En TramaWeb es el `<textarea>` del navegador (Tab también escribe
+`ui.c`). En una página es el `<textarea>` del navegador (Tab también escribe
 espacios).
 
 El campo no tiene límite propio: lo pone quien guarda la variable. En un
 script (`bind={code}`) no hay límite; en un `.trama`, las variables de
-`<context>` guardan hasta 255 bytes.
+`<context>` guardan hasta 255 bytes. Lo que no cabe (en un `<input>` también) no
+entra, ni un trozo: el campo sigue como estaba, con el borde de error hasta el
+siguiente cambio, y el motivo sale una vez por stderr.
 
 ### Tipos de `<input>`
 
@@ -266,7 +267,7 @@ Los estilos también se escriben como atributos sin valor, sin `class`:
 </row>
 ```
 
-Cada utilidad se convierte, al crear el nodo, en el atributo de siempre (`p-4` es `padding="16"`): valen en `.trama`, en los scripts y en TramaWeb. Un atributo escrito con su nombre (`padding="8"`) gana a la utilidad; entre utilidades, gana la última (en un script, `tk_order.c` guarda el orden en que se escribieron, y con `{...props}` gana el tramo de después). En un script se aplican o no con un booleano: `<button bg-primary={activa} bg-surface={!activa}>`.
+Cada utilidad se convierte, al crear el nodo, en el atributo de siempre (`p-4` es `padding="16"`): valen en `.trama`, en los scripts y en el navegador. Un atributo escrito con su nombre (`padding="8"`) gana a la utilidad; entre utilidades, gana la última (en un script, `tk_order.c` guarda el orden en que se escribieron, y con `{...props}` gana el tramo de después). En un script se aplican o no con un booleano: `<button bg-primary={activa} bg-surface={!activa}>`.
 
 | Utilidad | Atributo |
 |---|---|
@@ -326,15 +327,15 @@ COLOR es un color del tema (`primary`, `surface`, `muted`…), `white`, `black`,
 
 Un campo lleva el borde del tema (`input_border`, 1 px) y, con el foco, `input_border_focused` de 2 px; `border-0` lo quita siempre y `focus:` cambia solo el del foco. Un botón con el foco lleva un anillo de 2 px por fuera (`render_focus_ring`), salvo que tenga `focus:border-*` (`focus:ring-N` y `focus:ring-COLOR` lo cambian): un borde del color del foco no se vería sobre un botón `primary`. Al recibir el foco con el tabulador, sus `<scroll>` se desplazan hasta que se vea (`reveal_focus`). Prueba: `TramaFocusTests`. Un borde que solo está en un estado (`hover:border-2`) no ocupa sitio fuera de él si no hay `border-width`.
 
-En la ventana lo lleva el motor de animaciones (`src/animation.c`): cada elemento tiene una clave estable (la de su padre más su posición y etiqueta, o su `id`) y cada fotograma pide el valor de cada propiedad; si el destino cambió empieza una transición desde lo que se ve, y lo que no se dibuja en un fotograma se olvida. Los colores se mezclan premultiplicados (de transparente a un color no pasa por negro). En TramaWeb se convierte en `transition` de CSS y clases `:hover`/`:focus`/`:active`; el borde y la sombra son un `box-shadow` hecho con variables (`--bw`, `--bc`, `--sh`), que cada estado cambia. El motor también limita los fotogramas por segundo: `max_fps` en `trama.window`, `--max-fps` en `kintsugictl` o `TRAMA_MAX_FPS` (sin límite: lo marca el vsync). Pruebas: `TramaAnimationTests`, `render_motion` en `TramaRenderTests` y `test_motion` en `TramaWebTests`.
+En la ventana lo lleva el motor de animaciones (`src/animation.c`): cada elemento tiene una clave estable (la de su padre más su posición y etiqueta, o su `id`) y cada fotograma pide el valor de cada propiedad; si el destino cambió empieza una transición desde lo que se ve, y lo que no se dibuja en un fotograma se olvida. Los colores se mezclan premultiplicados (de transparente a un color no pasa por negro). En el navegador se convierte en `transition` de CSS y clases `:hover`/`:focus`/`:active`; el borde y la sombra son un `box-shadow` hecho con variables (`--bw`, `--bc`, `--sh`), que cada estado cambia. El motor también limita los fotogramas por segundo: `max_fps` en `trama.window`, `--max-fps` en `kintsugictl` o `TRAMA_MAX_FPS` (sin límite: lo marca el vsync). Pruebas: `TramaAnimationTests` y `render_motion` en `TramaRenderTests`.
 
-Transformaciones (`translate-x`, `translate-y`, `scale`, `rotate`) y animaciones con fotogramas clave (`animate`): se aplican al elemento y a todo lo suyo, alrededor del centro de su caja, sin cambiar el layout ni dónde recibe el ratón (como `transform` en CSS). En la ventana, `ui.c` (`apply_transform`) junta la del atributo o su estado, la transición (`transition-transform` o `all`) y la de `animate`, la apunta por id de Clay y pone al elemento un `overlayColor` casi transparente: así Clay rodea lo suyo con `OVERLAY_COLOR_START/END`, y el renderer (`push_transform`) lo dibuja en una escena de ThorVG con esa matriz. Las animaciones (`trama_keyframes_sample` en `animation.c`) empiezan el primer fotograma en que se dibuja el elemento; las de entrada (`fade-in`, `slide-*`, `zoom-in`, `shake`) se ven una vez y las demás se repiten; `duration` y `delay` también valen para ellas. Para verlas otra vez, `trama_animation_replay(id)` (la acción `replay id` de un `.trama`, `trama.replay("id")` en un script) pide que en el fotograma siguiente el elemento con ese id y todo lo de dentro (`replay` en `OpenFrame` y `Motion`) empiecen de nuevo sus `animate` y `enter` (`test_replay`). En TramaWeb son las propiedades `translate`, `rotate` y `scale` de CSS hechas de variables (`--tx`, `--ty`, `--rt`, `--sc`, clase `x`, y las de los estados: `--hx`, `--az`...) y `animation` con las `@keyframes trama-NOMBRE` de `TRAMA_KEYFRAMES_CSS` (`animation.h`; la copia de `trama/src/render.js`, en KintsugiWed, debe ser igual). Pruebas: `test_transform` y `test_keyframes` en `TramaAnimationTests`, `render_transforms` y `render_keyframes` en `TramaRenderTests`, `test_transforms` en `TramaWebTests` y `motion` en `trama_js`. Ejemplo: `examples/motion.trama`.
+Transformaciones (`translate-x`, `translate-y`, `scale`, `rotate`) y animaciones con fotogramas clave (`animate`): se aplican al elemento y a todo lo suyo, alrededor del centro de su caja, sin cambiar el layout ni dónde recibe el ratón (como `transform` en CSS). En la ventana, `ui.c` (`apply_transform`) junta la del atributo o su estado, la transición (`transition-transform` o `all`) y la de `animate`, la apunta por id de Clay y pone al elemento un `overlayColor` casi transparente: así Clay rodea lo suyo con `OVERLAY_COLOR_START/END`, y el renderer (`push_transform`) lo dibuja en una escena de ThorVG con esa matriz. Las animaciones (`trama_keyframes_sample` en `animation.c`) empiezan el primer fotograma en que se dibuja el elemento; las de entrada (`fade-in`, `slide-*`, `zoom-in`, `shake`) se ven una vez y las demás se repiten; `duration` y `delay` también valen para ellas. Para verlas otra vez, `trama_animation_replay(id)` (la acción `replay id` de un `.trama`, `trama.replay("id")` en un script) pide que en el fotograma siguiente el elemento con ese id y todo lo de dentro (`replay` en `OpenFrame` y `Motion`) empiecen de nuevo sus `animate` y `enter` (`test_replay`). En el navegador son las propiedades `translate`, `rotate` y `scale` de CSS hechas de variables (`--tx`, `--ty`, `--rt`, `--sc`, clase `x`, y las de los estados: `--hx`, `--az`...) y `animation` con las `@keyframes trama-NOMBRE` de `TRAMA_KEYFRAMES_CSS` (`animation.h`; la copia de `trama/src/render.js`, en KintsugiWed, debe ser igual). Pruebas: `test_transform` y `test_keyframes` en `TramaAnimationTests`, `render_transforms` y `render_keyframes` en `TramaRenderTests`, y `motion` en `run_trama.js` (KintsugiWed). Ejemplo: `examples/motion.trama`.
 
 ### Muelles, layout, entrar y salir, ventanas
 
 Ejemplo completo: `kintsugictl examples/interfaces/windows.pz`; página `Ventanas y capas` de la guía.
 
-- **Muelles** (`ease-spring`, `ease-snappy`, `ease-bouncy`): `trama_spring_step` en `animation.c` es la solución exacta del muelle amortiguado (modelo de SwiftUI: ω = 2π/`duration`, amortiguamiento = 1 − rebote), así que da lo mismo a cualquier fps. Cada entrada guarda posición y velocidad; si el destino cambia a mitad, sigue con su velocidad. Como curva (`trama_ease_apply`, TramaWeb) es un `linear(...)` de CSS con 33 puntos. Sin `duration`, 450 ms.
+- **Muelles** (`ease-spring`, `ease-snappy`, `ease-bouncy`): `trama_spring_step` en `animation.c` es la solución exacta del muelle amortiguado (modelo de SwiftUI: ω = 2π/`duration`, amortiguamiento = 1 − rebote), así que da lo mismo a cualquier fps. Cada entrada guarda posición y velocidad; si el destino cambia a mitad, sigue con su velocidad. Como curva (`trama_ease_apply`, y en el navegador) es un `linear(...)` de CSS con 33 puntos. Sin `duration`, 450 ms.
 - **`layout`**: usa las transiciones de Clay (`Clay_TransitionElementConfig`), que fijan el tamaño intermedio y vuelven a colocar lo de dentro en cada fotograma (los hermanos también se mueven). Los manejadores (`layout_handlers` en `ui.c`) avanzan el muelle de Trama; la velocidad va en el `overlayColor` del estado de Clay. Clay admite hasta 200 a la vez.
 - **`enter-*`**: `trama_animation_enter` empieza la primera vez que se dibuja la clave del elemento. `enter-expand`/`-x` es una transición de Clay desde alto (ancho) 0, recortando.
 - **`exit-*`**: el renderer guarda, por id de Clay, la escena de ThorVG de cada elemento con salida (`capture_exit`); cuando deja de estar, dibuja una copia (`tvg_paint_duplicate`) encima con `trama_presence_sample` y un `TramaMotion` hasta que acaba (los «fantasmas», como mucho 32; se olvidan al cambiar de documento). El elemento ya no existe para el script ni para el ratón. Dar `id` a los de una lista.
@@ -344,7 +345,7 @@ Ejemplo completo: `kintsugictl examples/interfaces/windows.pz`; página `Ventana
 - **`resize`**: `apply_resize` en `ui.c`, desde `apply_layer` (antes de `drag` y `draggable`, que no empiezan mientras se agranda algo). Zona de agarre de 10 px en el borde derecho, el de abajo o la esquina (con la caja del fotograma anterior; el más interior gana); al pulsar se apunta el tamaño de partida y luego va 1:1 con el ratón, entre 24 px y el borde de la ventana. El tamaño (fijo en Clay) se recuerda por clave como lo de `drag`, y la transición `layout-size` no se aplica mientras se agranda. `trama_ui_cursor` dice qué cursor pide el fotograma y `app.c` se lo pasa al backend (`ops->cursor`, SDL: cursores del sistema). Al soltar, `onresize` en el elemento (`trama_ui_resize_info`: `width` y `height` en el evento de un script). Prueba: `test_resize` en `TramaLayersTests`.
 - **Arrastrar y soltar** (`draggable`; ejemplo: `examples/interfaces/kanban.pz`): `dnd_*` en `ui.c`. Pasados 3 px se levanta: sigue al ratón por donde se cogió y `trama_ui_lifted` le dice al renderer dónde va su esquina; el renderer lo dibuja en una escena encima de todo (sin los recortes ni transformaciones de fuera) y su sitio en el layout queda vacío. Zona: lo que tiene `ondrop`, `ondragenter`, `ondragleave` o `drop-zone` y acepta su `drag-type` (`drop-accept`, tipos separados por espacios); la más interior bajo el ratón recibe los eventos (un fotograma después, con el layout del anterior, como el hover) y `drop:` se ve en todas. Los eventos de un script llevan `data`, `source`, `type`, `target`, `dropped`, `x`, `y` (`trama_ui_drag_info`). Al soltar, el elemento sigue levantado ese fotograma (su salida, si el script lo quita, empieza ahí) y luego vuelve con `ease-snappy` a su sitio del fotograma anterior (el nuevo, si cambió; con `id`, también en otra lista).
 
-Pruebas: `test_springs`, `test_presence` y la validación en `TramaAnimationTests`; `TramaLayersTests` (capas, arrastrar y `test_dnd`, con reloj falso); `render_exit` y `render_dnd` en `TramaRenderTests`. TramaWeb (otro proyecto) tiene que seguir estas utilidades.
+Pruebas: `test_springs`, `test_presence` y la validación en `TramaAnimationTests`; `TramaLayersTests` (capas, arrastrar y `test_dnd`, con reloj falso); `render_exit` y `render_dnd` en `TramaRenderTests`. KintsugiWed (`trama/`) tiene que seguir estas utilidades.
 
 ## Video
 
@@ -399,23 +400,9 @@ El clic derecho abre el menú contextual que pone la app, dibujado dentro de la 
 
 ## Otras Tramas
 
-Un programa elige qué Trama usa con su import, sin cambiar el código: con
-`!# import "trama"` se abre la ventana de siempre (`libtrama.so`) y con
-`!# import "tramaweb"` la del navegador (`libtramaweb.so`, del proyecto
-TramaWeb). En los dos casos se escribe `trama.window(...)`, `trama.state`...
-
-- El compilador lo guarda en la cabecera del bytecode
-  (`variants: {trama: "tramaweb"}`), así que también vale para un `.kbc` y
-  para una app instalada. Un archivo con `!# import "trama"` (una biblioteca
-  de componentes, por ejemplo) usa la Trama que elija el programa; dos
-  variantes distintas en un mismo programa son un error.
-- `kintsugictl` abre ese plugin antes del primer uso
-  (`plugin_autoload_switch`). Mandan sobre el import, por este orden,
-  `--trama` y `KINTSUGI_TRAMA`; luego vienen `kintsugictl trama use` y la de
-  siempre.
-- Las variantes están en `bindings/kintsugi/trama.plugin`, que se instala con
-  el plugin y lee el compilador: añadir otra es una línea. Prueba:
-  `TramaVariants` (`tests/scripts/variants/`).
+Otro plugin puede dar el módulo `trama`: una versión más nueva, una sin video... El
+programa no cambia (`!# import "trama"`); se elige con `kintsugictl plugin`, que está
+en [Trama como plugin](#trama-como-plugin). Prueba: `TramaBuilds`.
 
 **Contrato** que cumple una Trama distinta (`PLUGINS_DIR/libNOMBRE.so`):
 
@@ -423,11 +410,11 @@ TramaWeb). En los dos casos se escribe `trama.window(...)`, `trama.state`...
    (`kfn_trama_*`, ver `bindings/kintsugi/src/trama_plugin.c`), con los
    mismos argumentos y lo mismo que devuelven. Lo que no pueda hacer (por
    ejemplo `trama.screen` en el navegador) da `null` y un error que lo dice.
-2. Exporta `trama_host_entry` (`TRAMA_HOST_ENTRY`) con una `TramaHostApi` de
-   la misma versión (`include/trama_host.h`), para que `kintsugictl` abra con
-   ella documentos `.trama` y temas.
+2. Lleva un descriptor como `bindings/kintsugi/trama.plugin` y exporta
+   `kfn_plugin_open` (`KFN_PLUGIN_OPEN`, del SDK), para que `kintsugictl` abra con ella
+   los documentos `.trama`.
 3. Las mismas utilidades, temas y animaciones que la ventana: usa
-   `trama_core` y `trama_ui` (`trama_keyframes_css_ease` da las curvas en CSS).
+   `trama_core` y `trama_ui`.
 
 ## Compilar y ejecutar
 
@@ -445,7 +432,7 @@ cmake --install out/build/release
 
 El preset `system` compila para el Kintsugi instalado en `/usr/local`. Fuzzing: preset `fuzz` (`tests/fuzz`).
 
-`include/trama_host.h` y `include/trama_layer.h` son el contrato con Kintsugi, que guarda una copia en su `kit/trama-api/` y la da con el SDK: si cambian, hay que copiarlas (lo comprueban `TramaContract_*`).
+`include/trama_layer.h` es el contrato con Karakuri, que la incluye desde esta carpeta.
 
 Las rutas `docs/`, `tests/lenguaje` y `tests/rendimiento` que se citan aquí son de Kintsugi.
 
@@ -483,48 +470,40 @@ Sin `--size`, la ventana se abre maximizada y es redimensionable. `--capture arc
 
 Los documentos `.trama` se leen al abrirlos: se pueden editar y volver a abrir sin recompilar. La ventana abierta no se recarga automáticamente.
 
-### Trama como plugin: llamadas clave y versiones
+### Trama como plugin
 
-`kintsugictl` no enlaza Trama: los documentos `.trama`
-abren el plugin (`plugins/libtrama.so`) con `dlopen` y usan su tabla de
-**llamadas clave**, definida en [`include/trama_host.h`](include/trama_host.h):
-la función `trama_host_api()` devuelve un `TramaHostApi` con su nombre,
-versión, capacidades (`window,screen,svg,video`), `open_file`,
-`theme_command` y `set_layer` (otro programa pinta con OpenGL debajo de la
-interfaz de la próxima ventana: [`include/trama_layer.h`](include/trama_layer.h);
-lo usa Karakuri, los juegos 2D). Los scripts usan el mismo archivo a través de la VM
-(`plugin_autoload_prefer`), así que cliente y scripts siempre usan la misma
-Trama. Cualquier biblioteca que exporte esa función puede reemplazar a
-Trama.
+`kintsugictl` no enlaza ni conoce Trama: `trama.plugin` le dice que da el módulo
+`trama`, que las etiquetas de los scripts son suyas (`markup`), que abre los documentos
+`.trama` (`opens`) y qué funciones buscan otras del programa por su nombre (`by_name`);
+ver `docs/vm/SDK.md` de Kintsugi. El plugin se abre al primer uso.
 
-- `api_version` cambia solo si una llamada cambia de forma incompatible: el
-  cliente rechaza otra versión con un mensaje claro.
-- Las llamadas nuevas se añaden al final; `size` dice hasta dónde llega la
-  tabla (`TRAMA_HOST_HAS(api, campo)`), así que un cliente nuevo funciona
-  con una Trama vieja y avisa de lo que falta.
-- El plugin solo exporta `kfn_*` y `trama_host_api`
-  (`bindings/kintsugi/trama_plugin.map`): dos Tramas en el mismo proceso no
-  se mezclan.
+- Los documentos los abre `KFN_PLUGIN_OPEN` (`bindings/kintsugi/src/tk_host.c`) con las
+  opciones de la línea de órdenes.
+- `trama_set_layer` ([`include/trama_layer.h`](include/trama_layer.h)): otro programa
+  pinta con OpenGL debajo de la interfaz de la próxima ventana. Lo usa Karakuri, los
+  juegos 2D.
+- El plugin solo exporta `kfn_*` y `trama_set_layer` (`bindings/kintsugi/trama_plugin.map`):
+  dos Tramas en el mismo proceso no se mezclan.
 
 Qué Trama se usa, de más a menos prioridad:
 
 ```sh
-kintsugictl --trama trama-lite doc.trama   # solo esta vez (cualquier orden)
-KINTSUGI_TRAMA=trama-lite kintsugictl ...  # variable de entorno
-kintsugictl trama use trama-lite           # se guarda en ~/.config/kintsugi/trama.conf
-kintsugictl trama use ~/dev/libtrama.so    # o una ruta
-kintsugictl trama reset                    # la de siempre: plugins/libtrama.so
-kintsugictl trama                          # la que se usa y las instaladas
+kintsugictl --use trama=trama-lite doc.trama   # solo esta vez (cualquier orden)
+KINTSUGI_USE=trama=trama-lite kintsugictl ...  # variable de entorno
+kintsugictl plugin use trama trama-lite        # se guarda en ~/.config/kintsugi/plugins.conf
+kintsugictl plugin use trama ~/dev/libtrama.so # o una ruta
+kintsugictl plugin reset trama                 # la de siempre: plugins/libtrama.so
+kintsugictl plugin trama                       # la que se usa y las instaladas
 ```
 
-Un nombre es `plugins/lib<nombre>.so`. `trama use` prueba la biblioteca
+Un nombre es `plugins/lib<nombre>.so`. `plugin use` prueba la biblioteca
 antes de guardarla. Para compilar otra variante, por ejemplo sin video:
 
 ```sh
 cmake -B out/build/lite -DTRAMA_PLUGIN_NAME=trama-lite -DTRAMA_WITH_VIDEO=OFF \
       -DTRAMA_VERSION=1.0.0-lite
 cmake --build out/build/lite --target trama
-cp out/build/lite/plugins/libtrama-lite.so out/build/release/plugins/
+cp out/build/lite/plugins/*trama-lite* out/build/release/plugins/
 ```
 
 El parser C (`src/markup_parser.c`) está generado desde `parser/markup_parser.y`; para regenerarlo, desde esta carpeta:
@@ -566,7 +545,7 @@ Los colores base son `canvas`, `text`, `muted`, `surface`, `primary`, `secondary
 
 **Tamaño de un `<text>`:** el de su texto, o el de `width` y `height` (`w-full h-full`). Dentro se coloca con `align` y `valign` (`text-center`, `justify-center`).
 
-**El texto siempre se lee.** Al dibujar, cada texto (también el de botones y campos) se compara con el fondo que tiene realmente detrás: el de su contenedor, mezclado con los de debajo si es transparente. Si el contraste es menor de 3:1 (por ejemplo `text-primary` sobre `bg-primary`, o el texto claro de un tema oscuro sobre `bg-warning`), se aclara u oscurece conservando su tono hasta llegar a 4,5:1. Lo hacen la ventana y TramaWeb (`trama_color_readable` en `theme.c`). La opacidad (`opacity`, `disabled`) se aplica después y no cuenta: un texto apagado a propósito puede quedar por debajo. Además, los presets cumplen unos mínimos que comprueba `TramaThemeTests`: texto sobre `canvas` y `surface` de 4,5:1, `muted` de 3:1 y `secondary` distinguible de `surface`.
+**El texto siempre se lee.** Al dibujar, cada texto (también el de botones y campos) se compara con el fondo que tiene realmente detrás: el de su contenedor, mezclado con los de debajo si es transparente. Si el contraste es menor de 3:1 (por ejemplo `text-primary` sobre `bg-primary`, o el texto claro de un tema oscuro sobre `bg-warning`), se aclara u oscurece conservando su tono hasta llegar a 4,5:1. Lo hacen la ventana y el navegador (`trama_color_readable` en `theme.c`). La opacidad (`opacity`, `disabled`) se aplica después y no cuenta: un texto apagado a propósito puede quedar por debajo. Además, los presets cumplen unos mínimos que comprueba `TramaThemeTests`: texto sobre `canvas` y `surface` de 4,5:1, `muted` de 3:1 y `secondary` distinguible de `surface`.
 
 El tema también puede definir la fuente y los tamaños predeterminados:
 

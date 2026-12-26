@@ -19,7 +19,7 @@ struct VM;
 enum { TK_ROUTE_MAX = 2048, TK_ROUTE_HISTORY = 200 };
 
 /** Al abrir la ventana: `fallback` (o NULL) es la ruta si nadie dio otra
- *  (TRAMA_ROUTE desde fuera, o trama.go antes de abrirla). */
+ *  (KINTSUGI_ROUTE desde fuera, o trama.go antes de abrirla). */
 bool     tk_route_open(struct VM* vm, const char* fallback, char* error, size_t error_size);
 /** {path, parts, query, text, back, forward}. */
 KValue   tk_route_value(struct VM* vm);

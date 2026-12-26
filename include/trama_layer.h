@@ -6,8 +6,9 @@
 //
 // Con una capa, la interfaz va a una textura transparente que solo se vuelve
 // a pintar cuando cambia, y cada frame se muestra: capa y encima interfaz.
-// Quien la pone no enlaza Trama: usa set_layer de trama_host.h, así que esta
-// cabecera no incluye nada de Trama. Los campos nuevos, siempre al final
+// Quien la pone no enlaza Trama: busca trama_set_layer en el plugin (con
+// plugin_autoload_symbol, del SDK de Kintsugi), así que esta cabecera no incluye
+// nada de Trama. Los campos nuevos, siempre al final
 // (`size` dice hasta dónde llega cada estructura).
 
 #include <stdbool.h>
@@ -29,9 +30,6 @@ typedef struct {
 /** Una función de OpenGL por su nombre, o NULL. */
 typedef void* (*TramaGlProc)(void* host, const char* name);
 
-/** Manda un trozo de lo que hay que pintar (copia los bytes). */
-typedef void (*TramaLayerSend)(void* host, const void* data, size_t length);
-
 typedef struct {
     uint32_t size;               // sizeof(TramaLayer) de quien la pone
     void*    self;
@@ -48,11 +46,13 @@ typedef struct {
     void (*key)(void* self, const char* name, bool down);
     /** Con el contexto todavía activo, si open fue bien. */
     void (*close)(void* self);
-    /** Opcional. La interfaz se enseña en otro sitio (una página del navegador):
-     *  en vez de open, draw y close, tras frame se llama a esta, que manda lo
-     *  que se pintaría a su otra mitad de allí. Trama no mira qué es. `all`:
-     *  allí no hay nada de antes (imágenes incluidas). */
-    void (*stream)(void* self, const TramaLayerFrame* frame, bool all, TramaLayerSend send, void* host);
 } TramaLayer;
+
+/** La siguiente ventana que abra este hilo (trama.window, trama.screen) lleva
+ *  `layer` debajo de la interfaz; NULL la quita si no se usó. false si esta
+ *  Trama no conoce ese tamaño de TramaLayer. `layer` tiene que durar hasta que
+ *  la ventana se cierre. */
+typedef bool (*TramaSetLayer)(const TramaLayer* layer);
+#define TRAMA_SET_LAYER_SYMBOL "trama_set_layer"
 
 #endif

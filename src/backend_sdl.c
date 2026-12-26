@@ -394,6 +394,7 @@ static void sdl_pointer(TramaBackend *backend, TramaPointerState *state) {
         if (sdl->pointer.holding) buttons |= SDL_BUTTON_LMASK;
     }
     state->left_down = (buttons & SDL_BUTTON_LMASK) != 0;
+    state->shift = (SDL_GetModState() & KMOD_SHIFT) != 0;
 }
 
 static void sdl_size(TramaBackend *backend, int *width, int *height, float *scale) {

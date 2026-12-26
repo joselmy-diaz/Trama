@@ -80,8 +80,11 @@ int trama_app_run(
     const char *font_path
 );
 
-/** El socket de TRAMA_REMOTE_FD (src/backend_remote.c), o -1. La primera vez lo
- *  toma: los programas que lance este ya no lo ven. */
-int trama_remote_socket(void);
+// El ratón en la ventana abierta (el del último frame) y si está pulsado el botón
+// izquierdo y Mayúsculas. false sin ventana.
+bool trama_app_pointer(int *x, int *y, bool *down, bool *shift);
+
+// Pone un texto en el portapapeles. false sin ventana o si no se pudo.
+bool trama_app_copy(const char *text);
 
 #endif

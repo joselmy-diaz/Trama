@@ -31,6 +31,8 @@ typedef struct {
     bool drew_something;           // el último frame no estaba vacío
     char clipboard[64];            // lo que la app copió
     bool closed;
+    const char *paste;             // lo que hay en el portapapeles; NULL: no se puede leer
+    bool fail_present;             // mostrar el frame falla
     TramaPage *page;
     // Fuente de menús: la ventana tiene Reset, una línea y Disabled; la
     // etiqueta "card", Open y Delete.
@@ -82,6 +84,8 @@ static int menu_row_y(int press_y, const bool *separators, int count, int row) {
 static const bool window_rows[] = { false, true, false };
 static const bool card_rows[] = { false, false };
 static int card_press_x, card_press_y;
+
+static char huge_text[TRAMA_PASTE_MAX_LENGTH + 10];
 
 static Fake *fake_of(TramaBackend *backend) { return (Fake *)backend; }
 
@@ -226,13 +230,48 @@ static void script(Fake *fake, int frame) {
             break;
         case 32:
             assert(strcmp(fake->clipboard, "hi!") == 0);
+            // Lo que no cabe en la variable (o no se puede leer) no entra ni cierra la ventana.
+            fake->paste = huge_text;
+            key(fake, TRAMA_KEY_V, "V", true);
+            break;
+        case 33:
+            assert(strcmp(value(fake, "name"), "hi!") == 0);
+            huge_text[300] = '\0';
+            key(fake, TRAMA_KEY_V, "V", true);
+            break;
+        case 34:
+            assert(strcmp(value(fake, "name"), "hi!") == 0);
+            fake->paste = NULL;
+            key(fake, TRAMA_KEY_V, "V", true);
+            break;
+        case 35: {   // con todo seleccionado, 200 letras caben y 200 más, no
+            TramaInput text = { .type = TRAMA_INPUT_TEXT };
+            memset(text.text, 'a', 25);
+            for (int i = 0; i < 8; i++) push(fake, text);
+            break;
+        }
+        case 36: {
+            assert(strlen(value(fake, "name")) == 200);
+            TramaInput text = { .type = TRAMA_INPUT_TEXT };
+            memset(text.text, 'b', 25);
+            for (int i = 0; i < 8; i++) push(fake, text);
+            break;
+        }
+        case 37: {
+            assert(strlen(value(fake, "name")) == 200);
+            TramaInput text = { .type = TRAMA_INPUT_TEXT, .text = "c" };   // y se sigue escribiendo
+            push(fake, text);
+            break;
+        }
+        case 38:
+            assert(strlen(value(fake, "name")) == 201);
             // La ventana cambia de tamaño y pasa a una pantalla HiDPI.
             fake->width = 400;
             fake->height = 300;
             fake->scale = 2.0f;
             push(fake, (TramaInput){ .type = TRAMA_INPUT_RESIZED });
             break;
-        case 34:
+        case 40:
             assert(fake->last_pixel_width == 800 && fake->last_pixel_height == 600);
             push(fake, (TramaInput){ .type = TRAMA_INPUT_QUIT });
             break;
@@ -275,6 +314,7 @@ static void fake_geometry(TramaBackend *backend, TramaFrameInfo *info) {
 static bool fake_present(TramaBackend *backend, const uint32_t *pixels, int pixel_width, int pixel_height,
                          const TramaRegion *changed) {
     Fake *fake = fake_of(backend);
+    if (fake->fail_present) return false;
     if (changed && (changed->width <= 0 || changed->height <= 0)) {
         fake->unchanged++;
         return true;
@@ -293,8 +333,8 @@ static bool fake_present(TramaBackend *backend, const uint32_t *pixels, int pixe
 }
 
 static char *fake_clipboard_get(TramaBackend *backend) {
-    (void)backend;
-    return strdup("!");
+    const char *text = fake_of(backend)->paste;
+    return text ? strdup(text) : NULL;
 }
 
 static bool fake_clipboard_set(TramaBackend *backend, const char *text) {
@@ -339,18 +379,25 @@ int main(void) {
     trama_page_document_source(&page, &source);
 
     Fake fake = { .base.ops = &fake_ops, .width = 320, .height = 200, .scale = 1.0f,
-                  .pointer = { .x = -1, .y = -1 }, .page = &page };
+                  .pointer = { .x = -1, .y = -1 }, .page = &page, .paste = "!" };
+    memset(huge_text, 'x', sizeof huge_text - 1);
     trama_page_scope(&page)->menu = (TramaMenuSource){ .self = &fake, .open = fake_menu_open,
                                                        .choose = fake_menu_choose };
     TramaWindowOptions options = { .size_provided = true, .width = 320, .height = 200 };
     int status = trama_app_run_with_backend(&source, &options, font, &fake.base);
     assert(status == 0);
-    assert(fake.frame == 35);              // llegó al final del guion
+    assert(fake.frame == 41);              // llegó al final del guion
     // El frame del cierre no se dibuja; los que no cambian nada no se muestran.
-    assert(fake.presents + fake.unchanged == 34);
+    assert(fake.presents + fake.unchanged == 40);
     assert(fake.presents > 0 && fake.unchanged > 0);
     assert(fake.drew_something);
     assert(fake.closed);
+
+    // Si no se puede dibujar, se sabe: no acaba con 0.
+    Fake broken = { .base.ops = &fake_ops, .width = 320, .height = 200, .scale = 1.0f, .fail_present = true,
+                    .page = &page };
+    assert(trama_app_run_with_backend(&source, &options, font, &broken.base) == 1);
+    assert(broken.closed && broken.frame == 1);
     trama_page_destroy(&page);
     printf("app_backend_test: ok\n");
     return 0;

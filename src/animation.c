@@ -158,40 +158,6 @@ static const float bezier_points[][4] = {
     [TRAMA_EASE_EMPHASIZED] = { 0.2f, 0.0f, 0.0f, 1.0f },
 };
 
-// El recorrido de un muelle (de 0 a 1, en su tiempo hasta quedarse quieto)
-// como linear() de CSS, con 32 puntos.
-static const char *spring_css(TramaEase ease) {
-    static char texts[3][640];
-    int index = ease - TRAMA_EASE_SPRING;
-    char *text = texts[index];
-    if (text[0]) return text;
-    float duration = TRAMA_SPRING_DEFAULT_MS / 1000.0f, bounce = trama_ease_bounce(ease);
-    float total = trama_spring_settle_time(duration, bounce);
-    size_t used = (size_t)snprintf(text, sizeof texts[0], "linear(0");
-    float x = 0.0f, v = 0.0f;
-    for (int i = 1; i <= 32; i++) {
-        trama_spring_step(&x, &v, 1.0f, total / 32.0f, duration, bounce);
-        if (used < sizeof texts[0]) {
-            used += (size_t)snprintf(text + used, sizeof texts[0] - used, i == 32 ? ",1)" : ",%.3f", x);
-        }
-    }
-    return text;
-}
-
-const char *trama_ease_css(TramaEase ease) {
-    switch (ease) {
-        case TRAMA_EASE_LINEAR: return "linear";
-        case TRAMA_EASE_IN: return "cubic-bezier(0.4,0,1,1)";
-        case TRAMA_EASE_OUT: return "cubic-bezier(0,0,0.2,1)";
-        case TRAMA_EASE_EMPHASIZED: return "cubic-bezier(0.2,0,0,1)";
-        case TRAMA_EASE_SPRING:
-        case TRAMA_EASE_SNAPPY:
-        case TRAMA_EASE_BOUNCY: return spring_css(ease);
-        case TRAMA_EASE_IN_OUT: break;
-    }
-    return "cubic-bezier(0.4,0,0.2,1)";
-}
-
 // Una coordenada de la curva de Bézier cúbica (0, p1, p2, 1) en s.
 static float bezier(float p1, float p2, float s) {
     float r = 1.0f - s;
@@ -243,29 +209,28 @@ float trama_ease_apply(TramaEase ease, float t) {
 }
 
 // ----------------------------------------------------------------- fotogramas clave
-// Las mismas que escribe TramaWeb en CSS (web_client.c y trama/, en KintsugiWed): si
-// cambia una, cambia allí también.
+// Las mismas, en CSS, en trama/src/render.js de KintsugiWed: si cambia una,
+// cambia allí también.
 
 static const struct {
     const char *name;
     float duration_ms;
     bool infinite;
-    const char *css_ease;
 } keyframes_info[TRAMA_KEYFRAMES_COUNT] = {
-    [TRAMA_KEYFRAMES_NONE] = { "none", 0.0f, false, "linear" },
-    [TRAMA_KEYFRAMES_SPIN] = { "spin", 1000.0f, true, "linear" },
-    [TRAMA_KEYFRAMES_PING] = { "ping", 1000.0f, true, "cubic-bezier(0,0,0.2,1)" },
-    [TRAMA_KEYFRAMES_PULSE] = { "pulse", 2000.0f, true, "cubic-bezier(0.4,0,0.6,1)" },
-    [TRAMA_KEYFRAMES_BOUNCE] = { "bounce", 1000.0f, true, "linear" },
-    [TRAMA_KEYFRAMES_WIGGLE] = { "wiggle", 1000.0f, true, "ease-in-out" },
-    [TRAMA_KEYFRAMES_FLOAT] = { "float", 3000.0f, true, "ease-in-out" },
-    [TRAMA_KEYFRAMES_FADE_IN] = { "fade-in", 300.0f, false, "cubic-bezier(0,0,0.2,1)" },
-    [TRAMA_KEYFRAMES_SLIDE_UP] = { "slide-up", 300.0f, false, "cubic-bezier(0,0,0.2,1)" },
-    [TRAMA_KEYFRAMES_SLIDE_DOWN] = { "slide-down", 300.0f, false, "cubic-bezier(0,0,0.2,1)" },
-    [TRAMA_KEYFRAMES_SLIDE_LEFT] = { "slide-left", 300.0f, false, "cubic-bezier(0,0,0.2,1)" },
-    [TRAMA_KEYFRAMES_SLIDE_RIGHT] = { "slide-right", 300.0f, false, "cubic-bezier(0,0,0.2,1)" },
-    [TRAMA_KEYFRAMES_ZOOM_IN] = { "zoom-in", 300.0f, false, "cubic-bezier(0,0,0.2,1)" },
-    [TRAMA_KEYFRAMES_SHAKE] = { "shake", 500.0f, false, "linear" },
+    [TRAMA_KEYFRAMES_NONE] = { "none", 0.0f, false },
+    [TRAMA_KEYFRAMES_SPIN] = { "spin", 1000.0f, true },
+    [TRAMA_KEYFRAMES_PING] = { "ping", 1000.0f, true },
+    [TRAMA_KEYFRAMES_PULSE] = { "pulse", 2000.0f, true },
+    [TRAMA_KEYFRAMES_BOUNCE] = { "bounce", 1000.0f, true },
+    [TRAMA_KEYFRAMES_WIGGLE] = { "wiggle", 1000.0f, true },
+    [TRAMA_KEYFRAMES_FLOAT] = { "float", 3000.0f, true },
+    [TRAMA_KEYFRAMES_FADE_IN] = { "fade-in", 300.0f, false },
+    [TRAMA_KEYFRAMES_SLIDE_UP] = { "slide-up", 300.0f, false },
+    [TRAMA_KEYFRAMES_SLIDE_DOWN] = { "slide-down", 300.0f, false },
+    [TRAMA_KEYFRAMES_SLIDE_LEFT] = { "slide-left", 300.0f, false },
+    [TRAMA_KEYFRAMES_SLIDE_RIGHT] = { "slide-right", 300.0f, false },
+    [TRAMA_KEYFRAMES_ZOOM_IN] = { "zoom-in", 300.0f, false },
+    [TRAMA_KEYFRAMES_SHAKE] = { "shake", 500.0f, false },
 };
 
 bool trama_keyframes_parse(const char *text, TramaKeyframes *keyframes) {
@@ -283,20 +248,12 @@ static bool keyframes_valid(TramaKeyframes keyframes) {
     return (unsigned)keyframes < TRAMA_KEYFRAMES_COUNT;
 }
 
-const char *trama_keyframes_name(TramaKeyframes keyframes) {
-    return keyframes_valid(keyframes) ? keyframes_info[keyframes].name : "none";
-}
-
 float trama_keyframes_duration_ms(TramaKeyframes keyframes) {
     return keyframes_valid(keyframes) ? keyframes_info[keyframes].duration_ms : 0.0f;
 }
 
 bool trama_keyframes_infinite(TramaKeyframes keyframes) {
     return keyframes_valid(keyframes) && keyframes_info[keyframes].infinite;
-}
-
-const char *trama_keyframes_css_ease(TramaKeyframes keyframes) {
-    return keyframes_valid(keyframes) ? keyframes_info[keyframes].css_ease : "linear";
 }
 
 static const float curve_out[4] = { 0.0f, 0.0f, 0.2f, 1.0f };          // Tailwind ease-out

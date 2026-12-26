@@ -189,7 +189,7 @@ static void set_entry(Routes* routes, const char* text, bool replace) {
     routes->version++;
 }
 
-// Una ruta de fuera (TRAMA_ROUTE, la opción route) en su forma única.
+// Una ruta de fuera (KINTSUGI_ROUTE, la opción route) en su forma única.
 static bool clean_route(const char* text, Writer* out, char* error, size_t error_size) {
     if (text[text[0] == '#'] != '/') {
         snprintf(error, error_size, "a route starts with \"/\", not \"%.80s\"", text);
@@ -211,14 +211,14 @@ static Routes* routes_of(struct VM* vm) {
         routes->entries[0] = strdup("/");
         routes->count = 1;
         // Se quita del entorno: no es para los programas que abra este.
-        const char* asked = getenv("TRAMA_ROUTE");
+        const char* asked = getenv("KINTSUGI_ROUTE");
         if (asked && *asked) {
             char error[160];
             Writer clean;
             routes->given = clean_route(asked, &clean, error, sizeof error);
             if (routes->given) set_entry(routes, clean.text, true);
-            else TK_ERROR("trama: TRAMA_ROUTE: %s\n", error);
-            unsetenv("TRAMA_ROUTE");
+            else TK_ERROR("trama: KINTSUGI_ROUTE: %s\n", error);
+            unsetenv("KINTSUGI_ROUTE");
         }
         routes->next = list;
         list = routes;

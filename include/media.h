@@ -3,10 +3,9 @@
 
 // Imágenes y videos de los documentos (<image>, <video>).
 //
-// page.c no sabe cómo se decodifican: usa un TramaMediaLoader. El de serie
-// (trama_media_default_loader) decodifica con ThorVG (PNG, JPEG, WebP, SVG)
-// y abre los videos con FFmpeg. TramaWeb pone uno que no decodifica nada: el
-// navegador carga los archivos.
+// page.c no sabe cómo se decodifican: usa un TramaMediaLoader
+// (trama_media_default_loader), que decodifica con ThorVG (PNG, JPEG, WebP, SVG)
+// y abre los videos con FFmpeg.
 
 #include "image.h"
 #include "markup.h"
@@ -16,7 +15,7 @@
 
 typedef struct TramaMediaLoader {
     // Carga el recurso de `node` (<image> o <video>) desde `path`, ya
-    // resuelto. *resource puede quedar en NULL si el anfitrión no lo necesita.
+    // resuelto.
     bool (*load)(
         const MarkupNode *node,
         const char *path,

@@ -1,0 +1,4 @@
+<ui>
+  <context/>
+  <outlet id="inner" src="general.trama"/>
+</ui>

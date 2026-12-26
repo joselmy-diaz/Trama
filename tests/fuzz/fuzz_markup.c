@@ -1,5 +1,5 @@
 // El marcado de Trama (.trama): parsear y validar. Llega de archivos que
-// cualquiera puede compartir y de TramaWeb.
+// cualquiera puede compartir.
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>

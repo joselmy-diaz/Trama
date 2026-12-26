@@ -72,7 +72,27 @@ static bool text_command_has_content(const Clay_RenderCommand *command, const ch
         memcmp(command->renderData.text.stringContents.chars, content, length) == 0;
 }
 
+// Dentro de un <outlet>, otro: al navegar en él se recorren sus páginas madre
+// (para no cargar una dentro de sí misma), que tienen que seguir ahí.
+static void test_nested_outlets(void) {
+    TramaPage page = { 0 };
+    char error[512] = { 0 };
+    bool changed = false;
+    assert(trama_page_load(&page, TRAMA_TEST_DIR "/embedded/outer.trama", error, sizeof(error)));
+    TramaPage *middle = page.views->active_page;
+    assert(middle->parent_page == &page);
+    assert(trama_action_execute(&middle->context, "navigate inner appearance.trama", error, sizeof(error)));
+    assert(trama_page_process_view_requests(&page, &changed, error, sizeof(error)) && changed);
+    assert(strcmp(trama_context_get(&middle->views->active_page->context, "name"), "Appearance") == 0);
+    // La página que contiene a todas: un ciclo, y lo dice.
+    assert(trama_action_execute(&middle->context, "navigate inner outer.trama", error, sizeof(error)));
+    assert(!trama_page_process_view_requests(&page, &changed, error, sizeof(error)));
+    assert(strstr(error, "cycle found"));
+    trama_page_destroy(&page);
+}
+
 int main(void) {
+    test_nested_outlets();
     TramaPage page = { 0 };
     char error[512] = { 0 };
 

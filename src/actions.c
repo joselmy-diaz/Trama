@@ -8,9 +8,16 @@
 #include <stdlib.h>
 #include <string.h>
 
+// Qué se hace con unas acciones. CHECK (al cargar) las evalúa con los valores
+// iniciales, sin efectos. SKIP, la rama que no toca de un `if`: solo se mira
+// que esté bien escrita y que sus variables existan, porque sus cuentas pueden
+// no valer (if (n != 0) { set x = 10 / n }).
+typedef enum { ACTION_RUN, ACTION_CHECK, ACTION_SKIP } ActionMode;
+
 typedef struct {
     const char *cursor;
     unsigned depth;
+    bool skip;   // los valores no importan: ACTION_SKIP
     TramaContext *context;
     char *error;
     size_t error_size;
@@ -181,6 +188,9 @@ static bool parse_factor(ExpressionParser *parser, double *value) {
                 } else if (!success && strcmp(stored, "false") == 0) {
                     *value = 0.0;
                     success = true;
+                } else if (!success && parser->skip) {
+                    *value = 0.0;
+                    success = true;
                 }
             } else if (strcmp(name, "true") == 0) {
                 *value = 1.0;
@@ -215,6 +225,10 @@ static bool parse_term(ExpressionParser *parser, double *value) {
         if (!parse_factor(parser, &rhs)) {
             return false;
         }
+        if (parser->skip) {
+            *value = 0.0;
+            continue;
+        }
         if (op == '/' && rhs == 0.0) {
             snprintf(parser->error, parser->error_size, "division por cero");
             return false;
@@ -243,6 +257,7 @@ static bool parse_expression(ExpressionParser *parser, double *value) {
             return false;
         }
         *value = op == '+' ? *value + rhs : *value - rhs;
+        if (parser->skip) *value = 0.0;
         if (!isfinite(*value)) {
             snprintf(parser->error, parser->error_size, "numeric result out of range");
             return false;
@@ -358,13 +373,22 @@ static bool read_page_path(
     return true;
 }
 
+// `set`, `toggle`, `inc` y `dec`: en una rama que no toca, la variable solo tiene que existir.
+static bool assign(TramaContext *context, const char *name, const char *value, ActionMode mode,
+                   char *error, size_t error_size) {
+    if (mode != ACTION_SKIP) return trama_context_set(context, name, value, error, error_size);
+    if (trama_context_get(context, name)) return true;
+    snprintf(error, error_size, "variable not declared: '%s'", name);
+    return false;
+}
+
 static bool execute_action_sequence(
     TramaContext *context,
     const char **cursor,
     bool stop_at_brace,
     char *error,
     size_t error_size,
-    bool dry_run
+    ActionMode mode
 ) {
     while (true) {
         skip_space(cursor);
@@ -391,6 +415,7 @@ static bool execute_action_sequence(
         if (strcmp(command, "if") == 0) {
             ExpressionParser parser = {
                 .cursor = *cursor,
+                .skip = mode == ACTION_SKIP,
                 .context = context,
                 .error = error,
                 .error_size = error_size
@@ -416,15 +441,13 @@ static bool execute_action_sequence(
             }
             *cursor = parser.cursor;
 
-            TramaContext then_context = *context;
-            TramaContext else_context = *context;
             if (!execute_action_sequence(
-                    &then_context,
+                    context,
                     cursor,
                     true,
                     error,
                     error_size,
-                    dry_run || !condition)) {
+                    condition ? mode : ACTION_SKIP)) {
                 return false;
             }
 
@@ -439,16 +462,15 @@ static bool execute_action_sequence(
                     return false;
                 }
                 if (!execute_action_sequence(
-                        &else_context,
+                        context,
                         cursor,
                         true,
                         error,
                         error_size,
-                        dry_run || condition)) {
+                        condition ? ACTION_SKIP : mode)) {
                     return false;
                 }
             }
-            *context = condition ? then_context : else_context;
         } else if (strcmp(command, "set") == 0) {
             char name[MARKUP_MAX_NAME_LENGTH];
             if (!read_identifier(cursor, name, sizeof(name))) {
@@ -477,6 +499,7 @@ static bool execute_action_sequence(
             } else {
                 ExpressionParser parser = {
                     .cursor = *cursor,
+                    .skip = mode == ACTION_SKIP,
                     .context = context,
                     .error = error,
                     .error_size = error_size
@@ -488,7 +511,7 @@ static bool execute_action_sequence(
                 *cursor = parser.cursor;
                 snprintf(value, sizeof(value), "%.15g", number);
             }
-            if (!trama_context_set(context, name, value, error, error_size)) {
+            if (!assign(context, name, value, mode, error, error_size)) {
                 return false;
             }
         } else if (strcmp(command, "toggle") == 0 ||
@@ -505,7 +528,9 @@ static bool execute_action_sequence(
                 return false;
             }
             char updated[TRAMA_CONTEXT_VALUE_LENGTH];
-            if (strcmp(command, "toggle") == 0) {
+            if (mode == ACTION_SKIP) {
+                updated[0] = '\0';
+            } else if (strcmp(command, "toggle") == 0) {
                 if (strcmp(current, "true") == 0) {
                     snprintf(updated, sizeof(updated), "false");
                 } else if (strcmp(current, "false") == 0) {
@@ -528,7 +553,7 @@ static bool execute_action_sequence(
                 }
                 snprintf(updated, sizeof(updated), "%.15g", number);
             }
-            if (!trama_context_set(context, name, updated, error, error_size)) {
+            if (!assign(context, name, updated, mode, error, error_size)) {
                 return false;
             }
         } else if (strcmp(command, "emit") == 0) {
@@ -551,7 +576,7 @@ static bool execute_action_sequence(
                 }
                 snprintf(value, sizeof(value), "%s", stored);
             }
-            if (!dry_run) {
+            if (mode == ACTION_RUN) {
                 printf("%s\n", value);
                 fflush(stdout);
             }
@@ -560,7 +585,7 @@ static bool execute_action_sequence(
             if (!read_page_path(cursor, path, sizeof(path), command, error, error_size)) {
                 return false;
             }
-            if (!dry_run) {
+            if (mode == ACTION_RUN) {
                 context->render_requested = true;
                 snprintf(context->render_path, sizeof(context->render_path), "%s", path);
             }
@@ -587,7 +612,7 @@ static bool execute_action_sequence(
                 snprintf(error, error_size, "expected an element id after 'replay'");
                 return false;
             }
-            if (!dry_run) trama_animation_replay(id);
+            if (mode == ACTION_RUN) trama_animation_replay(id);
         } else if (strcmp(command, "navigate") == 0) {
             char view_id[MARKUP_MAX_NAME_LENGTH];
             char path[MARKUP_MAX_VALUE_LENGTH];
@@ -598,7 +623,7 @@ static bool execute_action_sequence(
             if (!read_page_path(cursor, path, sizeof(path), command, error, error_size)) {
                 return false;
             }
-            if (!dry_run) {
+            if (mode == ACTION_RUN) {
                 context->view_requested = true;
                 snprintf(context->view_id, sizeof(context->view_id), "%s", view_id);
                 snprintf(context->view_path, sizeof(context->view_path), "%s", path);
@@ -627,10 +652,10 @@ static bool execute_action(
     const char *source,
     char *error,
     size_t error_size,
-    bool dry_run
+    ActionMode mode
 ) {
     const char *cursor = source;
-    return execute_action_sequence(context, &cursor, false, error, error_size, dry_run);
+    return execute_action_sequence(context, &cursor, false, error, error_size, mode);
 }
 
 bool trama_action_execute(
@@ -639,7 +664,7 @@ bool trama_action_execute(
     char *error,
     size_t error_size
 ) {
-    return execute_action(context, source, error, error_size, false);
+    return execute_action(context, source, error, error_size, ACTION_RUN);
 }
 
 static bool validate_action_source(
@@ -650,7 +675,7 @@ static bool validate_action_source(
     size_t error_size
 ) {
     TramaContext test_context = *context;
-    if (execute_action(&test_context, source, error, error_size, true)) {
+    if (execute_action(&test_context, source, error, error_size, ACTION_CHECK)) {
         return true;
     }
 

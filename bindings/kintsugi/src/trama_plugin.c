@@ -25,7 +25,6 @@
 
 #include "ui.h"
 #include "tk_error.h"
-#include "tk_remote.h"
 #include "kintsugi_sdk.h"
 
 #include "animation.h"
@@ -47,8 +46,8 @@
 #include <string.h>
 
 KFN_PLUGIN_NAME("trama");
-KFN_PLUGIN_VERSION("0.1.0");
-KFN_PLUGIN_DESC("Declarative interfaces with Trama: markup in scripts, windows and state");
+KFN_PLUGIN_VERSION(TRAMA_VERSION);
+KFN_PLUGIN_DESC("Declarative interfaces: markup in scripts, windows and state (" TRAMA_FEATURES ")");
 
 static const char* script_path(KContext* ctx) {
     const char* path = kvm_script_path(kctx_vm(ctx));
@@ -149,6 +148,7 @@ static void frame_hook(void* self, const TramaFrameInfo* info) {
 static KValue open_view(KContext* ctx, KValue args, bool screen, const char* name) {
     KValue view = kfn_arg(args, 0);
     KValue options = kfn_arg(args, 1);
+    tk_host_run_environment();
     const TramaLayer* layer = tk_host_take_layer();   // también si falla: es solo de esta ventana
 
     char error[512] = { 0 };
@@ -254,7 +254,7 @@ static KValue open_view(KContext* ctx, KValue args, bool screen, const char* nam
         if (!window.window_class) window.window_class = "kintsugi-widget";
     }
     // Una app instalada: la clase de su entrada del menú (la pone kintsugictl).
-    if (!window.window_class) window.window_class = getenv("TRAMA_CLASS");
+    if (!window.window_class) window.window_class = getenv("KINTSUGI_WINDOW_CLASS");
     // menu: opciones del clic derecho (lista o función que la devuelve).
     KValue menu = option(options, "menu", NULL);
     if (!kv_is_null(menu) && !dc_is_array(menu) && !vm_is_callable(menu)) {
@@ -265,15 +265,7 @@ static KValue open_view(KContext* ctx, KValue args, bool screen, const char* nam
     tk_view_set_menu(tk_view, menu);
     TramaDocumentSource source;
     tk_view_source(tk_view, &source);
-    // Una capa (un juego) que no sabe mandar lo que pinta solo tiene píxeles.
-    int result;
-    if (tk_remote_shows(layer) && tk_remote_wanted()) {
-        result = tk_remote_run(kctx_vm(ctx), tk_view, &window);
-    } else {
-        void* under = tk_remote_leave();
-        result = trama_app_run(&source, &window, font);
-        tk_remote_back(under);
-    }
+    int result = trama_app_run(&source, &window, font);
     tk_view_destroy(tk_view);
     return result == 0 ? KV_TRUE : KV_FALSE;
 }
@@ -390,14 +382,44 @@ KFN_FUN(trama_measure) {
     float width, height;
     bool mono = font && strcmp(font, "mono") == 0;
     if (size < 1 || size > 1000 ||
-        (!tk_remote_measure(dc_string_chars(text), size, mono, &width, &height) &&
-         !trama_ui_measure_text(dc_string_chars(text), dc_string_len(text), (uint16_t)size, mono, &width, &height))) {
+        !trama_ui_measure_text(dc_string_chars(text), dc_string_len(text), (uint16_t)size, mono, &width, &height)) {
         return KV_NULL;
     }
     KValue result = dc_tree_new();
     put_number(result, "width", width);
     put_number(result, "height", height);
     return result;
+}
+
+KFN_DESC(trama_mouse) {
+    return "Where the mouse is in the open window: {x, y, down, shift} (down: the left button; shift: the key), "
+           "or null without a window";
+}
+KFN_FUN(trama_mouse) {
+    (void)self;
+    (void)ctx;
+    (void)args;
+    int x, y;
+    bool down, shift;
+    if (!trama_app_pointer(&x, &y, &down, &shift)) return KV_NULL;
+    KValue result = dc_tree_new();
+    put_number(result, "x", x);
+    put_number(result, "y", y);
+    dc_dict_put(result, "down", down ? KV_TRUE : KV_FALSE);
+    dc_dict_put(result, "shift", shift ? KV_TRUE : KV_FALSE);
+    return result;
+}
+
+KFN_DESC(trama_copy) { return "Puts a text in the clipboard, with a window open: copy(text) gives true if it could"; }
+KFN_FUN(trama_copy) {
+    (void)self;
+    (void)ctx;
+    KValue text = kfn_arg(args, 0);
+    if (!dc_is_string(text)) {
+        TK_ERROR("trama.copy: the argument must be a text\n");
+        return KV_FALSE;
+    }
+    return trama_app_copy(dc_string_chars(text)) ? KV_TRUE : KV_FALSE;
 }
 
 KFN_DESC(trama_replay) {
@@ -412,7 +434,7 @@ KFN_FUN(trama_replay) {
         TK_ERROR("trama.replay: usage: trama.replay(\"id\")\n");
         return KV_FALSE;
     }
-    if (!tk_remote_replay(dc_string_chars(id))) trama_animation_replay(dc_string_chars(id));
+    trama_animation_replay(dc_string_chars(id));
     return KV_TRUE;
 }
 

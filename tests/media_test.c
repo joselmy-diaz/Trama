@@ -78,30 +78,6 @@ static void test_bad_media(void) {
     trama_page_destroy(&page);
 }
 
-// Un cargador que no decodifica nada (como el de TramaWeb).
-static int fake_loads = 0;
-static bool fake_load(const MarkupNode *node, const char *path, TramaImageResource **out,
-                      char *error, size_t error_size) {
-    (void)node;
-    (void)error;
-    (void)error_size;
-    assert(strstr(path, TRAMA_TEST_DIR) == path);
-    fake_loads++;
-    *out = NULL;
-    return true;
-}
-
-static void test_custom_loader(void) {
-    static const TramaMediaLoader loader = { .load = fake_load, .release = NULL };
-    trama_page_set_media_loader(&loader);
-    char error[512] = { 0 };
-    TramaPage page = { 0 };
-    assert(trama_page_load(&page, TRAMA_TEST_DIR "/video_test.trama", error, sizeof(error)));
-    assert(fake_loads == 2);
-    trama_page_destroy(&page);
-    trama_page_set_media_loader(NULL);
-}
-
 static void test_video_page(void) {
     char error[512] = { 0 };
     TramaPage page = { 0 };
@@ -190,7 +166,6 @@ int main(void) {
     test_formats();
     test_image_page();
     test_bad_media();
-    test_custom_loader();
     test_video_page();
     puts("media tests passed");
     return 0;

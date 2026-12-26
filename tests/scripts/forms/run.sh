@@ -28,14 +28,15 @@ out=$(TRAMA_INPUT="$SRC/events.txt" TRAMA_FRAMES=16 "$CTL" "$SRC/events.pz" 2>&1
 echo "$out"
 check "onwheel y onkey dicen cuánto y qué se pegó" 'echo "$out" | grep -qx "wheel 0 -2; paste copied true"'
 check "trama.measure mide con la ventana abierta" 'echo "$out" | grep -qx "measure true true true true"'
+check "trama.mouse y trama.copy, solo con la ventana abierta" 'echo "$out" | grep -qx "mouse 60 14 false true true"'
 out=$(TRAMA_INPUT="$SRC/routes.txt" TRAMA_FRAMES=36 "$CTL" "$SRC/routes.pz" 2>&1)
 echo "$out"
 check "rutas: onroute, redirección y Alt con las flechas" \
     '[ "$out" = "/start /notes/7 note 7 /start /notes/7 /old /new /notes/7" ]'
-out=$(TRAMA_FRAMES=3 "$CTL" "$SRC/routes.pz#/notes/a%20b?x=1" 2>&1; TRAMA_ROUTE=/old TRAMA_FRAMES=3 "$CTL" "$SRC/routes.pz" 2>&1; TRAMA_ROUTE=bad TRAMA_FRAMES=3 "$CTL" "$SRC/routes.pz" 2>&1)
+out=$(TRAMA_FRAMES=3 "$CTL" "$SRC/routes.pz#/notes/a%20b?x=1" 2>&1; KINTSUGI_ROUTE=/old TRAMA_FRAMES=3 "$CTL" "$SRC/routes.pz" 2>&1; KINTSUGI_ROUTE=bad TRAMA_FRAMES=3 "$CTL" "$SRC/routes.pz" 2>&1)
 echo "$out"
 check "rutas: la que dan desde fuera gana a la de la ventana" 'echo "$out" | grep -qxF "/notes/a%20b?x=1" && echo "$out" | grep -qx "/old /new"'
-check "rutas: una que no vale avisa y se abre la de siempre" 'echo "$out" | grep -q "TRAMA_ROUTE: a route starts" && echo "$out" | grep -qx "/start"'
+check "rutas: una que no vale avisa y se abre la de siempre" 'echo "$out" | grep -q "KINTSUGI_ROUTE: a route starts" && echo "$out" | grep -qx "/start"'
 out=$(TRAMA_INPUT="$SRC/long-text.txt" TRAMA_FRAMES=24 "$CTL" "$SRC/long-text.pz" 2>&1)
 echo "$out"
 check "un texto largo no se corta" 'echo "$out" | grep -qx "long 2293 true"'

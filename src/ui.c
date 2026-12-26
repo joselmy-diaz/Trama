@@ -22,6 +22,7 @@ static const TramaEventState *frame_events;
 #define TRAMA_MAX_LAYOUT_ELEMENTS 65536
 static void *clay_memory;
 static char focused_input[MARKUP_MAX_VALUE_LENGTH];
+static bool edit_rejected;                    // lo último que se escribió en el campo con foco no cabía
 static bool input_changed;                    // el campo con foco cambió en este fotograma (onChange)
 static const char *field_value;               // lo que ve onChange u onSubmit mientras se atiende
 // El foco con el tabulador: los campos y botones del último fotograma, en
@@ -213,6 +214,7 @@ static void clear_input_focus(void) {
     focused_input_multiline = false;
     focused_input_spec = (TramaInputSpec){ 0 };
     number_draft.active = false;
+    edit_rejected = false;
     input_selection_anchor = 0;
     input_selection_caret = 0;
     input_horizontal_offset = 0.0f;
@@ -513,6 +515,13 @@ static bool store_focused_text(TramaScope *scope, const char *text, char *error,
     return true;
 }
 
+// Lo que no cabe no entra, ni un trozo: el campo sigue como estaba, con el borde
+// de error hasta el siguiente cambio, y el motivo sale una vez por stderr.
+static void reject_edit(const char *reason) {
+    if (!edit_rejected) fprintf(stderr, "Not entered: %s\n", reason);
+    edit_rejected = focused_input[0] != '\0';
+}
+
 // Texto de la variable del campo con foco, o NULL (con el error) si no existe.
 static const char *focused_value(TramaScope *scope, char *error, size_t error_size) {
     const char *value = focused_text(scope);
@@ -558,9 +567,12 @@ static bool replace_input_selection(
     }
     bool stored = store_focused_text(scope, updated, error, error_size);
     free(updated);
-    if (!stored) {
-        return false;
+    if (!stored) {   // p. ej., una variable de <context> no tiene sitio para tanto
+        reject_edit(error);
+        if (error_size) error[0] = '\0';
+        return true;
     }
+    edit_rejected = false;
     input_selection_anchor = caret;
     input_selection_caret = input_selection_anchor;
     return true;
@@ -682,10 +694,7 @@ static bool process_input_events(
     char *error,
     size_t error_size
 ) {
-    if (events->input_error[0]) {
-        snprintf(error, error_size, "%s", events->input_error);
-        return false;
-    }
+    if (events->input_error[0]) reject_edit(events->input_error);
     if (focused_input[0] == '\0') {
         return true;
     }
@@ -1146,6 +1155,7 @@ static void focus_input(const MarkupNode *node, TramaScope *scope, const char *v
         input_horizontal_offset = 0.0f;
         input_vertical_offset = 0.0f;
         number_draft.active = false;
+        edit_rejected = false;
     }
     snprintf(focused_input, sizeof(focused_input), "%s", markup_get_attribute(node, "bind"));
     focused_input_scope = scope;
@@ -3436,7 +3446,7 @@ static void apply_border(const MarkupNode *node, const ElementKind *k, Clay_Elem
         }
     }
     if (field_focus) {
-        if (!color_text) target = theme->input_border_focused;
+        if (!color_text) target = k->input && edit_rejected ? theme->danger : theme->input_border_focused;
         if (!width_text && !ui_style_attribute(node, "border-width")) width = 2.0f;
     } else {
         color_text = motion_state_value(node, m, "border");

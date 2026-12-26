@@ -76,7 +76,7 @@ bool trama_theme_resolve_color(const char *name, Clay_Color *color);
 /**
  * Legibilidad: un texto con menos contraste que TRAMA_MIN_CONTRAST con su
  * fondo se aclara u oscurece (conservando el tono) hasta
- * TRAMA_READABLE_CONTRAST. Lo usan la ventana y TramaWeb para todo texto.
+ * TRAMA_READABLE_CONTRAST. Lo usa la ventana para todo texto.
  */
 #define TRAMA_MIN_CONTRAST 3.0f
 #define TRAMA_READABLE_CONTRAST 4.5f

@@ -1,5 +1,0 @@
-// !# import "tramaweb": el código usa trama.*, pero el programa pide la
-// Trama del navegador (PLUGINS_DIR/libtramaweb.so, proyecto aparte).
-!# import "tramaweb"
-var ok = trama.window != null;
-console.log("trama:", ok);
