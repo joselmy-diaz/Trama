@@ -75,7 +75,6 @@ KValue tk_event_new(const char* name, const char* id) {
     KValue event = dc_tree_new();
     KValue text = dc_string_new(name);
     dc_dict_put(event, "event", text);
-    dc_dict_put(event, "evento", text);   // el nombre de antes
     dc_release(text);
     if (id && *id) {
         text = dc_string_new(id);

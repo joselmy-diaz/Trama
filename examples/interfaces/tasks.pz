@@ -70,4 +70,4 @@ function avisar(nuevo, anterior) {
 
 trama.watch("hechas", avisar);
 
-// trama.window(App, {titulo: "Tareas", ancho: 520, alto: 480});
+// trama.window(App, {title: "Tareas", width: 520, height: 480});

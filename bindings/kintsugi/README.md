@@ -195,7 +195,7 @@ Eventos: `onClick={funcion}`, `onClick="nombreDeFuncion"` o una flecha que
 recuerda los valores del componente: `onClick={() => global.borrar(indice)}`,
 `onClick={() => { filtro = valor; }}` (un closure: ver
 `docs/lenguaje.md`). La función recibe
-`{evento: "onClick", id: "..."}`, que puede ignorar.
+`{event: "onClick", id: "..."}`, que puede ignorar.
 
 Un manejador puede usar `await` (`await wait(1)`, `await open_file(...)`)
 sin congelar la ventana: se llama con `vm_call_task`, que lo para en el

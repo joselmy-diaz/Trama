@@ -10,6 +10,9 @@ out=$(TRAMA_INPUT="$SRC/keys.txt" TRAMA_FRAMES=32 "$CTL" "$SRC/form.pz" 2>&1)
 echo "$out"
 check "tabulador, Intro, onChange y onSubmit" 'echo "$out" | grep -qx "close; change Bob; submit Bob; save Bob"'
 check "bind escribe en los objetos" 'echo "$out" | grep -qxF "{address: {city: Lima}, name: Bob} [{title: first}, {title: X}]"'
+printf '!# import "trama"\ntrama.window(() => <ui/>, {titulo: "a", title: "b", frames: 1});\n' > "${TMPDIR:-/tmp}/options.$$.pz"
+out=$("$CTL" "${TMPDIR:-/tmp}/options.$$.pz" 2>&1); rm -f "${TMPDIR:-/tmp}/options.$$.pz"
+check "una opción que no existe se dice" '[ "$(echo "$out" | grep -c "unknown option")" = 1 ] && echo "$out" | grep -q "trama.window: unknown option \"titulo\""'
 out=$("$CTL" "$SRC/many.pz" 2>&1)
 check "9000 elementos" '[ "$out" = "shown 3000" ]'
 out=$("$CTL" "$SRC/many-clips.pz" 2>&1)

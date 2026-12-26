@@ -33,7 +33,7 @@ void           tk_events_set_document(TkEvents* events, const struct TkDocument*
 TramaEventSink tk_events_sink(TkEvents* events);
 /** Llama a `fn` con `event` (prestado) como un manejador: si hace await, sigue en otro frame. */
 void           tk_events_call(TkEvents* events, KValue fn, KValue event);
-/** El objeto que recibe un manejador: {event, evento (el nombre de antes), id}
+/** El objeto que recibe un manejador: {event, id}
  *  (sin id si es NULL o vacío). Referencia nueva. */
 KValue         tk_event_new(const char* name, const char* id);
 /** onChange y onSubmit: value (lo que tiene el campo, con su tipo) y valid. */

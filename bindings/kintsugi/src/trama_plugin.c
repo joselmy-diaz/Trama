@@ -6,7 +6,7 @@
 //           <button onClick={sumar}>Sumar</button>
 //       </column>;
 //   }
-//   trama.window(Contador, {titulo: "Demo"});
+//   trama.window(Contador, {title: "Demo"});
 //
 // Funciones:
 //   trama.element(etiqueta, atributos, hijos)  en lo que se compila el marcado
@@ -94,23 +94,32 @@ KFN_FUN(trama_element) {
     return node;
 }
 
-// Opción por su nombre en inglés o, si no está, por su alias en español
-// (titulo, ancho, alto, tema, captura).
-static KValue option(KValue options, const char* name, const char* alias) {
-    if (!dc_is_dict(options)) return KV_NULL;
-    KValue v = dc_dict_get(options, name);
-    if (kv_is_null(v) && alias) v = dc_dict_get(options, alias);
-    return v;
+static KValue option(KValue options, const char* name) {
+    return dc_is_dict(options) ? dc_dict_get(options, name) : KV_NULL;
 }
 
-static int option_int(KValue options, const char* name, const char* alias, int fallback) {
-    KValue v = option(options, name, alias);
+static int option_int(KValue options, const char* name, int fallback) {
+    KValue v = option(options, name);
     return kv_is_number(v) ? kv_value_to_int(v) : fallback;
 }
 
-static const char* option_text(KValue options, const char* name, const char* alias) {
-    KValue v = option(options, name, alias);
+static const char* option_text(KValue options, const char* name) {
+    KValue v = option(options, name);
     return dc_is_string(v) ? dc_string_chars(v) : NULL;
+}
+
+// Una opción que no existe se dice (la ventana se abre sin ella). La VM web
+// lleva la misma lista: KintsugiWed/trama/src/index.js.
+static bool known_option(const char* key, KValue value, void* window) {
+    static const char* const names[] = {
+        "title", "width", "height", "x", "y", "theme", "frames", "capture", "max_fps", "fps", "vsync", "driver",
+        "values", "onframe", "route", "onroute", "class", "widget", "transparent", "menu",
+    };
+    (void)value;
+    for (size_t i = 0; i < sizeof names / sizeof *names; i++)
+        if (strcmp(names[i], key) == 0) return true;
+    TK_ERROR("%s: unknown option \"%s\"\n", (const char*)window, key);
+    return true;
 }
 
 // onframe: una función del script a la que se llama en cada frame con la
@@ -152,8 +161,10 @@ static KValue open_view(KContext* ctx, KValue args, bool screen, const char* nam
     const TramaLayer* layer = tk_host_take_layer();   // también si falla: es solo de esta ventana
 
     char error[512] = { 0 };
+    // Con una capa abre la ventana otro plugin (Karakuri), que pasa también sus opciones.
+    if (!layer && dc_is_dict(options)) dc_dict_foreach(options, known_option, (void*)name);
     // El tema que pide la app (un preset o un archivo); el del usuario va encima.
-    if (!trama_theme_load_layers(option_text(options, "theme", "tema"), NULL, error, sizeof error)) {
+    if (!trama_theme_load_layers(option_text(options, "theme"), NULL, error, sizeof error)) {
         TK_ERROR("%s: %s\n", name, error);
         return KV_FALSE;
     }
@@ -163,11 +174,11 @@ static KValue open_view(KContext* ctx, KValue args, bool screen, const char* nam
         return KV_FALSE;
     }
     // route: por dónde empieza si no la dan desde fuera. onroute: al cambiar.
-    if (!tk_route_open(kctx_vm(ctx), option_text(options, "route", NULL), error, sizeof error)) {
+    if (!tk_route_open(kctx_vm(ctx), option_text(options, "route"), error, sizeof error)) {
         TK_ERROR("%s: route: %s\n", name, error);
         return KV_FALSE;
     }
-    KValue onroute = option(options, "onroute", NULL);
+    KValue onroute = option(options, "onroute");
     if (!kv_is_null(onroute) && !vm_is_callable(onroute)) {
         TK_ERROR("%s: onroute must be a function\n", name);
         return KV_FALSE;
@@ -175,7 +186,7 @@ static KValue open_view(KContext* ctx, KValue args, bool screen, const char* nam
     // trama.window("app.trama"): una página .trama que usa lo del programa.
     KValue page = KV_NULL;
     if (dc_is_string(view)) {
-        page = tk_page_view(view, option(options, "values", NULL), script_path(ctx), error, sizeof error);
+        page = tk_page_view(view, option(options, "values"), script_path(ctx), error, sizeof error);
         if (kv_is_null(page)) {
             TK_ERROR("%s: %s\n", name, error);
             return KV_FALSE;
@@ -190,44 +201,44 @@ static KValue open_view(KContext* ctx, KValue args, bool screen, const char* nam
     }
 
     TramaWindowOptions window = {
-        .title = option_text(options, "title", "titulo"),
-        .max_frames = (unsigned long)option_int(options, "frames", NULL, 0),
-        .capture_path = option_text(options, "capture", "captura"),
+        .title = option_text(options, "title"),
+        .max_frames = (unsigned long)option_int(options, "frames", 0),
+        .capture_path = option_text(options, "capture"),
         .fullscreen = screen,
-        .show_fps = kv_is_true(option(options, "fps", NULL)),   // visor de fotogramas (también F3)
+        .show_fps = kv_is_true(option(options, "fps")),   // visor de fotogramas (también F3)
     };
     window.layer = layer;
-    KValue vsync = option(options, "vsync", NULL);
+    KValue vsync = option(options, "vsync");
     window.no_vsync = !kv_is_null(vsync) && !kv_is_true(vsync);
-    KValue max_fps = option(options, "max_fps", NULL);   // límite de fotogramas por segundo
+    KValue max_fps = option(options, "max_fps");   // límite de fotogramas por segundo
     if (kv_is_number(max_fps)) window.max_fps = kv_to_number(max_fps);
     if (screen) {
         // driver: "auto" (o sin dar) elige KMS/DRM si no hay escritorio.
-        const char* driver = option_text(options, "driver", NULL);
+        const char* driver = option_text(options, "driver");
         window.video_driver = (!driver || strcmp(driver, "auto") == 0) ? trama_app_screen_driver() : driver;
         LOG_INFO("%s: %s", name, window.video_driver && strcmp(window.video_driver, "kmsdrm") == 0
                      ? "no desktop: drawing on the screen with KMS/DRM (Ctrl+Q closes)"
                      : "full screen (Ctrl+Q closes)");
     }
-    window.transparent = !screen && kv_is_true(option(options, "transparent", NULL));
+    window.transparent = !screen && kv_is_true(option(options, "transparent"));
     // Sin opciones en el script, el entorno puede pedir N frames y una
     // captura (pruebas y documentación: TRAMA_FRAMES=3 TRAMA_CAPTURE=a.png).
     const char* env_frames = getenv("TRAMA_FRAMES");
     if (!window.max_frames && env_frames) window.max_frames = strtoul(env_frames, NULL, 10);
     if (!window.capture_path) window.capture_path = getenv("TRAMA_CAPTURE");
-    int width = option_int(options, "width", "ancho", 0), height = option_int(options, "height", "alto", 0);
+    int width = option_int(options, "width", 0), height = option_int(options, "height", 0);
     if (!screen && width > 0 && height > 0) {
         window.size_provided = true;
         window.width = width;
         window.height = height;
     }
-    KValue x = option(options, "x", NULL), y = option(options, "y", NULL);
+    KValue x = option(options, "x"), y = option(options, "y");
     if (!screen && kv_is_number(x) && kv_is_number(y)) {
         window.position_provided = true;
         window.x = kv_value_to_int(x);
         window.y = kv_value_to_int(y);
     }
-    FrameHook hook = { .vm = kctx_vm(ctx), .fn = option(options, "onframe", NULL) };
+    FrameHook hook = { .vm = kctx_vm(ctx), .fn = option(options, "onframe") };
     if (vm_is_callable(hook.fn)) {
         window.on_frame = frame_hook;
         window.on_frame_self = &hook;
@@ -236,27 +247,27 @@ static KValue open_view(KContext* ctx, KValue args, bool screen, const char* nam
     if (window.position_provided) window.needs_desktop_position = true;
     // widget: true, o {anchor: "top right", margin: 20}. class: la clase
     // de la ventana (con widget, "kintsugi-widget" si no se da).
-    window.window_class = option_text(options, "class", NULL);
-    KValue widget = option(options, "widget", NULL);
+    window.window_class = option_text(options, "class");
+    KValue widget = option(options, "widget");
     if (!screen && (kv_is_true(widget) || dc_is_dict(widget))) {
         window.widget = true;
         window.widget_anchor = TRAMA_ANCHOR_TOP | TRAMA_ANCHOR_RIGHT;
         window.widget_margin = 20;
         if (dc_is_dict(widget)) {
-            const char* anchor = option_text(widget, "anchor", NULL);
+            const char* anchor = option_text(widget, "anchor");
             if (anchor && !trama_hypr_parse_anchor(anchor, &window.widget_anchor)) {
                 TK_ERROR("%s: widget.anchor: '%s' (use top, bottom, left, right or center)\n", name, anchor);
                 tk_view_destroy(tk_view);
                 return KV_FALSE;
             }
-            window.widget_margin = option_int(widget, "margin", NULL, 20);
+            window.widget_margin = option_int(widget, "margin", 20);
         }
         if (!window.window_class) window.window_class = "kintsugi-widget";
     }
     // Una app instalada: la clase de su entrada del menú (la pone kintsugictl).
     if (!window.window_class) window.window_class = getenv("KINTSUGI_WINDOW_CLASS");
     // menu: opciones del clic derecho (lista o función que la devuelve).
-    KValue menu = option(options, "menu", NULL);
+    KValue menu = option(options, "menu");
     if (!kv_is_null(menu) && !dc_is_array(menu) && !vm_is_callable(menu)) {
         TK_ERROR("%s: menu must be a list of options or a function that returns one\n", name);
         tk_view_destroy(tk_view);
@@ -377,8 +388,8 @@ KFN_FUN(trama_measure) {
         TK_ERROR("trama.measure: the first argument must be a text\n");
         return KV_NULL;
     }
-    int size = option_int(options, "size", NULL, 16);
-    const char* font = option_text(options, "font", NULL);
+    int size = option_int(options, "size", 16);
+    const char* font = option_text(options, "font");
     float width, height;
     bool mono = font && strcmp(font, "mono") == 0;
     if (size < 1 || size > 1000 ||
