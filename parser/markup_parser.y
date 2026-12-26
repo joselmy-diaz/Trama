@@ -14,7 +14,7 @@
     }
 }
 %stack_overflow {
-    markup_set_error(document, 0, "documento demasiado anidado");
+    markup_set_error(document, 0, "document nested too deeply");
 }
 
 %type nodes {MarkupNode *}

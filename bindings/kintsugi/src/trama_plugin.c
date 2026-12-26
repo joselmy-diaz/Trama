@@ -370,7 +370,7 @@ KFN_FUN(trama_watch) {
     (void)self;
     KValue name = kfn_arg(args, 0), fn = kfn_arg(args, 1);
     if (!dc_is_string(name) || !vm_is_callable(fn)) {
-        TK_ERROR("trama.watch: uso: trama.watch(\"variable\", funcion)\n");
+        TK_ERROR("trama.watch: usage: trama.watch(\"variable\", function)\n");
         return KV_FALSE;
     }
     return tk_watch_add(kctx_vm(ctx), dc_string_chars(name), fn) ? KV_TRUE : KV_FALSE;
@@ -454,7 +454,7 @@ KFN_FUN(trama_each) {
     (void)self;
     KValue list = kfn_arg(args, 0), component = kfn_arg(args, 1);
     if (!dc_is_array(list) || !vm_is_callable(component)) {
-        TK_ERROR("trama.each: uso: trama.each(lista, componente)\n");
+        TK_ERROR("trama.each: usage: trama.each(list, component)\n");
         return KV_NULL;
     }
     uint32_t n = dc_array_len(list);

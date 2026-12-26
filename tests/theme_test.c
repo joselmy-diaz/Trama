@@ -3,9 +3,11 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 int main(void) {
-    const char *path = "/tmp/trama-theme-test.conf";
+    char path[64];   // propio: puede haber dos suites a la vez
+    snprintf(path, sizeof path, "/tmp/trama-theme-test-%ld.conf", (long)getpid());
     FILE *file = fopen(path, "w");
     assert(file);
     fputs(

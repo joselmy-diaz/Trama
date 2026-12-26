@@ -127,7 +127,7 @@ bool trama_context_initialize(
         return true;
     }
     if (context_node->attribute_count > TRAMA_CONTEXT_MAX_VARIABLES) {
-        snprintf(error, error_size, "demasiadas variables en <context>");
+        snprintf(error, error_size, "too many variables in <context>");
         return false;
     }
     for (size_t i = 0; i < context_node->attribute_count; i++) {
@@ -155,7 +155,7 @@ static bool parse_factor(ActionParser *parser, double *value) {
     skip_space(&parser->cursor);
     if (++parser->depth > 32) {
         parser->depth--;
-        fail(parser, "expresion demasiado anidada");
+        fail(parser, "expression nested too deeply");
         return false;
     }
 
@@ -241,7 +241,7 @@ static bool parse_term(ActionParser *parser, double *value) {
             continue;
         }
         if (op == '/' && rhs == 0.0) {
-            return fail(parser, "division por cero");
+            return fail(parser, "division by zero");
         }
         *value = op == '*' ? *value * rhs : *value / rhs;
         if (!isfinite(*value)) {
@@ -321,7 +321,7 @@ static bool parse_string_literal(ActionParser *parser, char *value, size_t capac
             if (c == 'n') c = '\n';
             else if (c == 't') c = '\t';
         }
-        if (length + 1 >= capacity) return fail(parser, "literal demasiado largo");
+        if (length + 1 >= capacity) return fail(parser, "text too long");
         value[length++] = c;
     }
     if (*parser->cursor != quote) return fail(parser, "unterminated text literal");
@@ -524,7 +524,7 @@ static bool run_command(ActionParser *parser, const char *command) {
     if (strcmp(command, "render") == 0) return run_render(parser);
     if (strcmp(command, "replay") == 0) return run_replay(parser);
     if (strcmp(command, "navigate") == 0) return run_navigate(parser);
-    return fail(parser, "accion desconocida: '%s'", command);
+    return fail(parser, "unknown action: '%s'", command);
 }
 
 // Acciones separadas por ';', hasta el final o hasta el '}' de su bloque.

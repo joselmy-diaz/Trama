@@ -759,7 +759,7 @@ static void yyStackOverflow(yyParser *yypParser){
 /******** Begin %stack_overflow code ******************************************/
 #line 16 "parser/markup_parser.y"
 
-    markup_set_error(document, 0, "documento demasiado anidado");
+    markup_set_error(document, 0, "document nested too deeply");
 #line 764 "src/markup_parser.c"
 /******** End %stack_overflow code ********************************************/
    MarkupParserARG_STORE /* Suppress warning about unused %extra_argument var */
