@@ -1,6 +1,5 @@
 // Lo que este plugin da a otros programas además de sus funciones: abrir
-// documentos .trama (kintsugictl, `opens` en trama.plugin), poner una capa en
-// una ventana (Karakuri) y las ventanas de lo que lanza vm.run.
+// documentos .trama (kintsugictl, `opens` en trama.plugin) y las ventanas de lo que lanza vm.run.
 
 #include "tk_host.h"
 
@@ -10,49 +9,19 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const char* text_option(KValue options, const char* name) {
-    KValue v = dc_is_dict(options) ? dc_dict_get(options, name) : KV_NULL;
-    return dc_is_string(v) ? dc_string_chars(v) : NULL;
-}
-
-static double number_option(KValue options, const char* name) {
-    KValue v = dc_is_dict(options) ? dc_dict_get(options, name) : KV_NULL;
-    return kv_is_number(v) ? kv_to_number(v) : 0;
-}
-
-static bool true_option(KValue options, const char* name) {
-    return dc_is_dict(options) && kv_is_true(dc_dict_get(options, name));
-}
-
 KFN_PLUGIN_OPEN(path, options) {
-    double frames = number_option(options, "frames");
+    double frames = kv_number_or(kfn_option(options, "frames"), 0);
     TramaDocumentRunOptions o = {
-        .theme_path = text_option(options, "theme"),
-        .check_only = true_option(options, "check"),
-        .width = (int)number_option(options, "width"),
-        .height = (int)number_option(options, "height"),
+        .theme_path = kfn_option_text(options, "theme"),
+        .check_only = kv_is_true(kfn_option(options, "check")),
+        .width = kv_num_to_int(kv_number_or(kfn_option(options, "width"), 0)),
+        .height = kv_num_to_int(kv_number_or(kfn_option(options, "height"), 0)),
         .max_frames = frames > 0 ? (unsigned long)frames : 0,
-        .capture_path = text_option(options, "capture"),
-        .screen = true_option(options, "screen"),
-        .max_fps = number_option(options, "max_fps"),
+        .capture_path = kfn_option_text(options, "capture"),
+        .screen = kv_is_true(kfn_option(options, "screen")),
+        .max_fps = kv_number_or(kfn_option(options, "max_fps"), 0),
     };
     return trama_document_run(path, &o) == 0 ? 0 : 1;
-}
-
-// La capa de la próxima ventana de este hilo (la recoge tk_host_take_layer).
-static _Thread_local const TramaLayer* next_layer;
-
-__attribute__((visibility("default"))) bool trama_set_layer(const TramaLayer* layer) {
-    next_layer = NULL;
-    if (layer && (layer->size < sizeof(TramaLayer) || !layer->open || !layer->frame || !layer->draw)) return false;
-    next_layer = layer;
-    return true;
-}
-
-const TramaLayer* tk_host_take_layer(void) {
-    const TramaLayer* layer = next_layer;
-    next_layer = NULL;
-    return layer;
 }
 
 void tk_host_run_environment(void) {

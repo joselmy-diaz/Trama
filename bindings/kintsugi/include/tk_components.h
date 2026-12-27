@@ -31,17 +31,17 @@ KValue tk_markup_value(struct VM* vm, const MarkupNode* node, char* error, size_
  *  se quita (el estado es del programa: bind y onClick nombran variables y
  *  funciones suyas). Con `values` (un objeto), {nombre} en sus textos y
  *  atributos es su valor, como las props de un componente. KV_NULL con `error` (y *line) si no se puede leer. */
-KValue tk_load(struct VM* vm, KValue source, KValue values, const char* script_path,
+KValue tk_load(struct VM* vm, KValue source, KValue values,
                char* error, size_t error_size, unsigned* line);
 
 /** trama.window("app.trama") y trama.screen: la página como vista, un
  *  objeto llamable que la vuelve a cargar (tk_load) en cada reconstrucción.
  *  KV_NULL con `error` si no se puede leer. */
-KValue tk_page_view(KValue source, KValue values, const char* script_path, char* error, size_t error_size);
+KValue tk_page_view(struct VM* vm, KValue source, KValue values, char* error, size_t error_size);
 
 /** trama.components: un objeto {Nombre: componente} con las <component> del
  *  documento (y de sus <import>), que se usan como etiquetas en el código. */
-KValue tk_components(struct VM* vm, KValue source, const char* script_path,
+KValue tk_components(struct VM* vm, KValue source,
                      char* error, size_t error_size, unsigned* line);
 
 #endif

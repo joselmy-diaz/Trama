@@ -257,12 +257,6 @@ bool tk_route_move(struct VM* vm, int direction) {
 
 // ---------------------------------------------------------------- valores
 
-static void put_text(KValue dict, const char* key, const char* text) {
-    KValue value = dc_string_new(text);
-    dc_dict_put(dict, key, value);
-    dc_release(value);
-}
-
 // Las partes desde `from`, unidas con "/" y sin codificar.
 static char* join_parts(KValue parts, uint32_t from, const char* start) {
     size_t size = strlen(start) + 1;
@@ -282,9 +276,9 @@ KValue tk_route_value(struct VM* vm) {
     Route route = read_route(text);
     KValue value = dc_tree_new();
     char* path = join_parts(route.parts, 0, "/");
-    put_text(value, "path", path ? path : "/");
+    kfn_put(value, "path", dc_string_new(path ? path : "/"));
     free(path);
-    put_text(value, "text", text);
+    kfn_put(value, "text", dc_string_new(text));
     dc_dict_put(value, "parts", route.parts);
     dc_dict_put(value, "query", route.query);
     dc_dict_put(value, "back", routes && routes->current > 0 ? KV_TRUE : KV_FALSE);
@@ -303,7 +297,7 @@ KValue tk_route_match(struct VM* vm, const char* pattern) {
         if (length == 1 && *at == '*' && !at[1]) {
             rest = true;
             char* text = join_parts(route.parts, i, "");
-            put_text(found, "rest", text ? text : "");
+            kfn_put(found, "rest", dc_string_new(text ? text : ""));
             free(text);
         } else if (length > 0) {
             KValue part = i < n ? dc_array_get(route.parts, i++) : KV_NULL;

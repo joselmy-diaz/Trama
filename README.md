@@ -439,7 +439,7 @@ cmake --install out/build/release
 
 El preset `system` compila para el Kintsugi instalado en `/usr/local`. Fuzzing: preset `fuzz` (`tests/fuzz`).
 
-`include/trama_layer.h` es el contrato con Karakuri, que la incluye desde esta carpeta.
+`include/trama_window.h` y `trama_layer.h` son el contrato con Karakuri, que las incluye desde esta carpeta.
 
 Las rutas `docs/`, `tests/lenguaje` y `tests/rendimiento` que se citan aquí son de Kintsugi.
 
@@ -486,10 +486,10 @@ ver `docs/vm/SDK.md` de Kintsugi. El plugin se abre al primer uso.
 
 - Los documentos los abre `KFN_PLUGIN_OPEN` (`bindings/kintsugi/src/tk_host.c`) con las
   opciones de la línea de órdenes.
-- `trama_set_layer` ([`include/trama_layer.h`](include/trama_layer.h)): otro programa
-  pinta con OpenGL debajo de la interfaz de la próxima ventana. Lo usa Karakuri, los
-  juegos 2D.
-- El plugin solo exporta `kfn_*` y `trama_set_layer` (`bindings/kintsugi/trama_plugin.map`):
+- `trama_open_window` ([`include/trama_window.h`](include/trama_window.h)): otro plugin
+  abre una ventana, con su vista y sus opciones, y pinta con OpenGL debajo de la interfaz
+  (la capa, [`include/trama_layer.h`](include/trama_layer.h)). Lo usa Karakuri, los juegos 2D.
+- El plugin solo exporta `kfn_*` y `trama_open_window` (`bindings/kintsugi/trama_plugin.map`):
   dos Tramas en el mismo proceso no se mezclan.
 
 Qué Trama se usa, de más a menos prioridad:

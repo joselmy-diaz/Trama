@@ -74,12 +74,10 @@ static KValue function_named(VM* vm, const char* name) {
 KValue tk_event_new(const char* name, const char* id) {
     KValue event = dc_tree_new();
     KValue text = dc_string_new(name);
-    dc_dict_put(event, "event", text);
-    dc_release(text);
+    kfn_put(event, "event", text);
     if (id && *id) {
         text = dc_string_new(id);
-        dc_dict_put(event, "id", text);
-        dc_release(text);
+        kfn_put(event, "id", text);
     }
     return event;
 }
@@ -138,8 +136,7 @@ static bool events_dispatch(void* self, const MarkupNode* node, const char* even
             };
             for (size_t i = 0; i < sizeof texts / sizeof texts[0]; i++) {
                 KValue text = dc_string_new(texts[i][1]);
-                dc_dict_put(event, texts[i][0], text);
-                dc_release(text);
+                kfn_put(event, texts[i][0], text);
             }
             dc_dict_put(event, "dropped", drag.dropped ? KV_TRUE : KV_FALSE);
             dc_dict_put(event, "x", kv_double(drag.x));
@@ -151,19 +148,16 @@ static bool events_dispatch(void* self, const MarkupNode* node, const char* even
     TramaKeyInfo key;
     if (strncmp(event_name, "onkey", 5) == 0 && trama_ui_key_info(&key)) {
         KValue text = dc_string_new(key.key);
-        dc_dict_put(event, "key", text);
-        dc_release(text);
+        kfn_put(event, "key", text);
         text = dc_string_new(key.text);
-        dc_dict_put(event, "text", text);
-        dc_release(text);
+        kfn_put(event, "text", text);
         dc_dict_put(event, "ctrl", key.ctrl ? KV_TRUE : KV_FALSE);
         dc_dict_put(event, "shift", key.shift ? KV_TRUE : KV_FALSE);
         dc_dict_put(event, "alt", key.alt ? KV_TRUE : KV_FALSE);
         dc_dict_put(event, "field", key.field ? KV_TRUE : KV_FALSE);
         if (key.paste) {
             text = dc_string_new(key.paste);
-            dc_dict_put(event, "paste", text);
-            dc_release(text);
+            kfn_put(event, "paste", text);
         }
     }
     float dx, dy;

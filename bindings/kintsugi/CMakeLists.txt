@@ -39,7 +39,7 @@ target_link_libraries(trama PRIVATE trama_kintsugi trama_document)
 target_compile_definitions(trama PRIVATE
     TRAMA_VERSION="${TRAMA_VERSION}"
     TRAMA_FEATURES="${TRAMA_FEATURES}")
-# Solo se exportan las funciones kfn_ (para la VM) y trama_set_layer (para
+# Solo se exportan las funciones kfn_ (para la VM) y trama_open_window (para
 # Karakuri): el resto de Trama queda oculto, así dos Tramas distintas (o una
 # copia enlazada en una prueba) no se mezclan en el mismo proceso.
 target_link_options(trama PRIVATE

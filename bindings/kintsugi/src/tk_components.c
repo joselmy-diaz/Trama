@@ -92,7 +92,8 @@ typedef struct {
     TramaPage* page;   // documento, fuente y ruta base (sin preparar)
 } Source;
 
-static bool open_source(KValue source, const char* script_path, Source* out,
+// Las rutas relativas son de la carpeta del script de `base`; NULL: ya resueltas.
+static bool open_source(KValue source, struct VM* base, Source* out,
                         char* error, size_t error_size) {
     if (!dc_is_string(source)) {
         snprintf(error, error_size, "expected the path of a .trama file or its markup");
@@ -106,18 +107,13 @@ static bool open_source(KValue source, const char* script_path, Source* out,
         snprintf(error, error_size, "out of memory");
         return false;
     }
-    const char* slash = script_path ? strrchr(script_path, '/') : NULL;
     if (*first == '<') {
         // El marcado mismo: sus <import> son relativos al script.
-        snprintf(page->path, sizeof page->path, "%s", script_path ? script_path : "");
+        const char* script = kvm_script_path(base);
+        snprintf(page->path, sizeof page->path, "%s", script ? script : "");
         page->source = strdup(text);
     } else {
-        if (text[0] != '/' && slash) {
-            snprintf(page->path, sizeof page->path, "%.*s/%s", (int)(slash - script_path), script_path, text);
-        } else {
-            snprintf(page->path, sizeof page->path, "%s", text);
-        }
-        FILE* file = fopen(page->path, "rb");
+        FILE* file = kvm_path(base, text, page->path, sizeof page->path) ? fopen(page->path, "rb") : NULL;
         if (file) {
             fseek(file, 0, SEEK_END);
             long size = ftell(file);
@@ -178,11 +174,11 @@ static void rebase_sources(MarkupDocument* document, MarkupNode* node, const cha
     }
 }
 
-KValue tk_load(struct VM* vm, KValue source, KValue values, const char* script_path,
+static KValue load(struct VM* vm, struct VM* base, KValue source, KValue values,
                char* error, size_t error_size, unsigned* line) {
     *line = 0;
     Source src;
-    if (!open_source(source, script_path, &src, error, error_size)) return KV_NULL;
+    if (!open_source(source, base, &src, error, error_size)) return KV_NULL;
     MarkupDocument* document = &src.page->document;
     KValue result = KV_NULL;
     if (parse_source(&src, true, error, error_size, line)) {
@@ -241,6 +237,10 @@ KValue tk_load(struct VM* vm, KValue source, KValue values, const char* script_p
     }
     close_source(&src);
     return result;
+}
+
+KValue tk_load(struct VM* vm, KValue source, KValue values, char* error, size_t error_size, unsigned* line) {
+    return load(vm, vm, source, values, error, error_size, line);
 }
 
 // ---------------------------------------------------------------------------
@@ -586,7 +586,7 @@ static KValue page_call(KContext* ctx, KValue args, KValue self) {
     char error[512] = { 0 };
     unsigned line = 0;
     KValue path = dc_dict_get(self, "path");
-    KValue result = tk_load(kctx_vm(ctx), path, dc_dict_get(self, "values"), NULL, error, sizeof error, &line);
+    KValue result = load(kctx_vm(ctx), NULL, path, dc_dict_get(self, "values"), error, sizeof error, &line);
     if (kv_is_null(result)) {
         TK_ERROR("trama: %s%s%u: %s\n", dc_is_string(path) ? dc_string_chars(path) : "?",
                 line ? ":" : "", line, error);
@@ -594,7 +594,7 @@ static KValue page_call(KContext* ctx, KValue args, KValue self) {
     return result;
 }
 
-KValue tk_page_view(KValue source, KValue values, const char* script_path, char* error, size_t error_size) {
+KValue tk_page_view(struct VM* vm, KValue source, KValue values, char* error, size_t error_size) {
     if (!dc_is_string(source)) {
         snprintf(error, error_size, "expected the path of a .trama file or its markup");
         return KV_NULL;
@@ -604,14 +604,8 @@ KValue tk_page_view(KValue source, KValue values, const char* script_path, char*
     const char* first = text;
     while (isspace((unsigned char)*first)) first++;
     char path[TRAMA_PAGE_PATH_LENGTH] = "";
-    const char* slash = script_path ? strrchr(script_path, '/') : NULL;
-    if (*first != '<' && text[0] != '/' && slash) {
-        snprintf(path, sizeof path, "%.*s/%s", (int)(slash - script_path), script_path, text);
-    } else if (*first != '<') {
-        snprintf(path, sizeof path, "%s", text);
-    }
     if (*first != '<') {
-        FILE* file = fopen(path, "rb");
+        FILE* file = kvm_path(vm, text, path, sizeof path) ? fopen(path, "rb") : NULL;
         if (!file) {
             snprintf(error, error_size, "could not read the file: %s", text);
             return KV_NULL;
@@ -630,11 +624,11 @@ KValue tk_page_view(KValue source, KValue values, const char* script_path, char*
     return view;
 }
 
-KValue tk_components(struct VM* vm, KValue source, const char* script_path,
+KValue tk_components(struct VM* vm, KValue source,
                      char* error, size_t error_size, unsigned* line) {
     *line = 0;
     Source src;
-    if (!open_source(source, script_path, &src, error, error_size)) return KV_NULL;
+    if (!open_source(source, vm, &src, error, error_size)) return KV_NULL;
     KValue result = KV_NULL;
     if (parse_source(&src, true, error, error_size, line)) {
         Collect c = { .defs = dc_tree_new(), .vm = vm, .error = error, .error_size = error_size };

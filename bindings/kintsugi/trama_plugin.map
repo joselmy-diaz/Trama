@@ -2,7 +2,7 @@
 {
     global:
         kfn_*;
-        trama_set_layer;
+        trama_open_window;
     local:
         *;
 };

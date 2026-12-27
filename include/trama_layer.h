@@ -6,9 +6,8 @@
 //
 // Con una capa, la interfaz va a una textura transparente que solo se vuelve
 // a pintar cuando cambia, y cada frame se muestra: capa y encima interfaz.
-// Quien la pone no enlaza Trama: busca trama_set_layer en el plugin (con
-// plugin_autoload_symbol, del SDK de Kintsugi), así que esta cabecera no incluye
-// nada de Trama. Los campos nuevos, siempre al final
+// La ventana la abre trama_window.h; esta cabecera no incluye nada de Trama ni
+// de Kintsugi. Los campos nuevos, siempre al final
 // (`size` dice hasta dónde llega cada estructura).
 
 #include <stdbool.h>
@@ -47,12 +46,5 @@ typedef struct {
     /** Con el contexto todavía activo, si open fue bien. */
     void (*close)(void* self);
 } TramaLayer;
-
-/** La siguiente ventana que abra este hilo (trama.window, trama.screen) lleva
- *  `layer` debajo de la interfaz; NULL la quita si no se usó. false si esta
- *  Trama no conoce ese tamaño de TramaLayer. `layer` tiene que durar hasta que
- *  la ventana se cierre. */
-typedef bool (*TramaSetLayer)(const TramaLayer* layer);
-#define TRAMA_SET_LAYER_SYMBOL "trama_set_layer"
 
 #endif

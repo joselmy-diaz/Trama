@@ -92,8 +92,7 @@ static KValue menu_event(const char* name, const char* id, const char* label) {
     KValue event = tk_event_new(name, id);
     if (label) {
         KValue text = dc_string_new(label);
-        dc_dict_put(event, "label", text);
-        dc_release(text);
+        kfn_put(event, "label", text);
     }
     return event;
 }
