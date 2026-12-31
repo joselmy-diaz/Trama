@@ -88,6 +88,7 @@ typedef struct {
 
 struct TramaDamage;
 struct TramaGhosts;
+struct GlyphLayer;
 
 typedef struct {
     void *canvas;             // Tvg_Canvas
@@ -133,6 +134,7 @@ typedef struct {
         void *right;
         TramaFontMetrics metrics[TRAMA_FONT_SIZE_CACHE];
         TramaFontMap *map;    // qué caracteres tiene (NULL: no se sabe)
+        float advance;        // lo que avanza cada letra, por píxel de tamaño (0: sin medir; < 0: no es fija)
     } fonts[TRAMA_FONT_COUNT - 1];
     // Dónde se buscan los caracteres que no tiene la fuente del texto (iconos;
     // font_fallback.h). NULL hasta que un texto lleva uno de ellos.
@@ -141,6 +143,8 @@ typedef struct {
     // Salidas (exit=): lo último que se dibujó de cada elemento que las
     // tiene y los "fantasmas" de los que ya no están, que se van animados.
     struct TramaGhosts *ghosts;
+    char font_mono[4096];     // la de la ventana (TramaWindowOptions), o vacía
+    struct GlyphLayer *glyphs;   // las letras de la monoespaciada ya dibujadas (NULL: siempre como figuras)
 } TramaRenderer;
 
 bool trama_renderer_initialize(

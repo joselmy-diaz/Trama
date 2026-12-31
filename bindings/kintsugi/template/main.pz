@@ -1,0 +1,44 @@
+// Entry point: an app with a window.
+//   kintsugictl main.pz                                run it without installing
+//   kintsugictl install main.pz                        add it to the applications menu
+// Colors come from the theme: try  kintsugictl theme set light  while it is open.
+!# app
+!# import "trama"
+!# import "./lib/format.pz" in fmt
+!# import "./components/cards.pz" in ui
+!# charget "./data/config.json" in config
+
+// The state of the window: global variables of main.pz.
+// Each task is {text, done}; clicking one marks it (or unmarks it).
+var tasks = config.tasks.map(text => ({text: text, done: false}));
+
+function toggle(i) {
+    tasks[i].done = !tasks[i].done;
+}
+
+// A component: a function that returns markup and receives its props.
+// Styles are written like Tailwind CSS: p-3 = padding 12, bg-surface...
+function Task({task, i}) {
+    return <row id={"task" + i} p-3 gap-3 rounded-lg items-center h-auto
+                background={task.done ? "secondary" : "canvas"}
+                onClick={() => toggle(i)}>
+        <rect size-4 rounded-full color={task.done ? "success" : "border"}/>
+        <text text-base color={task.done ? "muted" : "text"}>{fmt.numbered(i, task.text)}</text>
+    </row>;
+}
+
+function App() {
+    var done = tasks.filter(t => t.done).length;
+    return <ui p-6 gap-4>
+        <row gap-3 items-center h-auto>
+            <image src="assets/logo.svg" size-10/>
+            <text text-2xl>{config.title}</text>
+        </row>
+        <ui.Card title={fmt.progress(done, tasks.length)}>
+            {tasks.map((task, i) => <Task task={task} i={i}/>)}
+        </ui.Card>
+        <text text-sm text-muted>Click a task to mark it as done.</text>
+    </ui>;
+}
+
+trama.window(App, {title: config.title, width: 480, height: 420});

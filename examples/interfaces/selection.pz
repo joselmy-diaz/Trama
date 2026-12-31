@@ -1,0 +1,45 @@
+// Seleccionar elementos: con el botón derecho pulsado se dibuja un rectángulo
+// y lo que toca queda seleccionado. Con Mayúsculas se añade a lo que había; un
+// clic en un hueco lo quita. Un clic derecho sin moverse abre el menú.
+//   kintsugictl examples/interfaces/selection.pz
+//
+// <selection> es la zona; select-data, lo que se puede seleccionar (y lo que
+// llega en e.items); selected: es cómo se ve.
+
+!# import "trama"
+
+var colors = ["primary", "accent", "success", "warning", "danger", "secondary"];
+var files = [];
+for (var i = 1; i <= 24; i += 1) {
+    files.push({id: "f" + i, name: "Photo " + i, color: colors[i % colors.length]});
+}
+var picked = [];
+
+function remove() {
+    files = files.filter((file) => picked.indexOf(file.id) < 0);
+    picked = [];
+}
+
+function File({file}) {
+    return <column id={file.id} select-data={file.id} h-auto p-3 gap-2 rounded-xl border bg-surface transition
+                   selected:bg-primary/25 selected:border-primary selected:scale-95>
+        <row h-16 rounded-lg background={file.color}/>
+        <text text-sm>{file.name}</text>
+    </column>;
+}
+
+function App() {
+    return <column p-6 gap-4>
+        <row h-auto gap-3 items-center>
+            <text text-base w-full>{picked.length ? picked.length + " selected" : "Drag with the right button"}</text>
+            <button w-auto text-sm disabled={picked.length == 0} onClick={remove}>Delete</button>
+        </row>
+        <selection onselection={(e) => { picked = e.items; }} menu={[{label: "Delete selected", onselect: remove}]}>
+            <scroll>
+                <grid grid-cols-4 h-auto gap-3>{files.map((file) => <File file={file}/>)}</grid>
+            </scroll>
+        </selection>
+    </column>;
+}
+
+trama.window(App, {title: "Selection", width: 640, height: 480});

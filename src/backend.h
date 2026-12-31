@@ -76,6 +76,7 @@ typedef struct {
     int x, y;
     bool left_down;
     bool shift;               // Mayúsculas, pulsada ahora
+    bool ctrl, alt;
 } TramaPointerState;
 
 typedef struct TramaBackend TramaBackend;
@@ -86,7 +87,7 @@ typedef struct {
     void (*pointer)(TramaBackend *backend, TramaPointerState *state);
     // Tamaño lógico y escala (píxeles reales por unidad; TRAMA_SCALE la cambia en app.c).
     void (*size)(TramaBackend *backend, int *width, int *height, float *scale);
-    // x, y y la pantalla de TramaFrameInfo (0 si el sistema no lo dice).
+    // x, y, la pantalla y focused de TramaFrameInfo (sin tocar, si el sistema no lo dice).
     void (*geometry)(TramaBackend *backend, TramaFrameInfo *info);
     // Muestra el frame: ARGB8888 premultiplicado, pixel_width × pixel_height
     // (con la GPU, pixels es NULL: ya está pintado en la ventana).

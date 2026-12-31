@@ -84,6 +84,7 @@ static int menu_row_y(int press_y, const bool *separators, int count, int row) {
 static const bool window_rows[] = { false, true, false };
 static const bool card_rows[] = { false, false };
 static int card_press_x, card_press_y;
+static int area_x, area_y, opened_before;
 
 static char huge_text[TRAMA_PASTE_MAX_LENGTH + 10];
 
@@ -273,6 +274,33 @@ static void script(Fake *fake, int frame) {
             break;
         case 40:
             assert(fake->last_pixel_width == 800 && fake->last_pixel_height == 600);
+            // <selection>: el menú se abre al soltar el botón derecho sin moverse.
+            opened_before = fake->opened;
+            center_of("area", &area_x, &area_y);
+            press(fake, area_x + 60, area_y, TRAMA_BUTTON_RIGHT);
+            break;
+        case 42:
+            assert(fake->opened == opened_before);
+            release(fake, TRAMA_BUTTON_RIGHT);
+            break;
+        case 44:
+            assert(fake->opened == opened_before + 1 && strcmp(fake->opened_id, "area") == 0);
+            key(fake, TRAMA_KEY_ESCAPE, "Escape", false);
+            break;
+        case 45:   // y si se arrastra, selecciona y no hay menú
+            press(fake, area_x + 60, area_y, TRAMA_BUTTON_RIGHT);
+            break;
+        case 46:
+            center_of("item", &x, &y);
+            fake->pointer.x = x;
+            fake->pointer.y = y;
+            break;
+        case 47:
+            release(fake, TRAMA_BUTTON_RIGHT);
+            break;
+        case 49:
+            assert(fake->opened == opened_before + 1);
+            assert(strcmp(value(fake, "picked"), "1") == 0);
             push(fake, (TramaInput){ .type = TRAMA_INPUT_QUIT });
             break;
         default:
@@ -386,9 +414,9 @@ int main(void) {
     TramaWindowOptions options = { .size_provided = true, .width = 320, .height = 200 };
     int status = trama_app_run_with_backend(&source, &options, font, &fake.base);
     assert(status == 0);
-    assert(fake.frame == 41);              // llegó al final del guion
+    assert(fake.frame == 50);              // llegó al final del guion
     // El frame del cierre no se dibuja; los que no cambian nada no se muestran.
-    assert(fake.presents + fake.unchanged == 40);
+    assert(fake.presents + fake.unchanged == 49);
     assert(fake.presents > 0 && fake.unchanged > 0);
     assert(fake.drew_something);
     assert(fake.closed);

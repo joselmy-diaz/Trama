@@ -10,7 +10,8 @@
 // en un atributo de texto: la función se guarda en `handlers` y el atributo
 // lleva una referencia que tk_document_handler() resuelve.
 // Igual con <canvas points={arr}>: arr son grupos de 5 números
-// (x, y, radio, color 0xRRGGBB, opacidad 0..1) que se pasan a TramaPoint al
+// (x, y, radio, color 0xRRGGBB, opacidad 0..1), y lines={arr}, de 7 (x1, y1, x2, y2,
+// grosor, color, opacidad), que son dos TramaPoint; se pasan a TramaPoint al
 // construir el documento; tk_document_points() los da al dibujar.
 // Y con menu={lista o función}: se guarda en `handlers` y tk_document_menu()
 // la da al abrir el menú del clic derecho.
@@ -30,7 +31,7 @@ typedef struct TkCanvasPoints {
 typedef struct TkDocument {
     TramaPage page;     // documento, imágenes, vistas embebidas y bytecode
     KValue    handlers; // array de funciones referenciadas desde atributos on*
-    TkCanvasPoints* canvases;   // puntos de cada <canvas points={...}>
+    TkCanvasPoints* canvases;   // los de cada <canvas points={...} lines={...}>
     size_t          ncanvases;
     KValue    binds;    // array de los objetos de bind={local.field} (tk_values.h)
 } TkDocument;

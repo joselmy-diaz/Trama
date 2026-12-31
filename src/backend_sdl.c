@@ -394,7 +394,10 @@ static void sdl_pointer(TramaBackend *backend, TramaPointerState *state) {
         if (sdl->pointer.holding) buttons |= SDL_BUTTON_LMASK;
     }
     state->left_down = (buttons & SDL_BUTTON_LMASK) != 0;
-    state->shift = (SDL_GetModState() & KMOD_SHIFT) != 0;
+    SDL_Keymod mods = SDL_GetModState();
+    state->shift = (mods & KMOD_SHIFT) != 0;
+    state->ctrl = (mods & KMOD_CTRL) != 0;
+    state->alt = (mods & KMOD_ALT) != 0;
 }
 
 static void sdl_size(TramaBackend *backend, int *width, int *height, float *scale) {
@@ -415,6 +418,7 @@ static void sdl_size(TramaBackend *backend, int *width, int *height, float *scal
 static void sdl_geometry(TramaBackend *backend, TramaFrameInfo *info) {
     SdlBackend *sdl = sdl_of(backend);
     SDL_GetWindowPosition(sdl->window, &info->x, &info->y);
+    info->focused = (SDL_GetWindowFlags(sdl->window) & SDL_WINDOW_INPUT_FOCUS) != 0;
     SDL_Rect bounds;
     int display = SDL_GetWindowDisplayIndex(sdl->window);
     if (display >= 0 && SDL_GetDisplayBounds(display, &bounds) == 0) {
@@ -698,7 +702,7 @@ static bool start_video(const TramaWindowOptions *options, bool *kmsdrm) {
         }
     }
     *kmsdrm = driver && strcmp(driver, "kmsdrm") == 0;
-    if (*kmsdrm && !options->max_frames && !input_readable()) {
+    if (*kmsdrm && !options->max_frames && !options->no_keyboard && !input_readable()) {
         fprintf(stderr, "Not opening the screen with KMS/DRM: no keyboard can be read (/dev/input), so it "
                         "could not be closed.\n"
                         "   Add your user to the input group (sudo usermod -aG input $USER, then log in again) "

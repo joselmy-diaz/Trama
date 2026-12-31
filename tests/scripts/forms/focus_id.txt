@@ -1,0 +1,8 @@
+4 down 100 36
+5 up 100 36
+8 type h
+11 type o
+14 type l
+17 type a
+20 type x
+23 type y

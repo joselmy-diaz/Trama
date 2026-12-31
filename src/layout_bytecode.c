@@ -9,6 +9,7 @@ static bool is_container(const MarkupNode *node) {
         strcmp(node->name, "column") == 0 ||
         strcmp(node->name, "row") == 0 ||
         strcmp(node->name, "scroll") == 0 ||
+        strcmp(node->name, "selection") == 0 ||
         strcmp(node->name, "grid") == 0 ||
         strcmp(node->name, "outlet") == 0;
 }

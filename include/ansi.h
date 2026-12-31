@@ -13,8 +13,10 @@
 // oscuro y más oscuros en uno claro); 39 y 0 vuelven al color del elemento.
 // También 38;5;N (256 colores) y 38;2;R;G;B. Los fondos igual (40-47,
 // 100-107, 48;5;N, 48;2;R;G;B; 49 lo quita) y 7 cambia el texto por el fondo
-// (inverso: el cursor de una terminal). Lo demás (negrita, movimientos del
-// cursor, OSC...) se salta sin mostrarse.
+// (inverso). Los estilos: 1 negrita, 2 tenue, 3 cursiva, 4 subrayado y 9
+// tachado (22 quita los dos primeros; 23, 24 y 29, el suyo). El cursor de la
+// terminal va entre `ESC [ ? 8801 ; N h` y `ESC [ ? 8801 l` (TramaAnsiCursor).
+// Lo demás (movimientos del cursor, OSC...) se salta sin mostrarse.
 
 #include "clay.h"
 
@@ -24,6 +26,26 @@
 
 // Número de la secuencia privada del texto virtual.
 #define TRAMA_ANSI_VIRTUAL_MODE 8800
+// Y la del cursor.
+#define TRAMA_ANSI_CURSOR_MODE 8801
+
+// Los estilos de un trozo, sumados.
+enum {
+    TRAMA_ANSI_BOLD = 1,
+    TRAMA_ANSI_DIM = 2,
+    TRAMA_ANSI_ITALIC = 4,
+    TRAMA_ANSI_UNDERLINE = 8,
+    TRAMA_ANSI_STRIKE = 16
+};
+
+// La forma del cursor (la N de su secuencia); NONE: aquí no está.
+typedef enum {
+    TRAMA_ANSI_CURSOR_NONE,
+    TRAMA_ANSI_CURSOR_BLOCK,       // como el inverso
+    TRAMA_ANSI_CURSOR_UNDERLINE,
+    TRAMA_ANSI_CURSOR_BAR,
+    TRAMA_ANSI_CURSOR_HOLLOW       // solo el borde: la ventana no tiene el foco
+} TramaAnsiCursor;
 
 typedef enum {
     TRAMA_ANSI_COLOR_DEFAULT,   // el del elemento
@@ -53,6 +75,8 @@ typedef struct {
     TramaAnsiColor color;
     TramaAnsiColor background;   // DEFAULT: sin fondo
     bool inverse;                // 7: texto y fondo cambiados
+    uint8_t style;               // TRAMA_ANSI_BOLD...
+    uint8_t cursor;              // TramaAnsiCursor
 } TramaAnsiPiece;
 
 typedef struct {
@@ -65,6 +89,7 @@ typedef struct {
     TramaAnsiColor saved, saved_background;   // los de antes de entrar en lo virtual
     bool saved_inverse;
     bool in_virtual;
+    uint8_t style, saved_style, cursor;
 } TramaAnsiReader;
 
 void trama_ansi_begin(TramaAnsiReader *reader, const char *text, size_t length);
@@ -101,6 +126,7 @@ typedef struct {
     bool has_pending;
     size_t last_real_end;     // el último trozo real visto y su color
     TramaAnsiColor last_color;
+    uint8_t middle_style, last_style;
 } TramaAnsiMerge;
 
 /** `plain` NULL: solo leer `colored`. Puede pedir memoria un momento: false si no hay. */

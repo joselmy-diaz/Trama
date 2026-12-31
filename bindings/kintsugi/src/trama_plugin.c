@@ -22,6 +22,7 @@
 //   trama.go("/notes/3", opciones)             ir a una ruta; trama.back() y trama.forward(), por el historial
 //   trama.match("/notes/:id")                  {id} si la ruta es de esa forma; si no, null
 //   trama.replay("id")                         reinicia las animaciones de ese elemento
+//   trama.scroll("id", "top"|"bottom"|px)      mueve un <scroll>, con lo que se acabe de añadir
 
 #include "ui.h"
 #include "tk_error.h"
@@ -42,6 +43,7 @@
 #include "tk_watch.h"
 #include "trama_window.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -95,7 +97,7 @@ static int option_int(KValue options, const char* name, int fallback) {
 static bool known_option(const char* key, KValue value, void* window) {
     static const char* const names[] = {
         "title", "width", "height", "x", "y", "theme", "frames", "capture", "max_fps", "fps", "vsync", "driver",
-        "values", "onframe", "route", "onroute", "class", "widget", "transparent", "menu",
+        "values", "onframe", "route", "onroute", "class", "widget", "transparent", "menu", "keyboard", "font_mono",
     };
     (void)value;
     for (size_t i = 0; i < sizeof names / sizeof *names; i++)
@@ -125,8 +127,25 @@ static void frame_hook(void* self, const TramaFrameInfo* info) {
     kfn_put(frame, "screen_y", kv_num_value(info->screen_y));
     kfn_put(frame, "screen_width", kv_num_value(info->screen_width));
     kfn_put(frame, "screen_height", kv_num_value(info->screen_height));
+    dc_dict_put(frame, "focused", info->focused ? KV_TRUE : KV_FALSE);
     dc_release(vm_call(hook->vm, hook->fn, &frame, 1));
     dc_release(frame);
+}
+
+// Un archivo de la app (el tema, la letra) va junto al programa, como sus
+// imágenes: una app instalada se abre desde cualquier carpeta.
+static const char* app_file(const char* given, const char* script, char* out, size_t size) {
+    const char* slash = script ? strrchr(script, '/') : NULL;
+    if (!given || !given[0] || given[0] == '/' || !slash) return given;
+    int len = snprintf(out, size, "%.*s/%s", (int)(slash - script), script, given);
+    return len > 0 && (size_t)len < size ? out : given;
+}
+
+// El tema es un archivo si lleva "/" o acaba en .conf; si no, uno de los de Trama.
+static const char* app_theme(const char* given, const char* script, char* out, size_t size) {
+    size_t n = given ? strlen(given) : 0;
+    bool file = n && (strchr(given, '/') || (n > 5 && strcmp(given + n - 5, ".conf") == 0));
+    return file ? app_file(given, script, out, size) : given;
 }
 
 // Abre la vista: en una ventana (trama.window) o a pantalla completa
@@ -139,7 +158,8 @@ static KValue open_view(KContext* ctx, KValue view, KValue options, bool screen,
     // Con una capa abre la ventana otro plugin (Karakuri), que pasa también sus opciones.
     if (!layer && dc_is_dict(options)) dc_dict_foreach(options, known_option, (void*)name);
     // El tema que pide la app (un preset o un archivo); el del usuario va encima.
-    if (!trama_theme_load_layers(kfn_option_text(options, "theme"), NULL, error, sizeof error)) {
+    char theme[4096];
+    if (!trama_theme_load_layers(app_theme(kfn_option_text(options, "theme"), script_path(ctx), theme, sizeof theme), NULL, error, sizeof error)) {
         TK_ERROR("%s: %s\n", name, error);
         return KV_FALSE;
     }
@@ -183,6 +203,8 @@ static KValue open_view(KContext* ctx, KValue view, KValue options, bool screen,
         .show_fps = kv_is_true(kfn_option(options, "fps")),   // visor de fotogramas (también F3)
     };
     window.layer = layer;
+    char font_mono[4096];
+    window.font_mono = app_file(kfn_option_text(options, "font_mono"), script_path(ctx), font_mono, sizeof font_mono);
     KValue vsync = kfn_option(options, "vsync");
     window.no_vsync = !kv_is_null(vsync) && !kv_is_true(vsync);
     KValue max_fps = kfn_option(options, "max_fps");   // límite de fotogramas por segundo
@@ -195,6 +217,9 @@ static KValue open_view(KContext* ctx, KValue view, KValue options, bool screen,
                      ? "no desktop: drawing on the screen with KMS/DRM (Ctrl+Q closes)"
                      : "full screen (Ctrl+Q closes)");
     }
+    // keyboard: false, para una pantalla que nadie toca.
+    KValue keyboard = kfn_option(options, "keyboard");
+    window.no_keyboard = !kv_is_null(keyboard) && !kv_is_true(keyboard);
     window.transparent = !screen && kv_is_true(kfn_option(options, "transparent"));
     // Sin opciones en el script, el entorno puede pedir N frames y una
     // captura (pruebas y documentación: TRAMA_FRAMES=3 TRAMA_CAPTURE=a.png).
@@ -219,6 +244,7 @@ static KValue open_view(KContext* ctx, KValue view, KValue options, bool screen,
         window.on_frame_self = &hook;
         window.needs_desktop_position = true;   // onframe da x, y: en Wayland, X11
     }
+    window.on_shown = dc_collect_idle;   // los ciclos de objetos, entre dos frames
     if (window.position_provided) window.needs_desktop_position = true;
     // widget: true, o {anchor: "top right", margin: 20}. class: la clase
     // de la ventana (con widget, "kintsugi-widget" si no se da).
@@ -262,7 +288,8 @@ KFN_DESC(trama_window) {
            "Options: title, width, height, x, y (where on the desktop), theme, frames, capture (PNG of the last frame), "
            "max_fps (frames per second limit, animations included), "
            "vsync (false: do not wait for the monitor), values ({name} of a .trama page), "
-           "onframe (function called every frame with {time, dt, frame, x, y, width, height, screen_*}), "
+           "font_mono (a TTF or OTF file for font=\"mono\", instead of the one of the theme), "
+           "onframe (function called every frame with {time, dt, frame, x, y, width, height, screen_*, focused}), "
            "route (where it starts, \"/home\", unless it is opened with another: kintsugictl 'app.pz#/notes'), "
            "onroute (function called with trama.route() when it opens and every time the route changes), "
            "class (window class for desktop rules), widget (true or {anchor: \"top right\", margin: 20}: "
@@ -293,14 +320,16 @@ KValue trama_open_window(KContext* ctx, KValue view, KValue options, const Trama
         view = empty = tk_element(kctx_vm(ctx), tag, KV_NULL, KV_NULL, KV_NULL, error, sizeof error);
         dc_release(tag);
     }
-    KValue result = open_view(ctx, view, options, false, layer, name);
+    // screen: true, la pantalla entera, como trama.screen (sin escritorio, con KMS/DRM).
+    KValue result = open_view(ctx, view, options, kv_is_true(kfn_option(options, "screen")), layer, name);
     dc_release(empty);
     return result;
 }
 
 KFN_DESC(trama_screen) {
     return "Shows the view on the whole screen; without a desktop (no X or Wayland) it draws with KMS/DRM. "
-           "Ctrl+Q closes. Options: title, theme, frames, capture, driver (\"auto\", \"kmsdrm\"...)";
+           "Ctrl+Q closes. Options: title, theme, frames, capture, driver (\"auto\", \"kmsdrm\"...), "
+           "keyboard (false: opens even if no keyboard can be read)";
 }
 KFN_FUN(trama_screen) {
     (void)self;
@@ -441,6 +470,27 @@ KFN_FUN(trama_replay) {
         return KV_FALSE;
     }
     trama_animation_replay(dc_string_chars(id));
+    return KV_TRUE;
+}
+
+KFN_DESC(trama_scroll) {
+    return "Moves the <scroll> with that id: scroll(id, \"top\" | \"bottom\" | pixels). It is done after the next "
+           "draw, so it counts what the same event added";
+}
+KFN_FUN(trama_scroll) {
+    (void)self;
+    (void)ctx;
+    KValue id = kfn_arg(args, 0), to = kfn_arg(args, 1);
+    const char* name = dc_is_string(id) ? dc_string_chars(id) : "";
+    const char* place = dc_is_string(to) ? dc_string_chars(to) : "";
+    double pixels = kv_is_number(to) ? kv_to_number(to) : -1.0;
+    bool top = strcmp(place, "top") == 0, bottom = strcmp(place, "bottom") == 0;
+    if (!name[0] || !(top || bottom || (isfinite(pixels) && pixels >= 0.0))) {
+        TK_ERROR("trama.scroll: usage: trama.scroll(\"id\", \"top\" | \"bottom\" | pixels)\n");
+        return KV_FALSE;
+    }
+    trama_ui_scroll_to(name, top ? TRAMA_SCROLL_TOP : bottom ? TRAMA_SCROLL_BOTTOM : TRAMA_SCROLL_PIXELS,
+                       (float)pixels);
     return KV_TRUE;
 }
 

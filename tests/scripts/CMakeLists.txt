@@ -41,6 +41,12 @@ trama_script_test(TramaClosureBind 60
     ENV "SDL_VIDEODRIVER=dummy;TRAMA_FRAMES=20;TRAMA_INPUT=${CMAKE_CURRENT_SOURCE_DIR}/forms/closure_bind.txt")
 set_tests_properties(TramaClosureBind PROPERTIES
     PASS_REGULAR_EXPRESSION "cannot change '__env' of a function.*still: \\[kept\\] form: zz")
+# <canvas lines points>: los colores de una captura.
+trama_script_test(TramaCanvas 60
+    COMMAND sh -c "TRAMA_CAPTURE=$1/canvas-test.png \"$2\" \"$3/canvas.pz\" && python3 \"$3/pixels.py\" $1/canvas-test.png" _
+            ${CMAKE_BINARY_DIR} ${Kintsugi_CTL} ${CMAKE_CURRENT_SOURCE_DIR}/canvas
+    ENV "SDL_VIDEODRIVER=dummy;TRAMA_FRAMES=3")
+set_tests_properties(TramaCanvas PROPERTIES PASS_REGULAR_EXPRESSION "canvas ok")
 # Otra compilación de Trama: por nombre, por ruta y guardada.
 trama_script_test(TramaBuilds 60
     COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/builds.sh ${Kintsugi_CTL} $<TARGET_FILE:trama> ${EXAMPLES}/basic.trama)
@@ -48,7 +54,7 @@ trama_script_test(TramaBuilds 60
 trama_script_test(TramaVmRun 60 COMMAND ${Kintsugi_CTL} ${CMAKE_CURRENT_SOURCE_DIR}/vm_run.pz
     ENV "TRAMA_CAPTURE=${CMAKE_BINARY_DIR}/parent.png;TRAMA_FRAMES=4000")
 set_tests_properties(TramaVmRun PROPERTIES PASS_REGULAR_EXPRESSION "window true, capture true, parent false")
-# Lo que crea kintsugictl init se abre sin errores.
+# Lo que Trama añade a kintsugictl: init --template window y theme.
 trama_script_test(TramaProject 120
     COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/project.sh ${Kintsugi_CTL}
     ENV "SDL_VIDEODRIVER=dummy;TRAMA_FRAMES=3")

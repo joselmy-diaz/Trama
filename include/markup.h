@@ -122,7 +122,7 @@ bool markup_parse_attribute_variant(
     unsigned *min_width
 );
 
-/** Estado de un elemento (prefijos hover:, active:, focus:, dragging:, drop: y disabled:). */
+/** Estado de un elemento (prefijos hover:, active:, focus:, dragging:, drop:, disabled: y selected:). */
 typedef enum {
     MARKUP_STATE_NONE,
     MARKUP_STATE_HOVER,    // el puntero está encima
@@ -131,9 +131,10 @@ typedef enum {
     MARKUP_STATE_DRAGGING, // se está arrastrando (draggable; solo prefijo)
     MARKUP_STATE_DROP,     // lo arrastrado está encima y se puede soltar (ondrop; solo prefijo)
     MARKUP_STATE_DISABLED, // con disabled (solo prefijo)
+    MARKUP_STATE_SELECTED, // seleccionado en un <selection> (select-data; solo prefijo)
 } MarkupState;
 
-#define MARKUP_STATE_LAST MARKUP_STATE_DISABLED
+#define MARKUP_STATE_LAST MARKUP_STATE_SELECTED
 
 /** El estado del prefijo del atributo (MARKUP_STATE_NONE si no lleva). */
 MarkupState markup_attribute_state(const char *attribute);

@@ -17,6 +17,12 @@
 // Zonas con desplazamiento a la vez en la ventana.
 #define TRAMA_MAX_SCROLLS 512
 
+// Un botón del ratón: si está pulsado, y dónde se pulsó y se soltó en este fotograma.
+typedef struct {
+    bool down, pressed, released;
+    Clay_Vector2 pressed_at, released_at;
+} TramaMouseButton;
+
 typedef struct {
     bool mouse_pressed;
     bool mouse_released;
@@ -44,12 +50,22 @@ typedef struct {
     bool cut;
     bool paste;
     bool mouse_down;
+    bool mouse_shift;     // Mayúsculas, pulsada ahora (shift_down es la de la última tecla)
+    bool right_pressed;   // el botón derecho: <selection>
+    bool right_down;
     Clay_Vector2 mouse_position;
     Clay_Vector2 wheel_delta;
     char key_name[32];
     char text_input[TRAMA_CONTEXT_VALUE_LENGTH];
     char paste_text[TRAMA_PASTE_MAX_LENGTH];
     char input_error[128];
+    // Para onmousedown, onmouseup y onmousemove: el izquierdo, el central y el
+    // derecho. Del izquierdo mandan mouse_pressed, mouse_released y mouse_down;
+    // aquí, el sitio exacto.
+    TramaMouseButton buttons[3];
+    bool mouse_moved;     // cambió de sitio desde el fotograma anterior
+    bool mouse_ctrl;      // como mouse_shift
+    bool mouse_alt;
 } TramaEventState;
 
 typedef struct {
@@ -117,6 +133,16 @@ typedef struct {
 bool trama_ui_key_info(TramaKeyInfo *info);
 /** Cuánto giró la rueda en este fotograma (para onwheel). false si no giró. */
 bool trama_ui_wheel_info(float *dx, float *dy);
+/** El ratón del evento que se atiende (onmousedown, onmouseup, onmousemove y
+ *  onwheel): dónde, en unidades de la ventana, y qué botón ("left", "middle",
+ *  "right"; en onmousemove, el que está pulsado, o "" si ninguno; en onwheel,
+ *  ""). false fuera de ellos. */
+typedef struct {
+    float x, y;
+    const char *button;
+    bool ctrl, shift, alt;
+} TramaMouseInfo;
+bool trama_ui_mouse_info(TramaMouseInfo *info);
 /** Lo que ocupa una línea de texto con ese tamaño de letra (`mono`: con la
  *  monoespaciada). false si no hay ventana abierta. */
 bool trama_ui_measure_text(const char *text, size_t length, uint16_t font_size, bool mono,
@@ -136,6 +162,14 @@ bool trama_ui_copy_selection(
     size_t text_size
 );
 Clay_RenderCommandArray trama_ui_end_frame(float delta_time);
+// trama.scroll: adónde va un <scroll>.
+typedef enum { TRAMA_SCROLL_TOP, TRAMA_SCROLL_BOTTOM, TRAMA_SCROLL_PIXELS } TramaScrollTo;
+// Mueve el <scroll> con ese id (`pixels`: desde arriba, solo con TRAMA_SCROLL_PIXELS).
+// Vale tras el siguiente dibujo: con lo que añada el mismo evento que lo pide, y
+// también si se pide antes de abrir la ventana. Desde cualquier hilo.
+void trama_ui_scroll_to(const char *id, TramaScrollTo to, float pixels);
+// Un id pedido que no era de ningún <scroll> (hay que liberarlo), o NULL si no quedan.
+char *trama_ui_scroll_missing(void);
 size_t trama_ui_get_scrollbar_info(TramaScrollbarInfo *items, size_t capacity);
 // La transformación (translate, scale, rotate, animate) del elemento con ese
 // id de Clay en el último fotograma. Los elementos que tienen una la
@@ -158,6 +192,19 @@ bool trama_ui_exit(uint32_t element_id, TramaPresence *presence, TramaTransition
  *  sitio tras soltarlo)? Dónde va su esquina de arriba a la izquierda, en
  *  pantalla: el renderer lo dibuja ahí, encima de todo y sin recortes. */
 bool trama_ui_lifted(uint32_t element_id, float *x, float *y);
+
+/** El rectángulo de un <selection>, con el botón derecho: pulsado sin moverse
+ *  (PENDING: aún puede ser un clic que abre el menú) o dibujándose (DRAGGING:
+ *  también en el fotograma en que se suelta). */
+typedef enum {
+    TRAMA_SELECTING_NONE,
+    TRAMA_SELECTING_PENDING,
+    TRAMA_SELECTING_DRAGGING
+} TramaSelecting;
+TramaSelecting trama_ui_selecting(void);
+/** Mientras se atiende onselection: lo seleccionado, en orden, cada vez uno
+ *  (`cursor` empieza en 0): su select-data, o su id. false: no hay más. */
+bool trama_ui_selected_next(size_t *cursor, const char **data);
 
 /** Lo que se arrastra (para los eventos ondragstart, ondragend, ondragenter,
  *  ondragleave y ondrop). Los textos valen hasta el siguiente frame. */

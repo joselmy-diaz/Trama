@@ -1,0 +1,16 @@
+❌ wrong.pz:8: this tag needs a numeric size
+❌ wrong.pz:9: unknown attribute for <row>: 'colr'
+❌ wrong.pz:10: unknown tag: <rowx>
+❌ wrong.pz:11: invalid numeric value for 'gap'
+❌ wrong.pz:12: invalid spacing: 'p-huge': row
+❌ wrong.pz:13: <text> only accepts text, not <row>: write the text directly inside (<text>Save</text>) and put the styles on the <text>
+❌ wrong.pz:14: this tag cannot have content
+❌ wrong.pz:15: <ui> can only be the root of the document
+❌ wrong.pz:16: 'min' is only for <input> with type number, integer, date, time or range
+❌ wrong.pz:17: unknown attribute or utility: 'nothing': row
+❌ wrong.pz:18: 'align' must be left, center or right
+❌ wrong.pz:19: focus: needs an onClick on <text> (without it, it never has the focus): 'focus:background'
+❌ wrong.pz:20: invalid numeric value for 'size'
+❌ wrong.pz:21: 'src' cannot be empty
+❌ wrong.pz:22: 'href' cannot be inside another 'href'
+❌ wrong.pz:25: 'cursor' must be default, pointer, text, move, wait or not-allowed

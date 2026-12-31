@@ -87,6 +87,13 @@ void ui_style_limit(const MarkupNode *node, const char *length, Clay_SizingAxis 
     if (maximum > 0.0f && (size->max <= 0.0f || size->max > maximum)) size->max = maximum;
 }
 
+bool ui_style_shrinks(const MarkupNode *node, const char *length, const Clay_SizingAxis *axis) {
+    char name[16];
+    float minimum = 1.0f;
+    snprintf(name, sizeof name, "min-%s", length);
+    return axis->type == CLAY__SIZING_TYPE_GROW && ui_style_number(node, name, 1.0f, &minimum) && minimum == 0.0f;
+}
+
 bool ui_style_cursor(const char *value, TramaCursor *cursor) {
     static const struct { const char *name; TramaCursor cursor; } cursors[] = {
         { "default", TRAMA_CURSOR_DEFAULT }, { "pointer", TRAMA_CURSOR_POINTER }, { "text", TRAMA_CURSOR_TEXT },
@@ -115,7 +122,7 @@ bool ui_style_layer_value(const char *name, const char *value) {
     else if (strcmp(name, "position") == 0) LIST(positions);
     else if (strcmp(name, "anchor") == 0) LIST(anchors);
     else if (strcmp(name, "drag") == 0 || strcmp(name, "resize") == 0) LIST(drags);
-    else if (strcmp(name, "drag-handle") == 0 || strcmp(name, "clip") == 0 || strcmp(name, "draggable") == 0 ||
+    else if (strcmp(name, "drag-handle") == 0 || strcmp(name, "clip") == 0 || strcmp(name, "lazy") == 0 || strcmp(name, "draggable") == 0 ||
              strcmp(name, "drop-zone") == 0) {
         LIST(flags);
     }
@@ -237,6 +244,26 @@ static bool validate_web(const MarkupNode *node, const char *name, const char *v
     return false;
 }
 
+// "a-320.webp 320w, a-640.webp 640w": copias de una imagen y su ancho; la web elige.
+static bool srcset_valid(const char *text) {
+    char url[MARKUP_MAX_VALUE_LENGTH];
+    while (true) {
+        text += strspn(text, " ");
+        size_t n = strcspn(text, " ,");
+        if (!n || n >= sizeof url || text[n] != ' ') return false;
+        memcpy(url, text, n);
+        url[n] = '\0';
+        if (!href_valid(url)) return false;
+        text += n + strspn(text + n, " ");
+        size_t digits = strspn(text, "0123456789");
+        if (!digits || digits > 5 || text[0] == '0' || text[digits] != 'w') return false;
+        text += digits + 1;
+        text += strspn(text, " ");
+        if (!*text) return true;
+        if (*text++ != ',') return false;
+    }
+}
+
 bool trama_ui_validate_styles(const MarkupNode *root, char *error, size_t error_size) {
     if (strcmp(root->name, "context") == 0) {
         return true;
@@ -255,9 +282,10 @@ bool trama_ui_validate_styles(const MarkupNode *root, char *error, size_t error_
             return false;
         }
         const char *name = normalized_name;
-        // Textos libres: id, eventos y lo que lleva lo que se arrastra.
+        // Textos libres: id, eventos y lo que lleva lo que se arrastra o se selecciona.
         if (strcmp(name, "id") == 0 || strncmp(name, "on", 2) == 0 || strcmp(name, "drag-data") == 0 ||
-            strcmp(name, "drag-type") == 0 || strcmp(name, "drop-accept") == 0) {
+            strcmp(name, "drag-type") == 0 || strcmp(name, "drop-accept") == 0 ||
+            strcmp(name, "select-data") == 0) {
             continue;
         }
         if (strcmp(name, "src") == 0) {
@@ -283,6 +311,12 @@ bool trama_ui_validate_styles(const MarkupNode *root, char *error, size_t error_
             if (!validate_web(root, name, value, error, error_size)) return false;
             continue;
         }
+        if (strcmp(name, "srcset") == 0) {
+            if (srcset_valid(value)) continue;
+            snprintf(error, error_size, "'srcset' must be pictures and their widths, like a-320.webp 320w, a-640.webp 640w (line %u)", root->line);
+            return false;
+        }
+        if (strcmp(name, "alt") == 0) continue;   // lo que dice de ella un lector de pantalla
         // Los de los tipos de <input>: trama_input_validate, al acabar el bucle.
         if (strcmp(name, "type") == 0 || strcmp(name, "min") == 0 || strcmp(name, "max") == 0 ||
             strcmp(name, "step") == 0) {
@@ -291,13 +325,15 @@ bool trama_ui_validate_styles(const MarkupNode *root, char *error, size_t error_
         // points y menu: los interpreta quien aloja el documento
         // (TramaCanvasSource, TramaMenuSource).
         if (strcmp(name, "bind") == 0 || strcmp(name, "placeholder") == 0 || strcmp(name, "points") == 0 ||
+            strcmp(name, "lines") == 0 ||
             strcmp(name, "menu") == 0 || strcmp(name, "colors") == 0) {
             continue;
         }
         if (strcmp(name, "underline") == 0 || strcmp(name, "selectable") == 0 || strcmp(name, "ansi") == 0 ||
             strcmp(name, "autoplay") == 0 || strcmp(name, "loop") == 0 ||
             strcmp(name, "muted") == 0 || strcmp(name, "controls") == 0 ||
-            strcmp(name, "bold") == 0 || strcmp(name, "disabled") == 0 || strcmp(name, "modal") == 0) {
+            strcmp(name, "bold") == 0 || strcmp(name, "disabled") == 0 || strcmp(name, "modal") == 0 ||
+            strcmp(name, "wrap") == 0) {
             if (strcmp(value, "true") != 0 && strcmp(value, "false") != 0) {
                 snprintf(error, error_size, "'%s' must be true or false (line %u)", name, root->line);
                 return false;
@@ -307,6 +343,13 @@ bool trama_ui_validate_styles(const MarkupNode *root, char *error, size_t error_
         if (strcmp(name, "orientation") == 0) {
             if (strcmp(value, "horizontal") != 0 && strcmp(value, "vertical") != 0) {
                 snprintf(error, error_size, "'orientation' must be horizontal or vertical (line %u)", root->line);
+                return false;
+            }
+            continue;
+        }
+        if (strcmp(name, "stick") == 0) {
+            if (strcmp(value, "bottom") != 0 && strcmp(value, "none") != 0) {
+                snprintf(error, error_size, "'stick' must be bottom or none (line %u)", root->line);
                 return false;
             }
             continue;
@@ -421,7 +464,7 @@ bool trama_ui_validate_styles(const MarkupNode *root, char *error, size_t error_
         }
         if (strcmp(name, "layout") == 0 || strcmp(name, "enter") == 0 || strcmp(name, "exit") == 0 ||
             strcmp(name, "position") == 0 || strcmp(name, "anchor") == 0 || strcmp(name, "drag") == 0 ||
-            strcmp(name, "resize") == 0 || strcmp(name, "drag-handle") == 0 || strcmp(name, "clip") == 0 || strcmp(name, "draggable") == 0 ||
+            strcmp(name, "resize") == 0 || strcmp(name, "drag-handle") == 0 || strcmp(name, "clip") == 0 || strcmp(name, "lazy") == 0 || strcmp(name, "draggable") == 0 ||
             strcmp(name, "drop-zone") == 0) {
             if (!ui_style_layer_value(name, value)) {
                 snprintf(error, error_size, "invalid value for '%s': '%s' (line %u)", name, value, root->line);

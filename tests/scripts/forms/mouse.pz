@@ -1,0 +1,19 @@
+// onmousedown, onmouseup, onmousemove y onwheel: dónde, qué botón y qué teclas; con el botón apretado,
+// quien lo recibió sigue recibiendo el ratón aunque salga de él. Sin onmousemove, solo el izquierdo. Y frame.focused.
+!# import "trama"
+var log = [];
+var focused = null;
+function say(name) {
+    return e => log.push(name + " " + e.event.slice(2) + " " + e.x + "," + e.y + (e.event == "onwheel" ? " " : " [" + e.button + "] ") +
+                         (e.ctrl ? "ctrl" : "") + (e.shift ? "shift" : "") + (e.alt ? "alt" : ""));
+}
+function App() {
+    return <ui p-0 gap-0>
+        <column width={100} height={50} onmousedown={say("a")} onmouseup={say("a")} onmousemove={say("a")} onwheel={say("a")}/>
+        <column width={100} height={50} onmousemove={say("b")}/>
+        <column width={100} height={40} onmousedown={say("left")} onmouseup={say("left")}/>
+    </ui>;
+}
+trama.window(App, {width: 200, height: 140, onframe: f => { focused = f.focused; }});
+for (line in log) { console.log(line); }
+console.log("focused", focused);

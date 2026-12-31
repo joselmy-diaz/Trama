@@ -102,8 +102,11 @@ add_library(trama_ui STATIC
     src/ui_layer.c
     src/ui_motion.c
     src/ui_scroll.c
+    src/ui_select.c
     src/ui_text.c
+    src/ui_text_selection.c
     src/ui_style.c
+    src/ui_wrap.c
     src/clay_impl.c
     src/media.c
     src/video.c
@@ -141,10 +144,18 @@ trama_add_test(TramaPageTests tests/page_test.c trama_ui)
 trama_add_test(TramaMediaTests tests/media_test.c trama_ui)
 trama_add_test(TramaAnimationTests tests/animation_test.c trama_ui)
 trama_add_test(TramaTextareaTests tests/textarea_test.c trama_ui)
+# wrap: las líneas que parte un <textarea>.
+trama_add_test(TramaWrapTests tests/wrap_test.c trama_ui)
+# min-w-0, min-h-0, y lo que miden un <scroll> y un campo.
+trama_add_test(TramaShrinkTests tests/shrink_test.c trama_ui)
+# trama.scroll y stick="bottom".
+trama_add_test(TramaScrollToTests tests/scroll_to_test.c trama_ui)
 trama_add_test(TramaAnsiTests tests/ansi_test.c trama_ui)
 trama_add_test(TramaStyleTests tests/style_test.c trama_ui)
 # Capas, arrastrar y movimiento del layout (layers_test.trama).
 trama_add_test(TramaLayersTests tests/layers_test.c trama_ui)
+# <selection> y seleccionar texto con el ratón.
+trama_add_test(TramaSelectionTests tests/selection_test.c trama_ui)
 target_compile_definitions(TramaMediaTests PRIVATE TRAMA_HAVE_VIDEO=$<BOOL:${TRAMA_HAVE_VIDEO}>)
 
 # trama_app: ventana SDL2 + renderizado con ThorVG.
@@ -160,6 +171,8 @@ add_library(trama_app STATIC
     src/backend_sdl.c
     src/hyprland.c
     src/renderer_thorvg.c
+    src/box_glyphs.c
+    src/glyph_layer.c
     src/font_fallback.c
     src/gl_layer.c
     src/frame_stats.c
@@ -183,12 +196,13 @@ set_target_properties(trama_cli PROPERTIES OUTPUT_NAME trama)
 target_link_libraries(trama_cli PRIVATE trama_document m)
 target_compile_definitions(trama_cli PRIVATE TRAMA_VERSION="${TRAMA_VERSION}")
 trama_target_warnings(trama_cli)
-install(TARGETS trama_cli RUNTIME DESTINATION bin)
 
 add_test(NAME TramaCli COMMAND bash ${TRAMA_SOURCE_DIR}/tests/cli.sh $<TARGET_FILE:trama_cli> ${TRAMA_SOURCE_DIR})
 
 trama_add_test(TramaRenderTests tests/render_test.c trama_app)
 trama_add_test(TramaFontTests tests/font_test.c trama_app)
+# Texto en celdas: anchos, cajas y bloques, y las letras ya dibujadas.
+trama_add_test(TramaGridTextTests tests/grid_text_test.c trama_app)
 # Foco con el tabulador (anillo, desplazamiento) y barras debajo de un modal.
 trama_add_test(TramaFocusTests tests/focus_test.c trama_app)
 trama_add_test(TramaFrameStatsTests tests/frame_stats_test.c trama_app)
@@ -215,6 +229,11 @@ if(TRAMA_WITH_KINTSUGI)
         add_subdirectory(bindings/kintsugi)
         add_subdirectory(tests/scripts)
     endif()
+endif()
+# Con Kintsugi, todo se pide a kintsugictl (`kintsugictl x.trama`, `kintsugictl theme`): el
+# programa `trama` solo se instala sin él.
+if(NOT TARGET trama)
+    install(TARGETS trama_cli RUNTIME DESTINATION bin)
 endif()
 
 # --- Fuzzing (preset fuzz): tests/fuzz ---------------------------------------

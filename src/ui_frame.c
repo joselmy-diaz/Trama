@@ -6,6 +6,7 @@
 #include "theme.h"
 
 #include <stdlib.h>
+#include <string.h>
 
 UiFrame ui_frame;
 
@@ -63,6 +64,7 @@ void ui_backdrop_push(Clay_Color background, float opacity, uint64_t key, bool r
         ui_tree.frames[ui_tree.depth] = (OpenFrame){
             effective, opacity, key, 0, Clay_GetOpenElementId(), outer->z, outer->drag_owner, outer->lifted,
             replay, false, false, 0.0f, 0, outer->modal,
+            outer->scroll, outer->area, outer->sized_width, outer->sized_height, UI_FREE_NO, UI_FREE_NO,
         };
     }
     ui_tree.depth++;
@@ -72,9 +74,32 @@ void ui_backdrop_pop(void) {
     if (ui_tree.depth) ui_tree.depth--;
 }
 
+// Se pregunta con el marco de quien lo contiene arriba.
+UiFree ui_free_axis(const MarkupNode *node, const char *length, const Clay_ElementDeclaration *d) {
+    bool wide = length[0] == 'w';
+    if (!ui_style_shrinks(node, length, wide ? &d->layout.sizing.width : &d->layout.sizing.height)) return UI_FREE_NO;
+    const OpenFrame *outer = ui_top_frame();
+    bool counts = d->floating.attachTo != CLAY_ATTACH_TO_NONE || !(wide ? outer->sized_width : outer->sized_height);
+    return counts ? UI_FREE_MINIMUM : UI_FREE_ALL;
+}
+
+static bool sized_axis(const Clay_SizingAxis *axis, bool floating, bool outer) {
+    return axis->type == CLAY__SIZING_TYPE_GROW ? floating || outer : axis->type != CLAY__SIZING_TYPE_FIT;
+}
+
+// En el marco recién puesto: si su tamaño depende de lo de dentro.
+void ui_frame_sizing(const MarkupNode *node, const Clay_ElementDeclaration *d) {
+    OpenFrame *frame = ui_top_frame();   // sized_*: aún los de quien lo contiene
+    bool floating = d->floating.attachTo != CLAY_ATTACH_TO_NONE;
+    frame->sized_width = sized_axis(&d->layout.sizing.width, floating, frame->sized_width);
+    frame->sized_height = strcmp(node->name, "grid") != 0 &&
+                          sized_axis(&d->layout.sizing.height, floating, frame->sized_height);
+}
+
 void ui_open_frames_reset(void) {
     ui_tree.depth = 0;
-    ui_tree.root = (OpenFrame){ .backdrop = trama_theme_get()->canvas, .opacity = 1.0f, .key = 0x7472616D61ull };
+    ui_tree.root = (OpenFrame){ .backdrop = trama_theme_get()->canvas, .opacity = 1.0f, .key = 0x7472616D61ull,
+                                .sized_width = true, .sized_height = true };
 }
 
 static uint64_t key_mix(uint64_t x) {   // splitmix64

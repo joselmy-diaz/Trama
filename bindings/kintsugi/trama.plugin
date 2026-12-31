@@ -7,3 +7,5 @@ by_name load
 by_name components
 by_name window text
 by_name screen text
+order theme trama/theme Your color theme: see it, set, unset, reset
+template window trama/template An app with a window, with Trama

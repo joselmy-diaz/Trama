@@ -1,0 +1,29 @@
+// trama.scroll y stick="bottom": la fila que queda bajo el ratón dice por dónde van.
+!# app
+!# import "trama"
+!# import "console"
+var rows = [];
+for (var i = 0; i < 40; i++) { rows.push(i); }
+var clicked = [];
+function add() {
+    rows.push(rows.length);
+    rows = rows;
+    trama.scroll("list", "bottom");
+}
+trama.scroll("list", 100);
+function App() {
+    return <ui p-0 gap-0>
+        <row p-0 gap-0 height={200}>
+            <scroll id="list" width={100} h-full p-0 gap-0>
+                {rows.map(i => <row height={20} p-0 onClick={() => { clicked.push("list " + i); }}/>)}
+            </scroll>
+            <scroll id="chat" stick="bottom" width={100} h-full p-0 gap-0>
+                {rows.map(i => <row height={20} p-0 onClick={() => { clicked.push("chat " + i); }}/>)}
+            </scroll>
+        </row>
+        <row height={40} p-0 onClick={add}/>
+        <row height={40} p-0 onClick={() => { trama.scroll("nobody", "top"); trama.scroll("list", "middle"); trama.scroll("list", -1); }}/>
+    </ui>;
+}
+trama.window(App, {title: "scroll", width: 200, height: 280});
+console.log("clicked", clicked.join(", "));

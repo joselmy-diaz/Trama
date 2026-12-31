@@ -1,0 +1,11 @@
+// Terminal tool (no window): lists the files of data/.
+//   kintsugictl tools/list_data.pz
+// fs paths are relative to this script: the data folder is ../data.
+!# import "fs"
+
+var files = fs.list("../data").filter(e => !e.dir);
+files.forEach(e => console.log(e.name, e.size, "bytes"));
+
+var config = fs.json("../data/config.json");
+console.log("title:", config.title);
+console.log("tasks:", config.tasks.join(", "));

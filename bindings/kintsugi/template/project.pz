@@ -1,0 +1,19 @@
+// project.pz: shared by every .pz in this folder and its subfolders.
+// It can only hold  !# name,  !# icon,  !# files,  !# dev,  !# connect
+// and  !# permission  (code goes in other .pz files). Paths are relative to this file.
+
+// How the app looks in the applications menu after  kintsugictl install main.pz
+// (icon: .svg or .png).
+!# name {{title_json}}
+!# icon "./assets/logo.svg"
+// What the installed app reads while it runs (its code goes in on its own).
+!# files "./assets"
+// While you develop: when you open the installed app and these files changed,
+// ask to reinstall it ("reinstall" does it at once, "warn" only says it).
+// !# dev "ask"
+
+{{module}}// To share the notes of modules/notes.pz between all the programs of the
+{{module}}// project (in the daemon), remove the slashes and run:  kintsugictl install main.pz
+{{no-module}}// Examples: a daemon module and a permission for every script of the project.
+// !# connect "./modules/notes.pz" in notes
+{{no-module}}// !# permission state.read "myapp.*"

@@ -1,8 +1,9 @@
-// Texto: medirlo, emitirlo a Clay y saber qué letra hay bajo el ratón (ui_text),
-// y lo seleccionado en un <text selectable> (ui_selection).
+// Texto: medirlo, emitirlo a Clay y saber qué letra hay bajo el ratón (ui_text).
+// Seleccionarlo, en ui_text_selection.c.
 #include "ui_internal.h"
 
-#include "ansi.h"
+#include "cell_width.h"
+#include "font_fallback.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -10,9 +11,8 @@
 #include <string.h>
 
 UiText ui_text;
-UiSelection ui_selection;
 
-static TramaTextRenderState *text_state_at(size_t index) {
+TramaTextRenderState *ui_text_state_at(size_t index) {
     return &ui_text.state_blocks[index / TEXT_STATE_BLOCK][index % TEXT_STATE_BLOCK];
 }
 
@@ -30,7 +30,7 @@ TramaTextRenderState *ui_next_text_state(char *error, size_t error_size) {
             return NULL;
         }
     }
-    return text_state_at(ui_text.state_count++);
+    return ui_text_state_at(ui_text.state_count++);
 }
 
 void ui_free_text_states(void) {
@@ -231,6 +231,16 @@ float ui_measure_line_height(uint16_t font_size) {
     return ui_text.measure(slice, &config, ui_text.measure_data).height;
 }
 
+// Los acentos combinados van con su letra: nunca se queda entre los dos.
+static size_t skip_marks(const char *text, size_t length, size_t offset) {
+    while (offset > 0 && offset < length && (unsigned char)text[offset] >= 0xCC) {
+        const char *next = text + offset;
+        if (cell_width(trama_utf8_next(&next)) != 0) break;
+        offset = ui_utf8_next_offset(text, length, offset);
+    }
+    return offset;
+}
+
 size_t ui_text_cursor_index(
     const TramaTextRenderState *state,
     const Clay_RenderCommand *command,
@@ -280,7 +290,7 @@ size_t ui_text_cursor_index(
             right_offset = left_offset;
         }
     }
-    return state->source_offset + line_offset + right_offset;
+    return state->source_offset + line_offset + skip_marks(line.chars, length, right_offset);
 }
 
 bool ui_point_in_box(Clay_BoundingBox box, Clay_Vector2 point) {
@@ -291,7 +301,7 @@ bool ui_point_in_box(Clay_BoundingBox box, Clay_Vector2 point) {
 // Lo lejos que está el punto de una línea de texto: primero cuenta la
 // altura (la línea a esa altura, aunque otra más larga quede más cerca en
 // diagonal) y luego la distancia horizontal.
-static float distance_to_box(Clay_BoundingBox box, Clay_Vector2 point) {
+float ui_distance_to_box(Clay_BoundingBox box, Clay_Vector2 point) {
     float dx = point.x < box.x
         ? box.x - point.x
         : (point.x > box.x + box.width ? point.x - box.x - box.width : 0.0f);
@@ -322,7 +332,7 @@ const Clay_RenderCommand *ui_find_text_command(
             return command;
         }
         if (!require_hit) {
-            float distance = distance_to_box(command->boundingBox, point);
+            float distance = ui_distance_to_box(command->boundingBox, point);
             if (distance < nearest_distance) {
                 nearest = command;
                 nearest_distance = distance;
@@ -330,103 +340,4 @@ const Clay_RenderCommand *ui_find_text_command(
         }
     }
     return nearest;
-}
-
-static const Clay_RenderCommand *find_selectable_text_command(
-    Clay_RenderCommandArray commands,
-    Clay_Vector2 point
-) {
-    for (int32_t i = 0; i < commands.length; i++) {
-        const Clay_RenderCommand *command = Clay_RenderCommandArray_Get(&commands, i);
-        if (command->commandType != CLAY_RENDER_COMMAND_TYPE_TEXT || !command->userData) {
-            continue;
-        }
-        const TramaTextRenderState *state = command->userData;
-        if (state->node && state->selectable && !state->input &&
-            ui_point_in_box(command->boundingBox, point)) {
-            return command;
-        }
-    }
-    return NULL;
-}
-
-// Lo seleccionado en un <text selectable>, si cabe en `text`.
-bool ui_selection_copy(const TramaScope *scope, char *text, size_t text_size) {
-    if (!ui_selection.node) {
-        return false;
-    }
-    const TramaScope *selection_scope = ui_selection.scope
-        ? ui_selection.scope
-        : scope;
-    size_t start = ui_selection.anchor < ui_selection.caret ? ui_selection.anchor : ui_selection.caret;
-    size_t end = ui_selection.anchor > ui_selection.caret ? ui_selection.anchor : ui_selection.caret;
-    size_t content_length = ui_copy_text_range(ui_selection.node, selection_scope, 0, 0, NULL, 0);
-    if (content_length == SIZE_MAX) {
-        return false;
-    }
-    if (end > content_length) {
-        end = content_length;
-    }
-    if (end <= start || end - start >= text_size) {
-        return false;
-    }
-    ui_copy_text_range(ui_selection.node, selection_scope, start, end, text, text_size);
-    // <text ansi>: la selección empieza en texto real; se copia sin
-    // secuencias ni texto virtual.
-    if (ui_style_enabled(ui_selection.node, "ansi")) trama_ansi_strip(text);
-    return true;
-}
-
-// El ratón en el texto seleccionable, y lo seleccionado para el renderer.
-void ui_selection_end_frame(Clay_RenderCommandArray commands) {
-    if (ui_frame.events->mouse_clicked) {
-        const Clay_RenderCommand *hit = find_selectable_text_command(
-            commands,
-            ui_frame.events->mouse_position
-        );
-        if (hit) {
-            const TramaTextRenderState *state = hit->userData;
-            ui_selection.node = state->node;
-            ui_selection.anchor = ui_text_cursor_index(
-                state,
-                hit,
-                ui_frame.events->mouse_position.x
-            );
-            ui_selection.caret = ui_selection.anchor;
-            ui_selection.dragging = ui_frame.events->mouse_down;
-        }
-    } else if (ui_selection.node && ui_selection.dragging &&
-               (ui_frame.events->mouse_down || ui_frame.events->mouse_released)) {
-        const Clay_RenderCommand *hit = ui_find_text_command(
-            commands,
-            ui_selection.node,
-            ui_frame.events->mouse_position,
-            false
-        );
-        if (hit) {
-            const TramaTextRenderState *state = hit->userData;
-            ui_selection.caret = ui_text_cursor_index(
-                state,
-                hit,
-                ui_frame.events->mouse_position.x
-            );
-        }
-    }
-    if (ui_frame.events->mouse_released) {
-        ui_selection.dragging = false;
-    }
-
-    size_t selected_start = ui_selection.anchor < ui_selection.caret
-        ? ui_selection.anchor
-        : ui_selection.caret;
-    size_t selected_end = ui_selection.anchor > ui_selection.caret
-        ? ui_selection.anchor
-        : ui_selection.caret;
-    for (size_t i = 0; i < ui_text.state_count; i++) {
-        TramaTextRenderState *state = text_state_at(i);
-        if (ui_selection.node && state->node == ui_selection.node && state->selectable) {
-            state->selection_start = selected_start;
-            state->selection_end = selected_end;
-        }
-    }
 }

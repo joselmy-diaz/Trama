@@ -143,6 +143,23 @@ static bool events_dispatch(void* self, const MarkupNode* node, const char* even
             dc_dict_put(event, "y", kv_double(drag.y));
         }
     }
+    // <selection>: lo seleccionado (onselection), o lo que cambió.
+    if (strcmp(event_name, "onselection") == 0) {
+        KValue items = dc_array_new(0);
+        size_t cursor = 0;
+        const char* data;
+        while (trama_ui_selected_next(&cursor, &data)) {
+            KValue text = dc_string_new(data);
+            dc_array_push(items, text);
+            dc_release(text);
+        }
+        kfn_put(event, "items", items);
+    } else if (strcmp(event_name, "onselect") == 0 || strcmp(event_name, "onunselect") == 0) {
+        const char* data = markup_get_attribute(node, "select-data");
+        if (!data || !*data) data = markup_get_attribute(node, "id");
+        KValue text = dc_string_new(data ? data : "");
+        kfn_put(event, "data", text);
+    }
     // Teclas: cuál, lo escrito, los modificadores y si un campo tiene el foco
     // (para no mandar a otro sitio lo que se escribe en él).
     TramaKeyInfo key;
@@ -164,6 +181,19 @@ static bool events_dispatch(void* self, const MarkupNode* node, const char* even
     if (strcmp(event_name, "onwheel") == 0 && trama_ui_wheel_info(&dx, &dy)) {
         dc_dict_put(event, "dx", kv_double(dx));
         dc_dict_put(event, "dy", kv_double(dy));
+    }
+    // El ratón: dónde, con qué botón (la rueda no tiene) y los modificadores.
+    TramaMouseInfo mouse;
+    if (trama_ui_mouse_info(&mouse)) {
+        kfn_put(event, "x", kv_num_value(mouse.x));
+        kfn_put(event, "y", kv_num_value(mouse.y));
+        if (strcmp(event_name, "onwheel") != 0) {
+            KValue text = dc_string_new(mouse.button);
+            kfn_put(event, "button", text);
+        }
+        dc_dict_put(event, "ctrl", mouse.ctrl ? KV_TRUE : KV_FALSE);
+        dc_dict_put(event, "shift", mouse.shift ? KV_TRUE : KV_FALSE);
+        dc_dict_put(event, "alt", mouse.alt ? KV_TRUE : KV_FALSE);
     }
     // onChange y onSubmit: lo que tiene el campo, con su tipo (un número en
     // number, integer y range; true o false en checkbox), y si vale.

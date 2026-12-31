@@ -1,0 +1,8 @@
+// Líneas y puntos de un <canvas>; pixels.py mira la captura.
+!# import "trama"
+// Un cruce del mismo color en los dos sentidos no deja hueco, los puntos van encima y lo que no es un número no rompe nada.
+var lines = [10, 30, 90, 30, 10, 0xff0000, 1, 50, 60, 50, 5, 10, 0xff0000, 1, 110, 30, 190, 30, 10, 0x0000ff, 1, 150, 90, 150, 90, 5, 0xffffff, 1,
+             0, 0, "x", "y", 1, 0x00ff00, 0, -50, 80, 400, 80, 6, 0x00ff00, 1, 7, 7];
+var points = [130, 30, 8, 0xffff00, 1, 170, 30, 8, 0x0000ff, 1];
+function App() { return <ui p-0 gap-0 background="#202020"><canvas width="200" height="100" lines={lines} points={points}/></ui>; }
+trama.window(App, {title: "Canvas", width: 200, height: 100});

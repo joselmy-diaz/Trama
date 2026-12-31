@@ -25,8 +25,9 @@ ElementKind ui_element_kind(const char *name) {
     k.scroll = strcmp(name, "scroll") == 0;
     k.outlet = strcmp(name, "outlet") == 0;
     k.canvas = strcmp(name, "canvas") == 0;
+    k.selection = strcmp(name, "selection") == 0;
     k.container = strcmp(name, "ui") == 0 || strcmp(name, "column") == 0 ||
-        k.row || k.scroll || k.grid || k.outlet;
+        k.row || k.scroll || k.grid || k.outlet || k.selection;
     return k;
 }
 
@@ -115,16 +116,12 @@ bool ui_emit_text_element(const MarkupNode *node, TramaScope *scope, char *error
     text_color = ui_faded(trama_color_readable(st.text_color, ui_backdrop()), opacity);
     bool selectable = ui_style_enabled(node, "selectable");
     bool clicked = hovered && ui_frame.events->mouse_clicked;
-    if (clicked && selectable) {
-        ui_selection.node = node;
-        ui_selection.scope = scope;
-        ui_clear_input_focus();
-        ui_selection.dragging = true;
-    } else if (clicked) {
-        ui_clear_focus_and_selection();
-    }
-    if (!ui_dispatch_element_events(node, hovered, true, scope, error, error_size) ||
-        !ui_dispatch_focus_events(node, &k, &motion, scope, error, error_size)) {
+    // Dónde empieza la selección lo pone ui_selection_end_frame.
+    if (clicked) ui_clear_focus_and_selection();
+    size_t first_state = ui_text.state_count;
+    if (!ui_dispatch_element_events(node, motion.key, hovered, true, scope, error, error_size) ||
+        !ui_dispatch_focus_events(node, &k, &motion, scope, error, error_size) ||
+        !ui_dispatch_select_events(node, &motion, scope, error, error_size)) {
         ui_backdrop_pop();
         Clay__CloseElement();
         return false;
@@ -145,7 +142,8 @@ bool ui_emit_text_element(const MarkupNode *node, TramaScope *scope, char *error
         }
     }
     ui_backdrop_pop();
-    Clay__CloseElement();
+    if (ok && selectable) ui_selection_note(node, scope, motion.key, hovered, first_state);
+    ui_close_element(ui_free_axis(node, "width", &declaration), ui_free_axis(node, "height", &declaration));
     return ok;
 }
 
@@ -349,7 +347,7 @@ Clay_CornerRadius ui_uniform_radius(float radius) {
     return (Clay_CornerRadius){ r, r, r, r };
 }
 
-// <canvas>: los puntos se piden al documento (scope->canvas) y se guardan
+// <canvas>: los puntos y las líneas se piden al documento (scope->canvas) y se guardan
 // hasta que el renderer dibuje este frame.
 static TramaCanvasDraw *canvas_draw(const MarkupNode *node, TramaScope *scope) {
     TramaCanvasDraw *draw = ui_frame_draws_add(&ui_draws.canvas);
@@ -359,6 +357,11 @@ static TramaCanvasDraw *canvas_draw(const MarkupNode *node, TramaScope *scope) {
     if (value && scope && scope->canvas.points) {
         draw->points = scope->canvas.points(scope->canvas.self, value, &draw->count);
         if (!draw->points) draw->count = 0;
+    }
+    value = markup_get_attribute(node, "lines");
+    if (value && scope && scope->canvas.points) {
+        draw->lines = scope->canvas.points(scope->canvas.self, value, &draw->line_count);
+        draw->line_count = draw->lines ? draw->line_count / 2 : 0;
     }
     return draw;
 }

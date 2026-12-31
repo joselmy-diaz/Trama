@@ -1,0 +1,10 @@
+// Trama components:  !# import "./components/cards.pz" in ui
+// and then  <ui.Card title="...">...</ui.Card>
+!# export Card
+
+function Card({title, children}) {
+    return <column p-4 gap-2 rounded-xl bg-surface border h-auto>
+        <text text-lg text-accent>{title}</text>
+        {children}
+    </column>;
+}

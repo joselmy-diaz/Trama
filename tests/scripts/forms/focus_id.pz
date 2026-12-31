@@ -1,0 +1,20 @@
+!# app
+!# import "trama"
+// Every change makes new objects, in the opposite order: the focus follows the id.
+// When its field is removed, what is typed next goes nowhere.
+var tasks = [{key: "a", title: ""}, {key: "b", title: "B"}];
+var changes = 0;
+function changed() {
+    changes = changes + 1;
+    var typed = tasks.filter(t => t.key == "a")[0];
+    var other = {key: "b", title: "B"};
+    console.log("typed " + typed.title);
+    if (changes == 4) { tasks = [other]; }
+    else if (tasks[0].key == "a") { tasks = [other, {key: "a", title: typed.title}]; }
+    else { tasks = [{key: "a", title: typed.title}, other]; }
+}
+function App() {
+    return <ui p-4 gap-2>{tasks.map(t => <input id={t.key} bind={t.title} w-full h-10 onChange={changed}/>)}</ui>;
+}
+trama.window(App, {title: "focus", width: 300, height: 200});
+console.log("changes " + changes + " left " + tasks[0].title);

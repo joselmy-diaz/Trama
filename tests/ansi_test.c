@@ -130,6 +130,27 @@ static void test_reader(void) {
     assert(p[2].background.index == 22 && !p[2].inverse);
     assert(p[3].background.kind == TRAMA_ANSI_COLOR_DEFAULT && !p[3].inverse);
 
+    // Estilos: 22 quita negrita y tenue; 23, 24 y 29, el suyo; 0, todos.
+    assert(read_all("\x1b[1;2;3;4;9mA\x1b[22mB\x1b[23;24mC\x1b[29mD\x1b[1mE\x1b[mF", p, 16) == 6);
+    assert(p[0].style == (TRAMA_ANSI_BOLD | TRAMA_ANSI_DIM | TRAMA_ANSI_ITALIC | TRAMA_ANSI_UNDERLINE |
+                          TRAMA_ANSI_STRIKE));
+    assert(p[1].style == (TRAMA_ANSI_ITALIC | TRAMA_ANSI_UNDERLINE | TRAMA_ANSI_STRIKE));
+    assert(p[2].style == TRAMA_ANSI_STRIKE && p[3].style == 0);
+    assert(p[4].style == TRAMA_ANSI_BOLD && p[5].style == 0);
+    // Con dos puntos: 4:3 (ondulado) subraya, 4:0 lo quita; 38:2::r:g:b.
+    assert(read_all("\x1b[4:3mA\x1b[4:0mB\x1b[38:2::7:8:9mC\x1b[38:5:4;1mD", p, 16) == 4);
+    assert(p[0].style == TRAMA_ANSI_UNDERLINE && p[1].style == 0);
+    assert(p[2].color.kind == TRAMA_ANSI_COLOR_RGB && p[2].color.r == 7 && p[2].color.g == 8 && p[2].color.b == 9);
+    assert(p[3].color.index == 4 && p[3].style == TRAMA_ANSI_BOLD);
+
+    // El cursor: su forma, solo en lo que lleva dentro, con sus estilos.
+    assert(read_all("a\x1b[?8801;3h\x1b[1mb\x1b[?8801lc", p, 16) == 3);
+    assert(p[0].cursor == 0 && p[1].cursor == TRAMA_ANSI_CURSOR_BAR && p[2].cursor == 0);
+    assert(p[1].style == TRAMA_ANSI_BOLD && p[2].style == TRAMA_ANSI_BOLD);
+    assert(read_all("\x1b[?8801;1ha\x1b[?8801l\x1b[?8801;2hb\x1b[?8801l\x1b[?8801;4hc\x1b[?8801l", p, 16) == 3);
+    assert(p[0].cursor == TRAMA_ANSI_CURSOR_BLOCK && p[1].cursor == TRAMA_ANSI_CURSOR_UNDERLINE &&
+           p[2].cursor == TRAMA_ANSI_CURSOR_HOLLOW);
+
     // \r cuenta como texto pero no se dibuja; los saltos dicen dónde están.
     assert(read_all("a\r\nb", p, 16) == 3);
     expect_run(&p[0], "a", 0, false);
@@ -374,6 +395,44 @@ static bool background_under(Clay_RenderCommandArray commands, Clay_BoundingBox 
     return false;
 }
 
+// Estilos y cursor de un <text ansi>: qué fuente, qué rayas y qué caja lleva
+// cada trozo.
+static void test_styles(void) {
+    set("out", "\x1b[1mB\x1b[22;3mI\x1b[0;4mU\x1b[0;9mS\x1b[0;2mD\x1b[0mN"
+               "\x1b[?8801;1h1\x1b[?8801l\x1b[?8801;2h2\x1b[?8801l\x1b[?8801;3h3\x1b[?8801l\x1b[?8801;4h4\x1b[?8801l");
+    Clay_RenderCommandArray commands = frame();
+    size_t texts = 0, borders = 0;   // el cuarto borde es el del <textarea>
+    Clay_Color normal = { 0 }, dim = { 0 }, block = { 0 };
+    for (int32_t i = 0; i < commands.length; i++) {
+        const Clay_RenderCommand *c = Clay_RenderCommandArray_Get(&commands, i);
+        if (c->commandType == CLAY_RENDER_COMMAND_TYPE_BORDER) {
+            Clay_BorderWidth w = c->renderData.border.width;
+            borders++;
+            if (w.bottom && !w.left && !w.top) assert(w.bottom >= 2 && !w.right);
+            else if (w.left && !w.bottom) assert(w.left >= 2 && !w.right && !w.top);
+            else assert(w.left == 1 && w.right == 1 && w.top == 1 && w.bottom == 1);
+        }
+        if (c->commandType != CLAY_RENDER_COMMAND_TYPE_TEXT) continue;
+        const TramaTextRenderState *state = c->userData;
+        if (!state || !state->node || strcmp(state->node->name, "text") != 0) continue;
+        uint16_t style = c->renderData.text.fontId & (TRAMA_FONT_BOLD | TRAMA_FONT_ITALIC);
+        char letter = c->renderData.text.stringContents.chars[0];
+        assert(state->font_id == c->renderData.text.fontId);
+        assert((style == TRAMA_FONT_BOLD) == (letter == 'B') && (style == TRAMA_FONT_ITALIC) == (letter == 'I'));
+        assert(state->underline == (letter == 'U') && state->strike == (letter == 'S'));
+        if (letter == 'N') normal = c->renderData.text.textColor;
+        if (letter == 'D') dim = c->renderData.text.textColor;
+        if (letter == '1') block = c->renderData.text.textColor;
+        texts++;
+    }
+    if (texts != 10 || borders != 4) {
+        fprintf(stderr, "styles: %zu texts, %zu borders\n", texts, borders);
+        assert(false);
+    }
+    assert(!same_rgb(normal, dim) && dim.a == normal.a);
+    assert(!same_rgb(normal, block));   // el bloque: la letra, del color del fondo
+}
+
 static void test_terminal(void) {
     const TramaTheme *theme = trama_theme_get();
     Run runs[16];
@@ -425,6 +484,7 @@ int main(void) {
     test_textarea();
     test_long_file();
     test_terminal();
+    test_styles();
     trama_ui_destroy();
     trama_page_destroy(&page);
     puts("ansi tests passed");

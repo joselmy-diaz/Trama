@@ -601,8 +601,7 @@ Clay_Color trama_color_over(Clay_Color top, Clay_Color bottom) {
     };
 }
 
-Clay_Color trama_color_readable(Clay_Color text, Clay_Color background) {
-    if (background.a < 255.0f) background = trama_color_over(background, trama_theme_get()->canvas);
+static Clay_Color find_readable(Clay_Color text, Clay_Color background) {
     Clay_Color seen = trama_color_over(text, background);
     if (trama_color_contrast(seen, background) >= TRAMA_MIN_CONTRAST) return text;
     // Hacia el blanco o el negro, el que más contraste pueda dar; el tono se
@@ -616,6 +615,26 @@ Clay_Color trama_color_readable(Clay_Color text, Clay_Color background) {
         if (trama_color_contrast(result, background) >= TRAMA_READABLE_CONTRAST) break;
     }
     return result;
+}
+
+// Calcularlo cuesta (varias potencias por color) y un texto de colores repite
+// las mismas parejas en cada fotograma: se guardan las últimas.
+Clay_Color trama_color_readable(Clay_Color text, Clay_Color background) {
+    static struct { Clay_Color text, background, result; bool set; } known[512];
+    if (background.a < 255.0f) background = trama_color_over(background, trama_theme_get()->canvas);
+    const Clay_Color pair[2] = { text, background };
+    uint32_t words[8], hash = 2166136261u;
+    memcpy(words, pair, sizeof words);
+    for (size_t i = 0; i < 8; i++) hash = (hash ^ words[i] ^ words[i] >> 16) * 16777619u;
+    size_t at = (hash ^ hash >> 15) % (sizeof known / sizeof known[0]);
+    if (!known[at].set || memcmp(&known[at].text, &text, sizeof text) != 0 ||
+        memcmp(&known[at].background, &background, sizeof background) != 0) {
+        known[at].text = text;
+        known[at].background = background;
+        known[at].result = find_readable(text, background);
+        known[at].set = true;
+    }
+    return known[at].result;
 }
 
 const TramaTheme *trama_theme_get(void) {

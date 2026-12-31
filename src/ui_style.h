@@ -26,6 +26,8 @@ bool ui_style_enabled(const MarkupNode *node, const char *name);
 Clay_SizingAxis ui_style_sizing(const MarkupNode *node, const char *name, float fit_size);
 /** Los topes min-/max- de `length` ("width" o "height") sobre `axis`. */
 void ui_style_limit(const MarkupNode *node, const char *length, Clay_SizingAxis *axis);
+/** min-w-0 o min-h-0 en algo que crece por `axis`: puede medir menos que lo de dentro. */
+bool ui_style_shrinks(const MarkupNode *node, const char *length, const Clay_SizingAxis *axis);
 /** cursor="pointer"...: false si no existe. */
 bool ui_style_cursor(const char *value, TramaCursor *cursor);
 /** transition, duration, ease y delay del elemento (sin transition: ninguna). */

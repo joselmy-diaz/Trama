@@ -13,11 +13,12 @@
 // Marca de los atributos que guardan una referencia a `handlers`: no puede
 // aparecer en un nombre de función escrito a mano.
 #define TK_HANDLER_MARK '\x1f'
-// Igual para los puntos de un <canvas> (TkDocument.canvases).
+// Igual para los puntos o las líneas de un <canvas> (TkDocument.canvases).
 #define TK_POINTS_MARK '\x1e'
 // Y para menu={lista o función} (también en `handlers`).
 #define TK_MENU_MARK '\x1d'
 #define TK_POINT_STRIDE 5
+#define TK_LINE_STRIDE 7
 
 typedef struct Builder Builder;
 
@@ -85,32 +86,41 @@ static bool is_event_attribute(const char* name) {
 
 static float number_of(KValue v) { return kv_is_number(v) ? (float)kv_to_number(v) : 0.0f; }
 
-// Pasa los números del script a TramaPoint (una vez por documento). Se leen
-// directamente de los elementos del arreglo, con una sola búsqueda en la
-// arena (dc_array_get buscaba el arreglo otra vez para cada número: miles
-// por frame en un lienzo animado).
-static bool add_points(Builder* b, KValue array, size_t* index) {
+// Pasa los números del script a TramaPoint (una vez por documento): un punto son
+// TK_POINT_STRIDE (x, y, radio, color, opacidad) y una línea, TK_LINE_STRIDE (x1, y1,
+// x2, y2, grosor, color, opacidad), que da dos TramaPoint. Se leen directamente de los
+// elementos del arreglo, con una sola búsqueda en la arena (dc_array_get buscaba el
+// arreglo otra vez para cada número: miles por frame en un lienzo animado).
+static uint32_t color_of(KValue color, KValue opacity) {
+    float alpha = number_of(opacity);
+    alpha = alpha < 0.0f ? 0.0f : (alpha > 1.0f ? 1.0f : alpha);
+    return ((uint32_t)kv_num_to_i64(number_of(color)) & 0xFFFFFFu) << 8 | (uint32_t)(alpha * 255.0f + 0.5f);
+}
+static bool add_points(Builder* b, KValue array, bool lines, size_t* index) {
     TkDocument* doc = b->doc;
     TkCanvasPoints* grown = realloc(doc->canvases, (doc->ncanvases + 1) * sizeof *grown);
     if (!grown) return false;
     doc->canvases = grown;
     DcArray* a = dc_is_array(array) ? arena_get(array) : NULL;
     const KValue* items = a ? a->items : NULL;
-    uint32_t n = a ? a->length / TK_POINT_STRIDE : 0;
-    TramaPoint* points = n ? malloc(n * sizeof *points) : NULL;
-    if (n && !points) return false;
-    for (uint32_t i = 0; i < n; i++) {
-        const KValue* p = items + (size_t)i * TK_POINT_STRIDE;
-        float alpha = number_of(p[4]);
-        alpha = alpha < 0.0f ? 0.0f : (alpha > 1.0f ? 1.0f : alpha);
-        uint32_t rgb = (uint32_t)kv_num_to_i64(number_of(p[3])) & 0xFFFFFFu;
-        points[i] = (TramaPoint){
-            .x = number_of(p[0]), .y = number_of(p[1]), .radius = number_of(p[2]),
-            .color = (rgb << 8) | (uint32_t)(alpha * 255.0f + 0.5f),
-        };
+    size_t stride = lines ? TK_LINE_STRIDE : TK_POINT_STRIDE;
+    size_t n = a ? a->length / stride : 0;
+    size_t count = lines ? 2 * n : n;
+    TramaPoint* points = count ? malloc(count * sizeof *points) : NULL;
+    if (count && !points) return false;
+    for (size_t i = 0; i < n; i++) {
+        const KValue* p = items + i * stride;
+        if (!lines) {
+            points[i] = (TramaPoint){ number_of(p[0]), number_of(p[1]), number_of(p[2]), color_of(p[3], p[4]) };
+            continue;
+        }
+        float half = number_of(p[4]) / 2.0f;
+        uint32_t color = color_of(p[5], p[6]);
+        points[2 * i] = (TramaPoint){ number_of(p[0]), number_of(p[1]), half, color };
+        points[2 * i + 1] = (TramaPoint){ number_of(p[2]), number_of(p[3]), half, color };
     }
     *index = doc->ncanvases;
-    doc->canvases[doc->ncanvases++] = (TkCanvasPoints){ points, n };
+    doc->canvases[doc->ncanvases++] = (TkCanvasPoints){ points, count };
     return true;
 }
 
@@ -150,10 +160,10 @@ static bool collect_attribute(const char* key, KValue value, void* ud) {
         tk_values_bind_name(object, dc_string_chars(field), out, MARKUP_MAX_VALUE_LENGTH);
     } else if (strcmp(key, "class") == 0 && kv_is_bool(value)) {
         return true;   // class={active && "bg-primary"} con active a false
-    } else if (strcmp(key, "points") == 0 && dc_is_array(value)) {
+    } else if ((strcmp(key, "points") == 0 || strcmp(key, "lines") == 0) && dc_is_array(value)) {
         size_t index;
-        if (!add_points(b, value, &index)) {
-            return fail(list, "out of memory for the points of <canvas>", key);
+        if (!add_points(b, value, key[0] == 'l', &index)) {
+            return fail(list, "out of memory for a <canvas>", key);
         }
         snprintf(out, MARKUP_MAX_VALUE_LENGTH, "%c%zu", TK_POINTS_MARK, index);
     } else if (vm_is_callable(value)) {   // también closures: onClick={() => ...}

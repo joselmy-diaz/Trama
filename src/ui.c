@@ -90,7 +90,10 @@ void trama_ui_destroy(void) {
     ui_focus.modal_count = 0;
     ui_focus.moves = false;
     ui_focus.button = 0;
-    ui_selection = (UiSelection){ 0 };
+    ui_selection_free();
+    ui_select_free();
+    ui_wrap_free();
+    ui_scroll_reset();
     ui_frame.hover_node = NULL;
     ui_scroll.bar_dragging = false;
     ui_scroll.bar_id = (Clay_ElementId){ 0 };
@@ -102,9 +105,12 @@ void trama_ui_destroy(void) {
 
 void trama_ui_reset_page_state(void) {
     ui_modals_reset();
+    ui_mouse_reset();
     ui_frame.hover_node = NULL;
     ui_frame.menu.found = false;   // su documento ya no está
-    ui_selection = (UiSelection){ 0 };
+    ui_selection_clear();
+    ui_selection.count = 0;
+    ui_select_reset();
     ui_clear_input_focus();
     ui_focus.count = 0;
     ui_focus.button = 0;
@@ -122,7 +128,7 @@ void trama_ui_reset_page_state(void) {
 
 void trama_ui_forget_nodes(void) {
     ui_frame.hover_node = NULL;
-    ui_selection = (UiSelection){ 0 };
+    ui_selection.count = 0;   // lo seleccionado sigue: va por clave
     ui_field.node = NULL;
     ui_text.state_count = 0;
     // Los <scroll> no se olvidan: son identificadores de Clay, no nodos, y
@@ -221,6 +227,7 @@ static bool emit_layout_element(
     if (k.input || k.pressable) ui_update_focus(node, &k, scope, &motion);
     if (k.input && motion.focused) ui_keep_caret_visible(&st, &d);
     if (k.scroll) {
+        ui_scroll_note(node, Clay_GetOpenElementId());
         d.clip = (Clay_ClipElementConfig){
             .horizontal = false, .vertical = true, .childOffset = Clay_GetScrollOffset()
         };
@@ -232,11 +239,17 @@ static bool emit_layout_element(
     float opacity = ui_apply_motion(node, &k, &st, &d, &motion, hovered);
     Clay__ConfigureOpenElement(d);
     ui_handle_element_click(&k, hovered);
-    if (!(motion.disabled || ui_dispatch_element_events(node, hovered, false, scope, error, error_size)) ||
+    if (!(motion.disabled || ui_dispatch_element_events(node, motion.key, hovered, false, scope, error, error_size)) ||
         !ui_dispatch_focus_events(node, &k, &motion, scope, error, error_size) ||
         !ui_dispatch_drag_events(node, &motion, scope, error, error_size) ||
+        !ui_dispatch_select_events(node, &motion, scope, error, error_size) ||
         (k.control && !motion.disabled &&
          !ui_use_control(node, &k, &st, &motion, scope, hovered, error, error_size))) {
+        Clay__CloseElement();
+        return false;
+    }
+    if (k.scroll && ui_scroll_ended(Clay_GetOpenElementId()) &&
+        !ui_dispatch_markup_event(node, "onend", scope, error, error_size)) {
         Clay__CloseElement();
         return false;
     }
@@ -244,8 +257,16 @@ static bool emit_layout_element(
 
     // El contenido se dibuja sobre el fondo del elemento (un contenedor lo
     // deja puesto hasta su CLOSE_ELEMENT).
+    UiFree free_width = ui_free_axis(node, "width", &d), free_height = ui_free_axis(node, "height", &d);
     ui_backdrop_push(d.backgroundColor, opacity, motion.key, motion.replay);
     ui_layer_frame(&motion);
+    if (ui_tree.depth <= BACKDROP_MAX) {
+        if (k.scroll) ui_top_frame()->scroll = Clay_GetOpenElementId();
+        if (k.selection) ui_top_frame()->area = motion.key;
+        ui_top_frame()->free_width = free_width;
+        ui_top_frame()->free_height = free_height;
+        ui_frame_sizing(node, &d);
+    }
     if (k.container && !ui_open_modal(node, &motion, scope, error, error_size)) {
         ui_backdrop_pop();
         Clay__CloseElement();
@@ -266,7 +287,7 @@ static bool emit_layout_element(
 
     if (!ok || !k.container) {
         ui_backdrop_pop();
-        Clay__CloseElement();
+        ui_close_element(free_width, free_height);
     }
     return ok;
 }
@@ -306,7 +327,9 @@ static bool execute_layout_bytecode(
                 snprintf(error, error_size, "unexpected close in the layout bytecode");
                 return false;
             }
-            Clay__CloseElement();
+            bool kept = ui_tree.depth <= BACKDROP_MAX;   // si no, la de arriba es de otro
+            ui_close_element(kept ? ui_top_frame()->free_width : UI_FREE_NO,
+                             kept ? ui_top_frame()->free_height : UI_FREE_NO);
             ui_backdrop_pop();
             open_elements--;
             continue;
@@ -348,8 +371,11 @@ void trama_ui_begin_frame(int width, int height) {
     ui_frame.hover_node = NULL;
     ui_frame.menu.found = false;
     ui_text.state_count = 0;
+    ui_scroll.drawn = ui_scroll.count;
     ui_scroll.count = 0;
     ui_clear_frame_draws();
+    ui_wrap_frame_start();
+    ui_scroll_frame_start();
     ui_field.id_found = false;
     trama_animation_begin_frame();   // la hora de las transiciones de este fotograma
     ui_frame.cursor = TRAMA_CURSOR_DEFAULT;
@@ -368,7 +394,13 @@ bool trama_ui_build(
     size_t error_size
 ) {
     ui_frame.events = events;
+    ui_count_clicks(events);
+    ui_mouse_frame_start(events);
+    ui_selection_frame_start();
+    ui_field.clicked_again = events->mouse_clicked && ui_field.bind[0] && Clay_PointerOver(ui_field.id);
+    ui_field.anchor_before = ui_field.anchor;
     ui_drag_frame_start();
+    ui_select_frame_start();
     TramaScope *input_scope = ui_field.scope
         ? ui_field.scope
         : scope;
@@ -379,22 +411,23 @@ bool trama_ui_build(
         ui_focus.button = 0;
         ui_focus.moves = false;
     }
+    // Documento nuevo: el campo con foco se busca por su id y se escribe en el
+    // objeto que enlaza ahora, nunca en el de antes.
+    if (ui_field.element[0] && !ui_field.node) {
+        const MarkupNode *found = NULL;
+        for (size_t i = 0; i < program->length && !found; i++) {
+            const MarkupNode *n = program->code[i].node;
+            const char *id = n ? markup_get_attribute(n, "id") : NULL;
+            if (id && markup_get_attribute(n, "bind") && strcmp(id, ui_field.element) == 0) found = n;
+        }
+        if (found) snprintf(ui_field.bind, sizeof ui_field.bind, "%s", markup_get_attribute(found, "bind"));
+        else ui_clear_input_focus();
+    }
     bool typing_tab = ui_field.bind[0] && ui_field.multiline;
     if (!ui_process_input_events(events, input_scope, error, error_size)) {
         return false;
     }
     ui_focus_frame_start(events, moved, typing_tab);
-    if (events->select_all && ui_selection.node && !ui_field.bind[0]) {
-        size_t content_length = ui_copy_text_range(ui_selection.node,
-            ui_selection.scope ? ui_selection.scope : scope, 0, 0, NULL, 0);
-        if (content_length == SIZE_MAX) {
-            snprintf(error, error_size, "could not select the whole text");
-            return false;
-        }
-        ui_selection.anchor = 0;
-        ui_selection.caret = content_length;
-        ui_selection.dragging = false;
-    }
     if (program->length == 0 || !program->code[0].node) {
         snprintf(error, error_size, "the layout program has no root");
         return false;
@@ -420,6 +453,8 @@ bool trama_ui_build(
     ui_open_frames_reset();
     if (!execute_layout_bytecode(&responsive.program, scope, error, error_size)) return false;
     ui_update_modals();
+    ui_select_draw();
+    if (ui_selection.dragging) ui_frame.cursor = TRAMA_CURSOR_TEXT;
     return true;
 }
 
@@ -428,13 +463,26 @@ bool trama_ui_copy_selection(const TramaScope *scope, char *text, size_t text_si
         return false;
     }
     text[0] = '\0';
-    return ui_field.bind[0] ? ui_field_copy(scope, text, text_size) : ui_selection_copy(scope, text, text_size);
+    return ui_field.bind[0] ? ui_field_copy(scope, text, text_size) : ui_selection_copy(text, text_size);
 }
 
 Clay_RenderCommandArray trama_ui_end_frame(float delta_time) {
     Clay_RenderCommandArray commands = Clay_EndLayout(delta_time);
-    if (ui_frame.events) ui_drag_frame_end();
+    // Clay no da alto a un texto que solo son espacios: el suyo, para que se
+    // pueda seleccionar y se vea su subrayado.
+    for (int32_t i = 0; i < commands.length; i++) {
+        Clay_RenderCommand *command = Clay_RenderCommandArray_Get(&commands, i);
+        if (command->commandType != CLAY_RENDER_COMMAND_TYPE_TEXT || command->boundingBox.height > 0.0f) continue;
+        ui_text.font_id = command->renderData.text.fontId;
+        command->boundingBox.height = ui_measure_line_height(command->renderData.text.fontSize);
+    }
+    if (ui_frame.events) {
+        ui_drag_frame_end();
+        ui_select_frame_end();
+    }
+    ui_scroll_frame_end();
     ui_reveal_focus();
+    ui_wrap_frame_end();
     ui_field_end_frame(commands);
     ui_selection_end_frame(commands);
     return commands;

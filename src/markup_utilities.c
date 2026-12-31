@@ -44,7 +44,7 @@ static bool put(Expansion *e, const char *prefix, const char *name, const char *
     else snprintf(full, sizeof full, "%s", name);
     MarkupState state = markup_attribute_state(full);
     if (state != MARKUP_STATE_NONE && !markup_state_property(name)) {
-        return class_error(e, "hover:, active:, focus:, disabled:, dragging: and drop: only change background, color, border, "
+        return class_error(e, "hover:, active:, focus:, disabled:, dragging:, drop: and selected: only change background, color, border, "
                               "opacity, shadow and transform");
     }
     if (state == MARKUP_STATE_FOCUS && !markup_can_focus(e->node->name)) {
@@ -618,7 +618,7 @@ bool markup_expand_utilities(MarkupDocument *document, MarkupNode *node) {
             size_t prefix_length = (size_t)(colon - token);
             if (prefix_length >= sizeof prefix ||
                 !markup_parse_attribute_variant(token, base, sizeof base, NULL)) {
-                ok = class_error(e, "unknown prefix (sm, md, lg, xl, 2xl, hover, active, focus, disabled, dragging, drop)");
+                ok = class_error(e, "unknown prefix (sm, md, lg, xl, 2xl, hover, active, focus, disabled, dragging, drop, selected)");
                 break;
             }
             memcpy(prefix, token, prefix_length);

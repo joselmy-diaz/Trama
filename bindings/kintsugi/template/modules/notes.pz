@@ -1,0 +1,17 @@
+// Daemon module: data shared by every program that connects it
+// (!# connect "./modules/notes.pz" in notes, in project.pz) and kept
+// between restarts. It only changes through its functions.
+!# module
+!# export notes, add, remove
+
+var notes = [];
+
+function add(text) {
+    if (text.trim() == "") { return false; }
+    notes.push(text.trim());
+    return true;
+}
+
+function remove(i) {
+    notes = notes.filter((note, j) => j != i);
+}

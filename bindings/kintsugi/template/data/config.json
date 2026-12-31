@@ -1,0 +1,4 @@
+{
+    "title": {{title_json}},
+    "tasks": ["Run main.pz", "Change data/config.json", "Add a component to components/"]
+}

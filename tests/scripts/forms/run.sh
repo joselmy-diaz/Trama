@@ -32,6 +32,15 @@ echo "$out"
 check "onwheel y onkey dicen cuánto y qué se pegó" 'echo "$out" | grep -qx "wheel 0 -2; paste copied true"'
 check "trama.measure mide con la ventana abierta" 'echo "$out" | grep -qx "measure true true true true"'
 check "trama.mouse y trama.copy, solo con la ventana abierta" 'echo "$out" | grep -qx "mouse 60 14 false true true"'
+out=$(TRAMA_INPUT="$SRC/mouse.txt" TRAMA_FRAMES=20 "$CTL" "$SRC/mouse.pz" 2>&1)
+check "sin onmousemove, solo el botón izquierdo" \
+    '[ "$(echo "$out" | grep -E "^left mouse(down|up) 50,120 \[left\]")" = "$(echo "$out" | grep "^left ")" ] && [ "$(echo "$out" | grep -c "^left ")" = 2 ]'
+echo "$out"
+check "arrastrar: mover y soltar llegan a quien se pulsó, aunque el ratón esté fuera" \
+    '[ "$(echo "$out" | grep -cxE "a (mousedown 11,10|mousemove 12,70|mousemove 13,75|mouseup 13,75) \[left\] ")" = 4 ]'
+check "el ratón dice su botón y las teclas; la rueda, dónde" \
+    'echo "$out" | grep -qxF "a mousedown 20,20 [right] ctrl" && echo "$out" | grep -qxF "a mouseup 20,20 [middle] " && echo "$out" | grep -qxF "a wheel 20,20 shiftalt"'
+check "frame.focused" 'echo "$out" | grep -qx "focused true"'
 out=$(TRAMA_INPUT="$SRC/routes.txt" TRAMA_FRAMES=36 "$CTL" "$SRC/routes.pz" 2>&1)
 echo "$out"
 check "rutas: onroute, redirección y Alt con las flechas" \
@@ -49,6 +58,10 @@ check "la barra de un scroll sigue al cambiar el programa" 'echo "$out" | grep -
 out=$(TRAMA_INPUT="$SRC/clip-scroll.txt" TRAMA_FRAMES=30 "$CTL" "$SRC/clip-scroll.pz" 2>&1)
 echo "$out"
 check "un scroll dentro de clip mide lo que el clip" 'echo "$out" | grep -qx "clicked \[1, end, below, footer, 1\]"'
+out=$(TRAMA_INPUT="$SRC/focus_id.txt" TRAMA_FRAMES=30 "$CTL" "$SRC/focus_id.pz" 2>&1)
+echo "$out"
+check "con id, el foco sigue al campo aunque se rehagan los objetos" 'echo "$out" | grep -qx "typed hola"'
+check "si el campo se quita, lo que se escribe después no va a otro" 'echo "$out" | grep -qx "changes 4 left B"'
 out=$(TRAMA_INPUT="$SRC/types.txt" TRAMA_FRAMES=48 "$CTL" "$SRC/types.pz" 2>&1)
 echo "$out"
 check "cada type guarda un valor de su tipo" \
@@ -61,6 +74,18 @@ out=$(TRAMA_INPUT="$SRC/types_mouse.txt" TRAMA_FRAMES=24 "$CTL" "$SRC/types_mous
 echo "$out"
 check "range, casilla y contraseña con el ratón" 'echo "$out" | grep -qx "volume 51 number 3 ok false pass ñandXú"'
 check "e.field: el range con el foco también es un campo" 'echo "$out" | grep -qxF "fields [false, true, true]"'
+out=$(TRAMA_INPUT="$SRC/selection.txt" TRAMA_FRAMES=28 "$CTL" "$SRC/selection.pz" 2>&1)
+echo "$out"
+check "<selection>: qué se selecciona y qué deja de estarlo" \
+    'echo "$out" | grep -qx "on file b; on file c; items file b,file c; items ; off file b; off file c"'
+check "la selección de texto pasa de un <text> a otro" 'echo "$out" | grep -qx "copied First line 0 Second"'
+out=$(TRAMA_INPUT="$SRC/scroll-to.txt" TRAMA_FRAMES=26 "$CTL" "$SRC/scroll-to.pz" 2>&1)
+echo "$out"
+check "trama.scroll y stick=bottom, con lo que añade el mismo evento" \
+    'echo "$out" | grep -qx "clicked list 5, chat 39, list 40, chat 40"'
+check "trama.scroll dice un id que no está y un uso que no vale" \
+    '[ "$(echo "$out" | grep -cF "trama.scroll: there is no <scroll> with id \"nobody\"")" = 1 ] &&
+     [ "$(echo "$out" | grep -cF "trama.scroll: usage: trama.scroll(\"id\", \"top\" | \"bottom\" | pixels)")" = 2 ]'
 # Con un tercer argumento no está el plugin terminal: esa parte se salta.
 [ $# -lt 3 ] || exit $fails
 TERMINAL_LOG=$(mktemp); export TERMINAL_LOG

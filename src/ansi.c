@@ -21,7 +21,9 @@ static bool drawable(unsigned char c) {
 }
 
 // Los números de una secuencia CSI ("1;31", "38:2:255:0:0"); uno vacío es 0.
-static size_t read_params(const char *p, const char *end, unsigned *params) {
+// `parts` (o NULL): un bit por cada uno que va tras ':', parte del de antes.
+static size_t read_params(const char *p, const char *end, unsigned *params, uint32_t *parts) {
+    if (parts) *parts = 0;
     size_t count = 0;
     unsigned value = 0;
     bool any = false;
@@ -31,6 +33,7 @@ static size_t read_params(const char *p, const char *end, unsigned *params) {
             any = true;
         } else if (*p == ';' || *p == ':') {
             if (count < MAX_PARAMS) params[count++] = value;
+            if (*p == ':' && parts && count < MAX_PARAMS) *parts |= 1u << count;
             value = 0;
             any = true;
         }
@@ -41,20 +44,22 @@ static size_t read_params(const char *p, const char *end, unsigned *params) {
 
 // El color extendido desde params[i] (5;N o 2;R;G;B); avanza i. false si
 // está incompleto.
-static bool extended_color(const unsigned *params, size_t count, size_t *i, TramaAnsiColor *color) {
+static bool extended_color(const unsigned *params, size_t count, size_t *i, uint32_t parts, TramaAnsiColor *color) {
     if (*i + 2 < count && params[*i + 1] == 5) {
         *color = (TramaAnsiColor){ .kind = TRAMA_ANSI_COLOR_INDEX, .index = (uint8_t)(params[*i + 2] & 0xFF) };
         *i += 2;
         return true;
     }
-    if (*i + 4 < count && params[*i + 1] == 2) {
+    // 38:2::R:G:B lleva delante un espacio de color, que no se usa.
+    size_t rgb = *i + 2 + (*i + 5 < count && (parts >> (*i + 1) & 31) == 31);
+    if (rgb + 2 < count && params[*i + 1] == 2) {
         *color = (TramaAnsiColor){
             .kind = TRAMA_ANSI_COLOR_RGB,
-            .r = (uint8_t)(params[*i + 2] > 255 ? 255 : params[*i + 2]),
-            .g = (uint8_t)(params[*i + 3] > 255 ? 255 : params[*i + 3]),
-            .b = (uint8_t)(params[*i + 4] > 255 ? 255 : params[*i + 4]),
+            .r = (uint8_t)(params[rgb] > 255 ? 255 : params[rgb]),
+            .g = (uint8_t)(params[rgb + 1] > 255 ? 255 : params[rgb + 1]),
+            .b = (uint8_t)(params[rgb + 2] > 255 ? 255 : params[rgb + 2]),
         };
-        *i += 4;
+        *i = rgb + 2;
         return true;
     }
     return false;
@@ -64,14 +69,28 @@ static TramaAnsiColor index_color(unsigned index) {
     return (TramaAnsiColor){ .kind = TRAMA_ANSI_COLOR_INDEX, .index = (uint8_t)index };
 }
 
-static void apply_sgr(TramaAnsiReader *reader, const unsigned *params, size_t count) {
+static void apply_sgr(TramaAnsiReader *reader, const unsigned *params, size_t count, uint32_t parts) {
     static const TramaAnsiColor none = { .kind = TRAMA_ANSI_COLOR_DEFAULT };
     for (size_t i = 0; i < count; i++) {
         unsigned n = params[i];
         if (n == 0) {
             reader->color = reader->background = none;
             reader->inverse = false;
-        } else if (n == 7) reader->inverse = true;
+            reader->style = 0;
+        } else if (n == 1) reader->style |= TRAMA_ANSI_BOLD;
+        else if (n == 2) reader->style |= TRAMA_ANSI_DIM;
+        else if (n == 3) reader->style |= TRAMA_ANSI_ITALIC;
+        else if (n == 4) {
+            // 4:0 lo quita; 4:3 (ondulado) y los demás, como el normal.
+            bool off = i + 1 < count && (parts >> (i + 1) & 1) && params[i + 1] == 0;
+            if (off) reader->style &= (uint8_t)~TRAMA_ANSI_UNDERLINE;
+            else reader->style |= TRAMA_ANSI_UNDERLINE;
+        } else if (n == 9) reader->style |= TRAMA_ANSI_STRIKE;
+        else if (n == 22) reader->style &= (uint8_t)~(TRAMA_ANSI_BOLD | TRAMA_ANSI_DIM);
+        else if (n == 23) reader->style &= (uint8_t)~TRAMA_ANSI_ITALIC;
+        else if (n == 24) reader->style &= (uint8_t)~TRAMA_ANSI_UNDERLINE;
+        else if (n == 29) reader->style &= (uint8_t)~TRAMA_ANSI_STRIKE;
+        else if (n == 7) reader->inverse = true;
         else if (n == 27) reader->inverse = false;
         else if (n >= 30 && n <= 37) reader->color = index_color(n - 30);
         else if (n == 39) reader->color = none;
@@ -82,7 +101,7 @@ static void apply_sgr(TramaAnsiReader *reader, const unsigned *params, size_t co
         else if (n == 38 || n == 48 || n == 58) {
             // El de subrayado (58) se lee y no se usa.
             TramaAnsiColor color;
-            if (!extended_color(params, count, &i, &color)) {
+            if (!extended_color(params, count, &i, parts, &color)) {
                 i = count;   // incompleta: el resto no se entiende
             } else if (n == 38) {
                 reader->color = color;
@@ -90,6 +109,7 @@ static void apply_sgr(TramaAnsiReader *reader, const unsigned *params, size_t co
                 reader->background = color;
             }
         }
+        while (i + 1 < count && (parts >> (i + 1) & 1)) i++;   // las partes que sobran no son estilos
     }
 }
 
@@ -98,11 +118,13 @@ static void set_virtual(TramaAnsiReader *reader, bool on) {
         reader->saved = reader->color;
         reader->saved_background = reader->background;
         reader->saved_inverse = reader->inverse;
+        reader->saved_style = reader->style;
         reader->in_virtual = true;
     } else if (!on && reader->in_virtual) {
         reader->color = reader->saved;
         reader->background = reader->saved_background;
         reader->inverse = reader->saved_inverse;
+        reader->style = reader->saved_style;
         reader->in_virtual = false;
     }
 }
@@ -132,10 +154,17 @@ static void consume_escape(TramaAnsiReader *reader) {
         unsigned params[MAX_PARAMS];
         if (final == 'm' && !private_mode && (params_start == params_end ||
                                               (text[params_start] >= '0' && text[params_start] <= ';'))) {
-            size_t count = read_params(text + params_start, text + params_end, params);
-            apply_sgr(reader, params, count);
+            uint32_t parts;
+            size_t count = read_params(text + params_start, text + params_end, params, &parts);
+            apply_sgr(reader, params, count, parts);
         } else if (private_mode && (final == 'h' || final == 'l')) {
-            size_t count = read_params(text + params_start + 1, text + params_end, params);
+            size_t count = read_params(text + params_start + 1, text + params_end, params, NULL);
+            if (params[0] == TRAMA_ANSI_CURSOR_MODE) {
+                unsigned shape = count > 1 ? params[1] : TRAMA_ANSI_CURSOR_BLOCK;
+                if (shape < TRAMA_ANSI_CURSOR_BLOCK || shape > TRAMA_ANSI_CURSOR_HOLLOW) shape = TRAMA_ANSI_CURSOR_BLOCK;
+                reader->cursor = final == 'h' ? (uint8_t)shape : TRAMA_ANSI_CURSOR_NONE;
+                return;
+            }
             for (size_t i = 0; i < count; i++) {
                 if (params[i] == TRAMA_ANSI_VIRTUAL_MODE) set_virtual(reader, final == 'h');
             }
@@ -205,6 +234,8 @@ bool trama_ansi_next(TramaAnsiReader *reader, TramaAnsiPiece *piece) {
             .color = reader->color,
             .background = reader->background,
             .inverse = reader->inverse,
+            .style = reader->style,
+            .cursor = reader->cursor,
         };
         if (!reader->in_virtual) reader->visible += length;
         return true;
@@ -329,9 +360,12 @@ static void merge_enter_middle(TramaAnsiMerge *merge, const TramaAnsiPiece *at) 
     merge->middle = merge->prefix;
     if (merge->last_real_end == merge->prefix && merge->prefix > 0) {
         merge->middle_color = merge->last_color;
+        merge->middle_style = merge->last_style;
     } else if (at && !at->is_virtual && at->type == TRAMA_ANSI_RUN) {
         merge->middle_color = at->color;
+        merge->middle_style = at->style;
     } else {
+        merge->middle_style = 0;
         merge->middle_color = (TramaAnsiColor){ .kind = TRAMA_ANSI_COLOR_DEFAULT };
     }
 }
@@ -340,6 +374,7 @@ static void remember_real(TramaAnsiMerge *merge, const TramaAnsiPiece *piece) {
     if (piece->is_virtual || piece->type != TRAMA_ANSI_RUN) return;
     merge->last_real_end = piece->visible_offset + piece->length;
     merge->last_color = piece->color;
+    merge->last_style = piece->style;
 }
 
 // ¿Este trozo virtual es parte de una línea virtual entera (acaba en un
@@ -374,7 +409,7 @@ bool trama_ansi_merge_next(TramaAnsiMerge *merge, TramaAnsiPiece *piece) {
                 size_t length = newline ? (size_t)(newline - start) : merge->new_suffix - merge->middle;
                 *piece = (TramaAnsiPiece){
                     .type = TRAMA_ANSI_RUN, .chars = start, .length = length,
-                    .visible_offset = merge->middle, .color = merge->middle_color,
+                    .visible_offset = merge->middle, .color = merge->middle_color, .style = merge->middle_style,
                 };
                 merge->middle += length;
                 return true;

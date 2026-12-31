@@ -208,10 +208,12 @@ vista se reconstruye si cambió el estado. Ejemplo:
 muestra y `<input bind={x}/>` la cambia (si era un número y se escribe un
 número, sigue siendo un número). Aquí las llaves pasan la variable, no su
 valor, así que solo admiten un nombre o un campo (`bind={a + 1}` es un error al
-compilar). `bind={form.name}` escribe en el campo del objeto; si el objeto es
+compilar), y tampoco una variable local o una prop: al dibujar ya no existe.
+`bind={form.name}` escribe en el campo del objeto; si el objeto es
 una local (`tasks.map(t => <input bind={t.title}/>)`), el compilador pasa
 `{object, field}` y el foco sigue al objeto aunque la lista cambie
-(`tk_values.h`). En un script, `bind="x"` también es un error al compilar (`bind
+(`tk_values.h`). Si el programa rehace los objetos (`tasks = tasks.map(...)`),
+el campo necesita un `id` propio (`id={t.key}`): con él, el foco va por el `id`. En un script, `bind="x"` también es un error al compilar (`bind
 expects a variable or a field: bind={name} or bind={form.name}`); en los documentos `.trama` (y en las
 páginas que abren `trama.window` y `trama.load`) es la única forma.
 
@@ -232,13 +234,24 @@ SDL_VIDEODRIVER=dummy TRAMA_FRAMES=3 TRAMA_CAPTURE=board.png kintsugictl example
 Más opciones: `x` e `y` (dónde abrir la ventana en el escritorio) y
 `onframe`, una función a la que se llama en cada frame, antes de construirlo,
 con `{time, dt, frame, x, y, width, height, screen_x, screen_y, screen_width,
-screen_height}`. `x`/`y` es la posición de la ventana en el escritorio. En
+screen_height, focused}` (`focused`: si la ventana tiene el teclado). `x`/`y` es la posición de la ventana en el escritorio. En
 Wayland una ventana no puede saberla (SDL da 0, 0): con `onframe` o `x`/`y`,
 Trama abre la ventana con X11 (XWayland) si lo hay y no se eligió otro driver
 (`SDL_VIDEODRIVER`); si no, avisa y sigue con Wayland. `time` es `CLOCK_MONOTONIC`, el
 mismo reloj en todos los procesos (`now()`): varias ventanas pueden
 animarse a la vez. Lo que cambie del estado se ve en ese mismo frame o el
-siguiente. No uses `await` dentro de `onframe`.
+siguiente. No uses `await` dentro de `onframe`. `font_mono` es la fuente
+(TTF u OTF, desde la carpeta del script) de `font="mono"` en esa ventana, en
+lugar de la del tema; `TRAMA_FONT_MONO` manda sobre ella.
+
+**Eventos del ratón**: `onmousedown`, `onmouseup` y `onmousemove`, en `<ui>` y en
+cualquier elemento, traen `{x, y, button, ctrl, shift, alt}`: el sitio en la
+ventana y `button`, `"left"`, `"middle"` o `"right"` (`""` al mover sin ninguno).
+Pulsar y soltar llegan solo con el izquierdo, salvo si el elemento tiene también
+`onmousemove`: entonces con los tres, y `e.button` dice cuál.
+`onmousemove` llega solo si el ratón cambió de sitio. Al arrastrar, mover y
+soltar llegan a quien se pulsó aunque el ratón salga de él. `onwheel` trae `{dx,
+dy, x, y, ctrl, shift, alt}`.
 
 **Menú del clic derecho**: `menu` en `trama.window` (el de la ventana) o
 `menu={...}` en cualquier etiqueta (el de lo que hay dentro). Es una lista
@@ -271,6 +284,21 @@ instalada, `kintsugi-NOMBRE`, que llega en `KINTSUGI_WINDOW_CLASS` y le da su ic
 `{width, height}` de una línea con la ventana abierta (en `onframe` o en un
 evento); sin ventana, `null`. Lo usa `examples/interfaces/terminal-tabs.pz` para
 saber cuántas columnas caben.
+
+**Mover un `<scroll>`**: `trama.scroll("id", "top")`, `"bottom"` o un número de
+píxeles desde arriba. Vale tras el siguiente dibujo, así que cuenta lo que añada
+el mismo evento, y también se puede pedir antes de abrir la ventana:
+
+```js
+function send() {
+    messages.push(text);
+    trama.scroll("chat", "bottom");
+}
+```
+
+Da `false` y lo dice si los argumentos no valen; si no hay ningún `<scroll>` con ese
+`id`, lo dice al dibujar. Para que siga siempre al final, sin llamar a nada,
+`<scroll stick="bottom">`: no salta si la persona subió a leer.
 
 **El ratón y el portapapeles**: `trama.mouse()` da `{x, y, down, shift}` (en la
 ventana; `down`, el botón izquierdo; `shift`, la tecla) o `null` sin ventana: para
@@ -324,7 +352,8 @@ crece como un contenedor). Los números se pasan a C una vez por documento
 figura, así que conviene usar pocos niveles de opacidad. Ejemplo con
 `onframe` y `math`: `examples/interfaces/particles.pz` (nubes de partículas
 que comparten el escritorio entre ventanas a través del módulo `space.pz`
-del demonio).
+del demonio). `lines={arr}` dibuja líneas, debajo de los puntos, de la misma
+manera: grupos de 7 números `x1, y1, x2, y2, grosor, color 0xRRGGBB, opacidad`.
 
 Las rutas relativas (`<image src="...">`, `<outlet src="...">`) se resuelven
 desde la carpeta del script.
@@ -343,8 +372,8 @@ function App() { return <ui padding="24"><text size="32">Instalando…</text></u
 trama.screen(App, {title: "Instalador"});   // Ctrl+Q la cierra
 ```
 
-- Opciones: `title`, `theme` (un preset como `"nord"` o un archivo; el tema
-  del usuario, `trama theme`, manda sobre él), `frames`, `capture` y `driver` (`"auto"` por
+- Opciones: `title`, `theme` (un preset como `"nord"` o un archivo, `"theme.conf"`, relativo
+  al programa; el tema del usuario, `kintsugictl theme`, manda sobre él), `frames`, `capture` y `driver` (`"auto"` por
   defecto; también `"kmsdrm"`, `"wayland"`, `"x11"`...). Con escritorio,
   `"auto"` abre la pantalla completa en el escritorio; `SDL_VIDEODRIVER`, si
   está, manda. `width` y `height` no se usan: ocupa toda la pantalla.
@@ -355,7 +384,8 @@ trama.screen(App, {title: "Instalador"});   // Ctrl+Q la cierra
     de texto (elogind/systemd-logind lo da a la sesión activa);
   - leer el teclado y el ratón de `/dev/input/*`: el grupo `input` (o root).
     Si no se puede leer ningún teclado, no se abre (no habría forma de
-    cerrarla), salvo con `frames`;
+    cerrarla), salvo con `frames` o con `keyboard: false`, para una pantalla
+    que nadie toca y que cierra quien la abrió;
   - el controlador de la tarjeta cargado y ninguna otra sesión gráfica
     usando esa pantalla.
 - Antes de que haya controlador gráfico (las primeras fases del arranque,

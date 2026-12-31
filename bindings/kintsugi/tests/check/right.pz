@@ -1,0 +1,27 @@
+!# import "trama"
+// Nada de esto es un error: `check` no puede decir nada.
+var text = "";
+var kind = "number";
+var small = false;
+var none = null;
+var props = {width: 20, onClick: () => 1, type: "number"};
+function App() {
+    var w = 12;
+    return <ui p-4={!small}>
+        <rect w-full width={w} height="4"/>
+        <rect width="fill" {...props} height={4}/>
+        <row w-full={small} w-20={!small} colr={null} gap={w} class={small ? "p-2" : "p-4"}/>
+        <text {...props} focus:bg-primary>x</text>
+        <text onClick={props.onClick} focus:ring-2>x</text>
+        <input bind={text} type={kind} min="3"/>
+        <input bind={text} {...props} max="3"/>
+        <column onhover={none} select-data={w} selected:bg-primary><Card colr="red" width="fill"/></column>
+        <text>{w} of {"two"} {small && "x"}</text>
+        <row flex-col={small} items-center border border-danger rounded-lg shadow/>
+        <image src={props.src} width={w} height="8"/>
+        <rect>{none}</rect>
+        <button font-bold p-2 p-1>Save</button>
+    </ui>;
+}
+function Card(props) { return <column {...props}/>; }
+await trama.window(App);

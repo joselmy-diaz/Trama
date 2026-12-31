@@ -1,0 +1,20 @@
+// <selection> en un script: e.items y e.data, y la selección de texto que sigue al redibujar.
+!# import "trama"
+var log = [];
+var picked = [];
+var copied = "";
+function App() {
+    return <ui p-0 gap-0>
+        <selection h-[100] onselection={(e) => { picked = e.items; log.push("items " + e.items.join(",")); }}>
+            {["a", "b", "c"].map((name) => <row id={name} select-data={"file " + name} w-[80] h-[30]
+                onselect={(e) => log.push("on " + e.data)} onunselect={(e) => log.push("off " + e.data)}
+                selected:bg-primary/>)}
+        </selection>
+        <text text-base select-text>First line {picked.length}</text>
+        <text text-base select-text>Second</text>
+        <input bind={copied}/>
+    </ui>;
+}
+trama.window(App, {width: 300, height: 220});
+console.log(log.join("; "));
+console.log("copied", copied);

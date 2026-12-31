@@ -152,20 +152,3 @@ bool trama_font_fallback_path(size_t index, char *path, size_t size) {
     if (written < 0 || (size_t)written >= size) path[0] = '\0';
     return true;
 }
-
-uint32_t trama_utf8_next(const char **text) {
-    const unsigned char *s = (const unsigned char *)*text;
-    int length = s[0] < 0x80 ? 1 : (s[0] & 0xE0) == 0xC0 ? 2 : (s[0] & 0xF0) == 0xE0 ? 3
-        : (s[0] & 0xF8) == 0xF0 ? 4 : 0;
-    uint32_t code = length == 1 ? s[0] : length ? s[0] & (0x7Fu >> length) : 0xFFFD;
-    int read = 1;
-    for (; read < length; read++) {
-        if ((s[read] & 0xC0) != 0x80) {
-            code = 0xFFFD;
-            break;
-        }
-        code = code << 6 | (s[read] & 0x3F);
-    }
-    *text += read;
-    return code;
-}

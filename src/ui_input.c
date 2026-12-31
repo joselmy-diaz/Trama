@@ -47,26 +47,20 @@ bool ui_read_input_style(const MarkupNode *node, TramaScope *scope, ElementStyle
         const char *colors = focused ? ui_textarea_colors(node, scope) : NULL;
         if (colors) {
             // Con colores, las líneas y anchos incluyen el texto virtual.
-            ui_measure_colored_field(colors, value, caret, st);
+            ui_measure_colored_field(colors, value, caret, ui_field.wrap_width, st);
         } else if (focused) {
-            size_t line_start = 0, line = 0;
-            for (size_t i = 0; i < caret; i++) {
-                if (value[i] == '\n') {
-                    line_start = i + 1;
-                    line++;
-                }
-            }
+            UiLines lines = ui_wrap_lines(value, length, ui_field.wrap_width, size);
+            size_t line = ui_line_of(lines, caret), start = lines.starts[line];
             st->input_caret_y = (float)line * st->line_height;
-            st->input_caret_width = ui_measure_text_prefix(value + line_start, caret - line_start, size);
+            st->input_caret_width = ui_measure_text_prefix(value + start, caret - start, size);
             float widest = 0.0f;
-            for (size_t start = 0; start <= length;) {
-                const char *newline = memchr(value + start, '\n', length - start);
-                size_t end = newline ? (size_t)(newline - value) : length;
-                widest = fmaxf(widest, ui_measure_text_prefix(value + start, end - start, size));
-                start = end + 1;
+            for (size_t i = 0; i < lines.count && ui_field.wrap_width <= 0.0f; i++) {
+                size_t end = ui_line_end(lines, value, length, i);
+                widest = fmaxf(widest, ui_measure_text_prefix(value + lines.starts[i], end - lines.starts[i], size));
             }
             st->input_text_width = widest;
         }
+        if (ui_field.wrap_width > 0.0f && focused) st->input_caret_width = st->input_text_width = 0.0f;   // cabe a lo ancho
     } else if (trama_input_spec(node).type == TRAMA_INPUT_TYPE_PASSWORD) {
         const char *mask = trama_input_mask(value);
         st->input_text_width = ui_measure_text_prefix(mask, strlen(mask), size);
@@ -116,13 +110,14 @@ bool ui_read_control_style(const MarkupNode *node, const ElementKind *k, TramaSc
 
 // Una línea de un <textarea>: su propio texto, con la parte de la selección
 // y el cursor que le toca. Las posiciones son del texto entero.
-static bool emit_textarea_line(const MarkupNode *node, const char *line, size_t length, size_t offset,
+// `soft`: se partió sin '\n', y el cursor en su final es de la línea de abajo.
+static bool emit_textarea_line(const MarkupNode *node, const char *line, size_t length, size_t offset, bool soft,
                                Clay_Color color, uint16_t font_size, bool focused,
                                char *error, size_t error_size) {
     static const char blank[] = " ";   // una línea vacía también ocupa su alto
     TramaTextRenderState *state = ui_next_text_state(error, error_size);
     if (!state) return false;
-    bool caret = focused && ui_field.caret >= offset && ui_field.caret <= offset + length;
+    bool caret = focused && ui_field.caret >= offset && ui_field.caret + soft <= offset + length;
     const char *chars = length ? line : blank;
     *state = (TramaTextRenderState){
         .node = node,
@@ -151,16 +146,17 @@ static bool emit_textarea_line(const MarkupNode *node, const char *line, size_t 
 }
 
 static bool emit_textarea_lines(const MarkupNode *node, const char *value, Clay_Color color,
-                                uint16_t font_size, bool focused, char *error, size_t error_size) {
+                                uint16_t font_size, float wrap_width, bool focused,
+                                char *error, size_t error_size) {
     size_t length = strlen(value);
-    for (size_t start = 0; start <= length;) {
-        const char *newline = memchr(value + start, '\n', length - start);
-        size_t end = newline ? (size_t)(newline - value) : length;
-        if (!emit_textarea_line(node, value + start, end - start, start, color, font_size, focused,
+    UiLines lines = ui_wrap_lines(value, length, wrap_width, font_size);
+    for (size_t i = 0; i < lines.count; i++) {
+        size_t start = lines.starts[i], end = ui_line_end(lines, value, length, i);
+        bool soft = i + 1 < lines.count && lines.starts[i + 1] == end;
+        if (!emit_textarea_line(node, value + start, end - start, start, soft, color, font_size, focused,
                                 error, error_size)) {
             return false;
         }
-        start = end + 1;
     }
     return true;
 }
@@ -205,7 +201,7 @@ bool ui_emit_check_mark(const ElementStyle *st, char *error, size_t error_size) 
             left + (a[0] + (b[0] - a[0]) * t) * side, top + (a[1] + (b[1] - a[1]) * t) * side, side * 0.06f, rgba
         };
     }
-    check->draw = (TramaCanvasDraw){ check->points, CHECK_POINTS, ui_inherited_opacity() };
+    check->draw = (TramaCanvasDraw){ check->points, CHECK_POINTS, ui_inherited_opacity(), NULL, 0 };
     Clay_ElementDeclaration d = { 0 };
     d.layout.sizing = (Clay_Sizing){ CLAY_SIZING_FIXED(st->width), CLAY_SIZING_FIXED(st->height) };
     d.custom.customData = &check->draw;
@@ -243,8 +239,10 @@ bool ui_emit_input_content(const MarkupNode *node, TramaScope *scope, const Elem
         ui_field.selecting = true;
     }
     bool focused = ui_input_has_focus(node, scope);
+    float wrap_width = multiline ? ui_wrap_width(node, st) : 0.0f;
     if (focused) {
-        // El nodo cambia si el documento se reconstruye: el foco va por bind.
+        ui_field.wrap_width = wrap_width;
+        // El nodo cambia si el documento se reconstruye: el foco va por id o, sin él, por bind.
         ui_field.node = node;
         ui_field.multiline = multiline;
         ui_field.font_size = st->font_size;
@@ -261,11 +259,11 @@ bool ui_emit_input_content(const MarkupNode *node, TramaScope *scope, const Elem
     const char *colors = multiline && value[0] ? ui_textarea_colors(node, scope) : NULL;
     if (colors) {
         text_color = ui_faded(trama_color_readable(text_color, ui_backdrop()), ui_inherited_opacity());
-        return ui_emit_colored_field(node, colors, value, text_color, st, focused, error, error_size);
+        return ui_emit_colored_field(node, colors, value, text_color, st, wrap_width, focused, error, error_size);
     }
     if (multiline && value[0]) {
         text_color = ui_faded(trama_color_readable(text_color, ui_backdrop()), ui_inherited_opacity());
-        return emit_textarea_lines(node, value, text_color, st->font_size, focused, error, error_size);
+        return emit_textarea_lines(node, value, text_color, st->font_size, wrap_width, focused, error, error_size);
     }
     bool has_value = value[0] != '\0';
     size_t lo = ui_selection_low();

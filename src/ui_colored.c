@@ -2,6 +2,7 @@
 #include "ui_internal.h"
 
 #include "ansi.h"
+#include "font_fallback.h"
 #include "theme.h"
 
 #include <math.h>
@@ -22,7 +23,36 @@ struct ColoredWalk {
     bool (*row_open)(ColoredWalk *walk);
     bool (*run)(ColoredWalk *walk, const TramaAnsiPiece *piece);   // length 0: el trozo vacío
     bool (*row_close)(ColoredWalk *walk);
+    UiLines lines;             // wrap="true": por dónde se parten las líneas del campo (count 0: no)
+    bool soft;                 // el trozo acaba donde se partió: el cursor ahí es de la línea de abajo
 };
+
+// Un trozo, en tantas líneas como haga falta. Lo virtual no se parte: no es del texto.
+static bool walk_run(ColoredWalk *walk, const TramaAnsiPiece *piece) {
+    TramaAnsiPiece rest = *piece;
+    if (walk->lines.count && !piece->is_virtual && piece->length) {
+        size_t next = ui_line_of(walk->lines, piece->visible_offset);
+        // Empieza justo donde se partió: el trozo de antes no llegó a saltar de línea.
+        if (walk->soft && !walk->row_close(walk)) return false;
+        if (walk->soft && !walk->row_open(walk)) return false;
+        walk->soft = false;
+        while (++next < walk->lines.count && walk->lines.starts[next] <= rest.visible_offset + rest.length) {
+            size_t used = walk->lines.starts[next] - rest.visible_offset;
+            TramaAnsiPiece part = rest;
+            part.length = used;
+            walk->soft = true;
+            if (!walk->run(walk, &part)) return false;
+            rest.chars += used;
+            rest.length -= used;
+            rest.raw_offset += used;
+            rest.visible_offset += used;
+            if (!rest.length) return true;   // salta de línea el siguiente trozo, si lo hay
+            if (!walk->row_close(walk) || !walk->row_open(walk)) return false;
+            walk->soft = false;
+        }
+    }
+    return walk->run(walk, &rest);
+}
 
 static bool walk_blank(ColoredWalk *walk, size_t visible_offset) {
     TramaAnsiPiece blank = { .type = TRAMA_ANSI_RUN, .chars = "", .visible_offset = visible_offset };
@@ -61,7 +91,7 @@ static bool walk_colored(ColoredWalk *walk, const char *text, const char *plain)
                 if (!walk_blank(walk, piece.visible_offset)) return false;
                 row_real = true;
             }
-            if (!walk->run(walk, &piece)) return false;
+            if (!walk_run(walk, &piece)) return false;
             row_real = row_real || !piece.is_virtual;
             row_any = true;
             continue;
@@ -142,10 +172,52 @@ static bool colored_emit_row_close(ColoredWalk *walk) {
     return true;
 }
 
-// Una flecha de powerline (U+E0B0 a U+E0BF) sigue el fondo de al lado: es una
-// forma, no una letra, y con otro color no se uniría con él.
-static bool is_powerline(const TramaAnsiPiece *piece) {
-    return piece->length == 3 && memcmp(piece->chars, "\xEE\x82", 2) == 0 && (unsigned char)piece->chars[2] >= 0xB0;
+// Un trozo de solo espacios no tiene letra que haya que leer.
+static bool is_blank(const TramaAnsiPiece *piece) {
+    for (size_t i = 0; i < piece->length; i++) if (piece->chars[i] != ' ') return false;
+    return true;
+}
+
+// Las flechas de powerline (U+E0B0 a U+E0BF) y los bloques (U+2580 a U+259F)
+// son formas, no letras: con otro color no se unirían con el fondo de al lado,
+// ni saldrían bien las imágenes hechas con ▀ y ▄.
+static bool is_shape(const TramaAnsiPiece *piece) {
+    const char *p = piece->chars, *end = p + piece->length;
+    if (!piece->length || (unsigned char)*p < 0xE2) return false;
+    while (p < end) {
+        uint32_t code = trama_utf8_next(&p);
+        if (!(code >= 0xE0B0 && code <= 0xE0BF) && !(code >= 0x2580 && code <= 0x259F) && code != ' ') return false;
+    }
+    return true;
+}
+
+// La letra del trozo: la del elemento, con su negrita y su cursiva.
+static uint16_t piece_font(const TramaAnsiPiece *piece) {
+    return (uint16_t)(ui_text.font_id | (piece->style & TRAMA_ANSI_BOLD ? TRAMA_FONT_BOLD : 0) |
+                      (piece->style & TRAMA_ANSI_ITALIC ? TRAMA_FONT_ITALIC : 0));
+}
+
+static float piece_width(const TramaAnsiPiece *piece, size_t length, uint16_t font_size) {
+    uint16_t before = ui_text.font_id;
+    ui_text.font_id = piece_font(piece);
+    float width = ui_measure_text_prefix(piece->chars, length, font_size);
+    ui_text.font_id = before;
+    return width;
+}
+
+static Clay_Color mix(Clay_Color a, Clay_Color b, float amount) {
+    return (Clay_Color){ a.r + (b.r - a.r) * amount, a.g + (b.g - a.g) * amount, a.b + (b.b - a.b) * amount, a.a };
+}
+
+// El cursor que no es un bloque es un borde de su caja: entero (hueco), solo
+// abajo o solo a la izquierda.
+static Clay_BorderElementConfig cursor_border(uint8_t cursor, Clay_Color color, uint16_t font_size) {
+    uint16_t line = (uint16_t)(font_size >= 24 ? font_size / 12 : 2);
+    Clay_BorderElementConfig border = { .color = color };
+    if (cursor == TRAMA_ANSI_CURSOR_UNDERLINE) border.width.bottom = line;
+    else if (cursor == TRAMA_ANSI_CURSOR_BAR) border.width.left = line;
+    else if (cursor == TRAMA_ANSI_CURSOR_HOLLOW) border.width = (Clay_BorderWidth){ 1, 1, 1, 1, 0 };
+    return border;
 }
 
 static bool colored_emit_run(ColoredWalk *walk, const TramaAnsiPiece *piece) {
@@ -156,7 +228,7 @@ static bool colored_emit_run(ColoredWalk *walk, const TramaAnsiPiece *piece) {
     // en un <text>, del texto con ellas (lo que se copia se limpia después).
     size_t offset = walk->input ? piece->visible_offset : e->raw_base + piece->raw_offset;
     bool caret = e->focused && real && !e->caret_done &&
-        ui_field.caret >= offset && ui_field.caret <= offset + piece->length;
+        ui_field.caret >= offset && ui_field.caret + walk->soft <= offset + piece->length;
     if (caret) e->caret_done = true;
     if (!colored_row_visible(e)) return true;
     TramaTextRenderState *state = ui_next_text_state(e->error, e->error_size);
@@ -170,7 +242,9 @@ static bool colored_emit_run(ColoredWalk *walk, const TramaAnsiPiece *piece) {
         .selection_start = e->focused && real ? ui_selection_low() : 0,
         .selection_end = e->focused && real ? ui_selection_high() : 0,
         .font_size = e->font_size,
-        .font_id = ui_text.font_id,
+        .font_id = piece_font(piece),
+        .underline = piece->style & TRAMA_ANSI_UNDERLINE,
+        .strike = piece->style & TRAMA_ANSI_STRIKE,
         // Lo virtual no se selecciona ni recibe el cursor: no es del texto.
         .selectable = real && (walk->input || (e->selectable && piece->length > 0)),
         .input = walk->input,
@@ -185,40 +259,49 @@ static bool colored_emit_run(ColoredWalk *walk, const TramaAnsiPiece *piece) {
     // Un color del tema puede ser de fondo (secondary en algunos): se aclara
     // u oscurece hasta que se lea, como el resto del texto.
     Clay_Color color = e->color;
-    bool boxed = piece->background.kind != TRAMA_ANSI_COLOR_DEFAULT || piece->inverse;
-    if (boxed) {
-        // Con fondo (o en inverso, como el cursor de una terminal): el trozo
-        // va en una caja de ese color.
-        Clay_Color under = ui_backdrop();
+    // El cursor de bloque es el inverso de lo que haya.
+    bool inverse = piece->inverse != (piece->cursor == TRAMA_ANSI_CURSOR_BLOCK);
+    bool filled = piece->background.kind != TRAMA_ANSI_COLOR_DEFAULT || inverse || piece->inverse;
+    bool boxed = filled || piece->cursor;
+    Clay_Color paper = ui_backdrop();
+    if (filled) {
+        // Con fondo o en inverso: el trozo va en una caja de ese color.
+        Clay_Color under = paper;
         under.a = 255.0f;
         Clay_Color ink = piece->color.kind != TRAMA_ANSI_COLOR_DEFAULT
             ? trama_ansi_resolve(piece->color, e->color) : e->color;
-        Clay_Color paper = piece->background.kind != TRAMA_ANSI_COLOR_DEFAULT
+        paper = piece->background.kind != TRAMA_ANSI_COLOR_DEFAULT
             ? trama_ansi_resolve(piece->background, under) : under;
-        if (piece->inverse) {
+        if (inverse) {
             Clay_Color swap = ink;
             ink = paper;
             paper = swap;
         }
         paper.a = e->color.a;
-        color = is_powerline(piece) ? ink : trama_color_readable(ink, paper);
+        color = is_shape(piece) || (is_blank(piece) && !piece->cursor) ? ink : trama_color_readable(ink, paper);
+    } else if (piece->color.kind != TRAMA_ANSI_COLOR_DEFAULT) {
+        color = trama_ansi_resolve(piece->color, e->color);
+        if (!is_shape(piece)) color = trama_color_readable(color, paper);
+    }
+    Clay_Color cursor = color;
+    if (piece->style & TRAMA_ANSI_DIM) color = mix(color, paper, 0.4f);
+    if (boxed) {
         // Clay no da tamaño a un texto que solo son espacios (el cursor
         // sobre una celda vacía): la caja mide al menos el texto y una línea.
-        float width = ui_measure_text_prefix(chars, piece->length ? piece->length : 1, e->font_size);
+        float width = piece->length ? piece_width(piece, piece->length, e->font_size)
+                                    : ui_measure_text_prefix(blank, 1, e->font_size);
         Clay__OpenElement();
         Clay__ConfigureOpenElement((Clay_ElementDeclaration){
             .layout = { .sizing = { CLAY_SIZING_FIT(width, 0), CLAY_SIZING_FIT(e->row_height, 0) } },
-            .backgroundColor = paper,
+            .backgroundColor = filled ? paper : (Clay_Color){ 0 },
+            .border = cursor_border(piece->cursor, cursor, e->font_size),
         });
-    } else if (piece->color.kind != TRAMA_ANSI_COLOR_DEFAULT) {
-        color = trama_ansi_resolve(piece->color, e->color);
-        if (!is_powerline(piece)) color = trama_color_readable(color, ui_backdrop());
     }
     Clay__OpenTextElement(text, (Clay_TextElementConfig){
         .userData = state,
         .textColor = color,
         .fontSize = e->font_size,
-        .fontId = ui_text.font_id,
+        .fontId = piece_font(piece),
         .wrapMode = CLAY_TEXT_WRAP_NONE,
         .textAlignment = CLAY_TEXT_ALIGN_LEFT,
     });
@@ -258,12 +341,12 @@ static bool colored_measure_row_open(ColoredWalk *walk) {
 static bool colored_measure_run(ColoredWalk *walk, const TramaAnsiPiece *piece) {
     ColoredMeasure *m = (ColoredMeasure *)walk;
     if (!piece->is_virtual && !m->caret_done && m->caret >= piece->visible_offset &&
-        m->caret <= piece->visible_offset + piece->length) {
+        m->caret + walk->soft <= piece->visible_offset + piece->length) {
         m->caret_done = true;
         m->caret_row = m->row;
-        m->caret_x = m->x + ui_measure_text_prefix(piece->chars, m->caret - piece->visible_offset, m->font_size);
+        m->caret_x = m->x + piece_width(piece, m->caret - piece->visible_offset, m->font_size);
     }
-    m->x += ui_measure_text_prefix(piece->chars, piece->length, m->font_size);
+    m->x += piece_width(piece, piece->length, m->font_size);
     return true;
 }
 
@@ -275,13 +358,14 @@ static bool colored_measure_row_close(ColoredWalk *walk) {
 }
 
 // Lo que ocupa un <textarea> con colores y dónde queda su cursor (`caret`).
-void ui_measure_colored_field(const char *colors, const char *value, size_t caret, ElementStyle *st) {
+void ui_measure_colored_field(const char *colors, const char *value, size_t caret, float wrap_width, ElementStyle *st) {
     ColoredMeasure m = {
         .walk = { .input = true, .row_open = colored_measure_row_open, .run = colored_measure_run,
                   .row_close = colored_measure_row_close },
         .font_size = st->font_size,
         .caret = caret,
     };
+    if (wrap_width > 0.0f) m.walk.lines = ui_wrap_lines(value, strlen(value), wrap_width, st->font_size);
     walk_colored(&m.walk, colors, value);
     st->input_caret_y = (float)m.caret_row * st->line_height;
     st->input_caret_width = m.caret_x;
@@ -313,9 +397,10 @@ bool ui_emit_ansi_text(const MarkupNode *node, const char *bound_value, Clay_Col
 
 // <textarea colors={x}>: el texto del campo (`value`) con sus colores.
 bool ui_emit_colored_field(const MarkupNode *node, const char *colors, const char *value, Clay_Color color,
-                           const ElementStyle *st, bool focused, char *error, size_t error_size) {
+                           const ElementStyle *st, float wrap_width, bool focused, char *error, size_t error_size) {
     ColoredEmit e = colored_emit_new(node, color, st->font_size, true, error, error_size);
     e.focused = focused;
+    if (wrap_width > 0.0f) e.walk.lines = ui_wrap_lines(value, strlen(value), wrap_width, st->font_size);
     // Las líneas que se ven (y dos más por cada lado): el alto del campo
     // es el del frame anterior (el primero, uno grande).
     float top = focused ? ui_field.scroll_y : 0.0f;

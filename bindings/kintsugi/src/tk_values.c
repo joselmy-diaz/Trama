@@ -45,6 +45,29 @@ void tk_values_set_binds(TkValues* values, KValue binds) {
     values->count = kept;
 }
 
+static int hex_digit(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    return -1;
+}
+
+// El objeto de un nombre de tk_values_bind_name, tal como se escribió: solo
+// para compararlo con los del documento, no tiene referencia. false si al
+// nombre le falta algún dígito o el punto del final.
+static bool read_bind_object(const char* name, KValue* object) {
+    unsigned char raw[sizeof *object];
+    const char* at = name + 1;   // detrás de TK_BIND_MARK
+    for (size_t i = 0; i < sizeof raw; i++, at += 2) {
+        int high = hex_digit(at[0]);
+        int low = high < 0 ? -1 : hex_digit(at[1]);
+        if (low < 0) return false;
+        raw[i] = (unsigned char)(high << 4 | low);
+    }
+    if (*at != '.') return false;
+    memcpy(object, raw, sizeof raw);
+    return true;
+}
+
 // Dónde está lo que nombra `name`: el objeto y el campo (el último trozo de la
 // ruta). false si es una variable suelta, sin puntos; *owner null si no está.
 static bool find_owner(TkValues* values, const char* name, KValue* owner, const char** field) {
@@ -54,11 +77,11 @@ static bool find_owner(TkValues* values, const char* name, KValue* owner, const 
     *field = dot + 1;
     if (name[0] == TK_BIND_MARK) {
         uint32_t n = dc_is_array(values->binds) ? dc_array_len(values->binds) : 0;
+        KValue wanted;
+        if (!read_bind_object(name, &wanted)) return true;
         for (uint32_t i = 0; i < n; i++) {
             KValue object = dc_array_get(values->binds, i);
-            char known[2 * sizeof object + 3];
-            tk_values_bind_name(object, "", known, sizeof known);
-            if (strncmp(known, name, strlen(known)) == 0) {
+            if (memcmp(&object, &wanted, sizeof object) == 0) {
                 *owner = object;
                 break;
             }

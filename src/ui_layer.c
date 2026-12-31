@@ -167,6 +167,7 @@ void ui_apply_layer(const MarkupNode *node, const ElementKind *k, Clay_ElementDe
                     bool hovered) {
     apply_position(node, d, m);
     ui_apply_drag(node, k, d, m, hovered);
+    ui_select_element(node, k, m, hovered);
 
     // Movimiento del layout y enter="expand".
     const char *layout = ui_style_attribute(node, "layout");

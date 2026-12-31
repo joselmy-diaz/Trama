@@ -73,6 +73,9 @@ static void reset_frame_events(TramaEventState *events) {
     events->cut = false;
     events->paste = false;
     events->mouse_down = false;
+    events->right_pressed = false;
+    events->mouse_moved = false;
+    for (int i = 0; i < 3; i++) events->buttons[i].pressed = events->buttons[i].released = false;   // down sigue
     events->wheel_delta = (Clay_Vector2){ 0.0f, 0.0f };
     events->text_input[0] = '\0';
     events->paste_text[0] = '\0';
@@ -158,6 +161,7 @@ typedef struct {
     TramaContextMenu context_menu;
     bool menu_requested;          // clic derecho: el menú se abre tras construir el frame
     int menu_request_x, menu_request_y;
+    bool right_down;              // el botón derecho está pulsado
     TramaScope *menu_scope;       // quien atiende las opciones de la app del menú abierto
     // Lo que pinta debajo de la interfaz (NULL: nada). gl_layer, solo con la GPU.
     const TramaLayer *layer;
@@ -180,11 +184,14 @@ typedef struct {
     TramaCursor cursor;           // el que tiene puesto la ventana
     // TRAMA_INPUT: ratón grabado para las pruebas (ver load_input_script).
     struct {
-        struct InputStep { unsigned long frame; char action; float x, y; char text[64]; } *steps;
+        struct InputStep { unsigned long frame; char action; float x, y; char text[64]; unsigned mods; } *steps;
         size_t count, next;
         bool active, down;
         int x, y;
+        unsigned mods;            // los del último paso del ratón (MOD_*)
     } script;
+    bool pointer_known;           // el sitio del ratón en el fotograma anterior
+    int pointer_x, pointer_y;
 } TramaApp;
 
 static void app_close(TramaApp *app) {
@@ -275,6 +282,9 @@ static bool app_open(TramaApp *app, const TramaWindowOptions *options, const cha
     }
     app->renderer.frame_stats = &app->frame_stats;
     app->renderer.transparent = options->transparent;
+    if (options->font_mono) {
+        snprintf(app->renderer.font_mono, sizeof app->renderer.font_mono, "%s", options->font_mono);
+    }
     if (!trama_ui_initialize(app->window_width, app->window_height, trama_renderer_measure_text, &app->renderer)) {
         fprintf(stderr, "Could not start the interface system\n");
         app_close(app);
@@ -289,6 +299,21 @@ static bool app_open(TramaApp *app, const TramaWindowOptions *options, const cha
 
 // ---------------------------------------------------------------- eventos
 
+// Un botón que se pulsa o se suelta, para onmousedown y onmouseup (buttons).
+static void note_button(TramaApp *app, int index, bool down, int x, int y) {
+    TramaMouseButton *button = &app->events.buttons[index];
+    if (!down && !button->down) return;   // se pulsó en otro sitio (el menú)
+    button->down = down;
+    Clay_Vector2 at = { (float)x, (float)y };
+    if (down) {
+        button->pressed = true;
+        button->pressed_at = at;
+    } else {
+        button->released = true;
+        button->released_at = at;
+    }
+}
+
 static void on_left_button_down(TramaApp *app, int x, int y) {
     if (app->context_menu.visible) {
         app->context_menu.mouse_x = x;
@@ -300,10 +325,12 @@ static void on_left_button_down(TramaApp *app, int x, int y) {
     } else if (!app->menu_blocks_ui) {
         app->events.mouse_pressed = true;
         app->events.mouse_clicked = true;
+        note_button(app, 0, true, x, y);
     }
 }
 
-static void on_left_button_up(TramaApp *app) {
+static void on_left_button_up(TramaApp *app, int x, int y) {
+    note_button(app, 0, false, x, y);
     if (app->suppress_left_release) {
         app->suppress_left_release = false;
         app->menu_blocks_ui = true;
@@ -324,12 +351,33 @@ static void request_context_menu(TramaApp *app, int x, int y) {
 
 static void open_requested_menu(TramaApp *app, TramaScope *window_scope) {
     if (!app->menu_requested) return;
+    // En un <selection> el botón derecho también dibuja el rectángulo: el menú
+    // espera a que se suelte sin moverse.
+    TramaSelecting selecting = trama_ui_selecting();
+    if (selecting == TRAMA_SELECTING_PENDING) return;
+    if (selecting == TRAMA_SELECTING_DRAGGING) {
+        app->menu_requested = false;
+        return;
+    }
     app->menu_requested = false;
     app->menu_scope = fill_context_menu(&app->context_menu, window_scope, &app->renderer);
     if (!app->menu_scope) return;   // la app no puso opciones: no hay menú
     TramaContextMenu *menu = &app->context_menu;
     menu->visible = true;
     position_context_menu(menu, app->menu_request_x, app->menu_request_y, app->window_width, app->window_height);
+}
+
+static void on_right_button(TramaApp *app, bool down, int x, int y) {
+    app->right_down = down;
+    // Con un menú abierto, el clic es para cambiarlo de sitio, no para la interfaz.
+    if (!down || (!app->context_menu.visible && !app->menu_blocks_ui)) note_button(app, 2, down, x, y);
+    if (!down) return;
+    app->events.right_pressed = true;
+    request_context_menu(app, x, y);
+}
+
+static void on_middle_button(TramaApp *app, bool down, int x, int y) {
+    if (!down || (!app->context_menu.visible && !app->menu_blocks_ui)) note_button(app, 1, down, x, y);
 }
 
 // Ctrl+V: el texto del portapapeles (o el motivo por el que no se pudo).
@@ -402,7 +450,8 @@ static void on_text_input(TramaEventState *events, const char *text) {
 
 // TRAMA_INPUT=archivo: el ratón de las pruebas, sin ratón de verdad. Cada
 // línea, «fotograma acción x y»: move (mover), down y up (botón izquierdo
-// en x, y) o wheel (rueda: x, y es cuánto). Y el teclado: «fotograma key
+// en x, y), middledown, middleup, rightdown y rightup (los otros) o wheel (rueda: x, y es cuánto), con
+// Shift+, Ctrl+ o Alt+ delante si están pulsadas (Ctrl+down 10 20). Y el teclado: «fotograma key
 // NOMBRE» (el nombre de SDL: Tab, Return, Space, Backspace; Shift+Tab, Ctrl+Shift+V),
 // «fotograma hold NOMBRE» y «release NOMBRE» (dejarla pulsada: juegos) y
 // «fotograma type texto». # empieza un comentario.
@@ -411,6 +460,25 @@ static void on_text_input(TramaEventState *events, const char *text) {
 //   15 move 200 80
 //   18 up 200 80
 //   20 type hello
+enum { MOD_SHIFT = 1, MOD_CTRL = 2, MOD_ALT = 4 };
+
+// Quita los modificadores de delante («Ctrl+Shift+»).
+static unsigned read_modifiers(const char **name) {
+    static const char *const prefixes[] = { "Shift+", "Ctrl+", "Alt+" };
+    unsigned mods = 0;
+    for (size_t i = 0; i < 3;) {
+        size_t length = strlen(prefixes[i]);
+        if (strncmp(*name, prefixes[i], length) == 0) {
+            mods |= 1u << i;
+            *name += length;
+            i = 0;
+        } else {
+            i++;
+        }
+    }
+    return mods;
+}
+
 static void load_input_script(TramaApp *app) {
     const char *path = getenv("TRAMA_INPUT");
     if (!path || !*path) return;
@@ -426,12 +494,14 @@ static void load_input_script(TramaApp *app) {
         char *hash = strchr(line, '#');
         if (hash) *hash = '\0';
         unsigned long frame;
-        char action[16];
+        char written[40];
         float x = 0.0f, y = 0.0f;
-        int read = sscanf(line, "%lu %15s %f %f", &frame, action, &x, &y);
+        int read = sscanf(line, "%lu %39s %f %f", &frame, written, &x, &y);
         if (read <= 0) continue;
+        const char *action = read >= 2 ? written : "";
+        unsigned mods = read_modifiers(&action);
         struct InputStep typed = { .frame = frame };
-        if (read >= 2 && (strcmp(action, "key") == 0 || strcmp(action, "type") == 0 ||
+        if (!mods && (strcmp(action, "key") == 0 || strcmp(action, "type") == 0 ||
                           strcmp(action, "hold") == 0 || strcmp(action, "release") == 0) &&
             sscanf(line, "%*u %*s %63[^\n]", typed.text) == 1) {
             typed.action = action[0];
@@ -442,16 +512,18 @@ static void load_input_script(TramaApp *app) {
             continue;
         }
         char kind = strcmp(action, "move") == 0 ? 'm' : strcmp(action, "down") == 0 ? 'd' :
+                    strcmp(action, "rightdown") == 0 ? 'D' : strcmp(action, "rightup") == 0 ? 'U' :
+                    strcmp(action, "middledown") == 0 ? 'M' : strcmp(action, "middleup") == 0 ? 'N' :
                     strcmp(action, "up") == 0 ? 'u' : strcmp(action, "wheel") == 0 ? 'w' : 0;
         if (read < 4 || !kind) {
-            fprintf(stderr, "TRAMA_INPUT: %s:%u: expected 'frame move|down|up|wheel x y', 'frame key|hold|release NAME' or "
+            fprintf(stderr, "TRAMA_INPUT: %s:%u: expected 'frame move|down|up|middledown|middleup|rightdown|rightup|wheel x y', 'frame key|hold|release NAME' or "
                             "'frame type TEXT'\n", path, number);
             continue;
         }
         struct InputStep *grown = realloc(app->script.steps, (app->script.count + 1) * sizeof *grown);
         if (!grown) break;
         app->script.steps = grown;
-        app->script.steps[app->script.count++] = (struct InputStep){ frame, kind, x, y, "" };
+        app->script.steps[app->script.count++] = (struct InputStep){ frame, kind, x, y, "", mods };
     }
     fclose(file);
     app->script.active = app->script.count > 0;
@@ -459,12 +531,10 @@ static void load_input_script(TramaApp *app) {
 
 static void play_key(TramaApp *app, const char *name) {
     TramaInput key = { .type = TRAMA_INPUT_KEY_DOWN };
-    for (;;) {
-        if (strncmp(name, "Shift+", 6) == 0) { key.shift = true; name += 6; }
-        else if (strncmp(name, "Ctrl+", 5) == 0) { key.ctrl = true; name += 5; }
-        else if (strncmp(name, "Alt+", 4) == 0) { key.alt = true; name += 4; }
-        else break;
-    }
+    unsigned mods = read_modifiers(&name);
+    key.shift = mods & MOD_SHIFT;
+    key.ctrl = mods & MOD_CTRL;
+    key.alt = mods & MOD_ALT;
     static const struct { const char *name; TramaKey key; } keys[] = {
         { "Tab", TRAMA_KEY_TAB }, { "Return", TRAMA_KEY_ENTER }, { "Backspace", TRAMA_KEY_BACKSPACE },
         { "Delete", TRAMA_KEY_DELETE }, { "Left", TRAMA_KEY_LEFT }, { "Right", TRAMA_KEY_RIGHT },
@@ -483,6 +553,9 @@ static void play_key(TramaApp *app, const char *name) {
 static void play_input_script(TramaApp *app, unsigned long frame) {
     while (app->script.next < app->script.count && app->script.steps[app->script.next].frame <= frame) {
         const struct InputStep *step = &app->script.steps[app->script.next++];
+        if (step->action != 'k' && step->action != 't' && step->action != 'h' && step->action != 'r') {
+            app->script.mods = step->mods;
+        }
         if (step->action == 'w') {
             app->scroll_delta = (Clay_Vector2){ step->x, step->y };
             app->events.wheel_moved = true;
@@ -509,7 +582,11 @@ static void play_input_script(TramaApp *app, unsigned long frame) {
             on_left_button_down(app, app->script.x, app->script.y);
         } else if (step->action == 'u') {
             app->script.down = false;
-            on_left_button_up(app);
+            on_left_button_up(app, app->script.x, app->script.y);
+        } else if (step->action == 'M' || step->action == 'N') {
+            on_middle_button(app, step->action == 'M', app->script.x, app->script.y);
+        } else if (step->action == 'D' || step->action == 'U') {
+            on_right_button(app, step->action == 'D', app->script.x, app->script.y);
         }
     }
 }
@@ -542,11 +619,14 @@ static bool on_input(TramaApp *app, const TramaInput *input) {
             break;
         case TRAMA_INPUT_BUTTON_DOWN:
             if (input->button == TRAMA_BUTTON_LEFT) on_left_button_down(app, input->x, input->y);
-            else if (input->button == TRAMA_BUTTON_RIGHT) request_context_menu(app, input->x, input->y);
+            else if (input->button == TRAMA_BUTTON_MIDDLE) on_middle_button(app, true, input->x, input->y);
+            else if (input->button == TRAMA_BUTTON_RIGHT) on_right_button(app, true, input->x, input->y);
             else if (ui_free && input->button >= TRAMA_BUTTON_BACK) navigate(app, input->button == TRAMA_BUTTON_BACK ? -1 : 1);
             break;
         case TRAMA_INPUT_BUTTON_UP:
-            if (input->button == TRAMA_BUTTON_LEFT) on_left_button_up(app);
+            if (input->button == TRAMA_BUTTON_LEFT) on_left_button_up(app, input->x, input->y);
+            else if (input->button == TRAMA_BUTTON_MIDDLE) on_middle_button(app, false, input->x, input->y);
+            else if (input->button == TRAMA_BUTTON_RIGHT) on_right_button(app, false, input->x, input->y);
             break;
         case TRAMA_INPUT_KEY_DOWN:
             if (input->key == TRAMA_KEY_F3 && !input->repeat) {
@@ -621,6 +701,16 @@ bool trama_app_copy(const char *text) {
     return open_window.backend && open_window.backend->ops->clipboard_set(open_window.backend, text);
 }
 
+// TRAMA_INPUT: el ratón grabado, con sus modificadores o los del teclado.
+static TramaPointerState script_pointer(const TramaApp *app, const TramaPointerState *real) {
+    unsigned mods = app->script.mods;
+    return (TramaPointerState){
+        .x = app->script.x, .y = app->script.y, .left_down = app->script.down,
+        .shift = real->shift || (mods & MOD_SHIFT), .ctrl = real->ctrl || (mods & MOD_CTRL),
+        .alt = real->alt || (mods & MOD_ALT),
+    };
+}
+
 // Ratón, menú contextual, barras de desplazamiento y rueda.
 static void update_pointer(TramaApp *app, int *mouse_x, int *mouse_y) {
     TramaEventState *events = &app->events;
@@ -628,12 +718,21 @@ static void update_pointer(TramaApp *app, int *mouse_x, int *mouse_y) {
     TramaPointerState pointer_state = { 0 };
     app->backend->ops->pointer(app->backend, &pointer_state);
     if (app->script.active) {   // TRAMA_INPUT: el ratón grabado manda
-        pointer_state = (TramaPointerState){ app->script.x, app->script.y, app->script.down, pointer_state.shift };
+        pointer_state = script_pointer(app, &pointer_state);
     }
     open_window.pointer = pointer_state;
     *mouse_x = pointer_state.x;
     *mouse_y = pointer_state.y;
     events->mouse_down = !menu->visible && !app->menu_blocks_ui && pointer_state.left_down;
+    events->mouse_shift = pointer_state.shift;
+    events->mouse_ctrl = pointer_state.ctrl;
+    events->mouse_alt = pointer_state.alt;
+    events->mouse_moved = app->pointer_known && !menu->visible && !app->menu_blocks_ui &&
+        (pointer_state.x != app->pointer_x || pointer_state.y != app->pointer_y);
+    app->pointer_known = true;
+    app->pointer_x = pointer_state.x;
+    app->pointer_y = pointer_state.y;
+    events->right_down = app->right_down;
     trama_ui_filter_pointer_after_navigation(events);
     events->mouse_position = (Clay_Vector2){ (float)*mouse_x, (float)*mouse_y };
     position_context_menu(menu, menu->x, menu->y, app->window_width, app->window_height);
@@ -649,6 +748,7 @@ static void update_pointer(TramaApp *app, int *mouse_x, int *mouse_y) {
         events->mouse_pressed = false;
         events->mouse_released = false;
         events->mouse_clicked = false;
+        events->mouse_moved = false;
     }
     trama_ui_update_scroll_containers(!scrollbar_captured,
                                       menu->visible ? (Clay_Vector2){ 0.0f, 0.0f } : app->scroll_delta,
@@ -656,10 +756,12 @@ static void update_pointer(TramaApp *app, int *mouse_x, int *mouse_y) {
     app->scroll_delta = (Clay_Vector2){ 0.0f, 0.0f };
 }
 
+#define COPY_MAX_LENGTH (4u * 1024u * 1024u)   // lo más que se copia de una vez
+
 static void copy_selection(TramaBackend *backend, const TramaDocumentSource *source) {
-    char *selected_text = malloc(TRAMA_PASTE_MAX_LENGTH);
+    char *selected_text = malloc(COPY_MAX_LENGTH);
     if (!selected_text) return;
-    if (trama_ui_copy_selection(source->scope(source->self), selected_text, TRAMA_PASTE_MAX_LENGTH) &&
+    if (trama_ui_copy_selection(source->scope(source->self), selected_text, COPY_MAX_LENGTH) &&
         !backend->ops->clipboard_set(backend, selected_text)) {
         fprintf(stderr, "Could not copy to the clipboard: %s\n", backend->ops->error(backend));
     }
@@ -793,6 +895,7 @@ static void report_frame(TramaApp *app, const TramaWindowOptions *options, unsig
     info.dt = *last_time > 0.0 ? info.time - *last_time : 0.0;
     *last_time = info.time;
     info.frame = frame;
+    info.focused = true;
     app->backend->ops->geometry(app->backend, &info);
     info.width = app->window_width;
     info.height = app->window_height;
@@ -804,7 +907,7 @@ static void advance_layer(TramaApp *app) {
     if (!app->layer) return;
     TramaPointerState pointer = { 0 };
     app->backend->ops->pointer(app->backend, &pointer);
-    if (app->script.active) pointer = (TramaPointerState){ app->script.x, app->script.y, app->script.down, pointer.shift };
+    if (app->script.active) pointer = script_pointer(app, &pointer);
     double now = monotonic_seconds(), before = app->layer_frame.time;
     app->layer_frame = (TramaLayerFrame){
         .size = sizeof(TramaLayerFrame),
@@ -894,6 +997,7 @@ int trama_app_run_with_backend(
         if (widget.active && !widget.placed) {
             trama_hypr_widget_frame(&widget, app.window_width, app.window_height);
         }
+        if (window_options->on_shown) window_options->on_shown();
         // Nada cambió: no hubo vsync que marque el paso. Se espera a un
         // evento, como mucho un frame (los scripts y temporizadores siguen
         // a su ritmo).

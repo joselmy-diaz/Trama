@@ -75,6 +75,10 @@ typedef struct TramaCanvasDraw {
     const TramaPoint *points;
     size_t count;
     float opacity;   // del elemento y sus contenedores (opacity), de 0 a 1
+    // Las líneas, debajo de los puntos: cada una son dos seguidos, sus extremos, con el color del
+    // primero y `radius`, la mitad de su grosor.
+    const TramaPoint *lines;
+    size_t line_count;
 } TramaCanvasDraw;
 
 // La sombra de un elemento (shadow="md"): ui_motion.c la pone en el userData de su
@@ -84,7 +88,7 @@ typedef struct TramaShadowDraw {
     Clay_Color color;   // ya con la opacidad del elemento
 } TramaShadowDraw;
 
-// Puntos de un <canvas points=...>. `value` es el atributo tal como está en el
+// Puntos de un <canvas points=...>, o los extremos de sus líneas (lines=...). `value` es el atributo tal como está en el
 // nodo; cada implementación decide qué significa (en Kintsugi, una referencia
 // a un arreglo del script). Los puntos deben seguir válidos hasta que se
 // dibuje el frame. NULL (y count 0) si no hay.

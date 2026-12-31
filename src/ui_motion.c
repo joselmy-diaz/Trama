@@ -35,6 +35,10 @@ static const char *motion_state_value(const MarkupNode *node, const Motion *m, c
             markup_get_state_attribute(node, m->dragging ? MARKUP_STATE_DRAGGING : MARKUP_STATE_DROP, name);
         if (value) return value;
     }
+    if (m->selected) {
+        const char *value = markup_get_state_attribute(node, MARKUP_STATE_SELECTED, name);
+        if (value) return value;
+    }
     return markup_get_attribute_in_state(node, name, m->state, m->focused);
 }
 
@@ -72,7 +76,7 @@ Clay_Color ui_faded(Clay_Color color, float opacity) {
     return color;
 }
 
-// ¿Cambia `name` en algún estado (hover:, active:, focus:, dragging: o drop:)?
+// ¿Cambia `name` en algún estado (hover:, active:, focus:, dragging:, drop: o selected:)?
 static bool has_state_value(const MarkupNode *node, const Motion *m, const char *name) {
     if (!m->has_states) return false;
     for (int s = MARKUP_STATE_HOVER; s <= MARKUP_STATE_LAST; s++) {
@@ -268,6 +272,15 @@ static void apply_shadow(const MarkupNode *node, Clay_ElementDeclaration *d, con
     if (d->backgroundColor.a <= 0.0f) d->backgroundColor.a = 0.01f;
 }
 
+// Seleccionado en un <selection> y sin ningún selected: que diga cómo se ve.
+static bool plain_selected(const MarkupNode *node, const Motion *m) {
+    if (!m->selected) return false;
+    for (size_t i = 0; i < node->attribute_count; i++) {
+        if (markup_attribute_state(node->attributes[i].name) == MARKUP_STATE_SELECTED) return false;
+    }
+    return true;
+}
+
 // Ya se sabe si el puntero está encima: colores del estado (hover:/active:/
 // focus:, o los del tema en un botón), borde, sombra, opacidad y
 // transiciones. Cambia la declaración; quien llama configura el elemento
@@ -286,11 +299,20 @@ float ui_apply_motion(const MarkupNode *node, const ElementKind *k, ElementStyle
             ? trama_color_adjust(st->background, ui_frame.events->mouse_down ? -0.16f : 0.12f)
             : (ui_frame.events->mouse_down ? theme->button_pressed : theme->button_hover);
     }
+    bool marked = plain_selected(node, m);
+    if (marked) {   // el color de selección encima del suyo
+        Clay_Color mark = trama_theme_get()->selection;
+        background = background.a > 0.0f ? trama_color_over(mark, background) : mark;
+    }
     background = motion_color(node, m, fill, TRAMA_ANIMATED_BACKGROUND, background);
     if (k->button || k->input || k->control || k->text) {
         st->text_color = motion_color(node, m, "color", TRAMA_ANIMATED_COLOR, st->text_color);
     }
     apply_border(node, k, d, m);
+    if (marked && k->image) {   // una imagen tapa su fondo: se marca con el borde
+        d->border.color = trama_theme_get()->primary;
+        d->border.width = (Clay_BorderWidth){ 3, 3, 3, 3, 0 };
+    }
     float opacity = motion_opacity(node, m, apply_transform(node, d, m));
     d->backgroundColor = ui_faded(background, opacity);
     d->border.color = ui_faded(d->border.color, opacity);

@@ -57,8 +57,108 @@ bool trama_ui_menu_target(const char **value, const char **element_id, TramaScop
     return true;
 }
 
+// ---------------------------------------------------------------- el ratón
+
+// Los elementos en los que se pulsó un botón: hasta que se suelta reciben
+// también lo que pasa fuera de ellos (arrastrar).
+#define MOUSE_HELD_MAX 32
+static struct {
+    uint64_t held[MOUSE_HELD_MAX];
+    size_t count;
+    TramaMouseInfo info;   // el del evento que se atiende
+    bool busy;
+} mouse;
+
+enum { MOUSE_BUTTONS = 3 };
+static const char *const button_names[MOUSE_BUTTONS] = { "left", "middle", "right" };
+
+static bool button_pressed(int button) {
+    return button == 0 ? ui_frame.events->mouse_pressed : ui_frame.events->buttons[button].pressed;
+}
+
+static bool button_released(int button) {
+    return button == 0 ? ui_frame.events->mouse_released : ui_frame.events->buttons[button].released;
+}
+
+static bool button_down(int button) {
+    return ui_frame.events->buttons[button].down || (button == 0 && ui_frame.events->mouse_down);
+}
+
+void ui_mouse_reset(void) {
+    mouse.count = 0;
+}
+
+void ui_mouse_frame_start(const TramaEventState *events) {
+    (void)events;
+    for (int i = 0; i < MOUSE_BUTTONS; i++) {
+        if (button_down(i) || button_released(i)) return;
+    }
+    mouse.count = 0;
+}
+
+static bool mouse_holds(uint64_t key) {
+    for (size_t i = 0; i < mouse.count; i++) {
+        if (mouse.held[i] == key) return true;
+    }
+    return false;
+}
+
+static void mouse_hold(const MarkupNode *node, uint64_t key) {
+    if (mouse.count == MOUSE_HELD_MAX || mouse_holds(key) ||
+        (!markup_get_attribute(node, "onmousemove") && !markup_get_attribute(node, "onmouseup"))) return;
+    mouse.held[mouse.count++] = key;
+}
+
+static bool dispatch_mouse(const MarkupNode *node, const char *event_name, const char *button, Clay_Vector2 at,
+                           TramaScope *scope, char *error, size_t error_size) {
+    const TramaEventState *events = ui_frame.events;
+    mouse.info = (TramaMouseInfo){ .x = at.x, .y = at.y, .button = button, .ctrl = events->mouse_ctrl,
+                                   .shift = events->mouse_shift, .alt = events->mouse_alt };
+    mouse.busy = true;
+    bool ok = ui_dispatch_markup_event(node, event_name, scope, error, error_size);
+    mouse.busy = false;
+    return ok;
+}
+
+// onmousedown u onmouseup, de cada botón. El derecho y el central, solo a quien
+// también tiene onmousemove (sigue el ratón entero, como una terminal): a los
+// demás, que solo esperan el izquierdo, un clic derecho no les hace nada.
+static bool dispatch_buttons(const MarkupNode *node, bool press, uint64_t key, bool hovered, TramaScope *scope,
+                             char *error, size_t error_size) {
+    int buttons = markup_get_attribute(node, "onmousemove") ? MOUSE_BUTTONS : 1;
+    for (int i = 0; i < buttons; i++) {
+        const TramaMouseButton *button = &ui_frame.events->buttons[i];
+        bool fires = press ? hovered && button_pressed(i) : button_released(i) && (hovered || mouse_holds(key));
+        if (!fires) continue;
+        if (press) mouse_hold(node, key);
+        Clay_Vector2 at = press && button->pressed ? button->pressed_at
+                        : !press && button->released ? button->released_at : ui_frame.events->mouse_position;
+        if (!dispatch_mouse(node, press ? "onmousedown" : "onmouseup", button_names[i], at, scope, error,
+                            error_size)) return false;
+    }
+    return true;
+}
+
+// onmousemove: antes que los botones de este fotograma (primero se llega y
+// luego se pulsa o se suelta), con el que ya estaba pulsado.
+static bool dispatch_move(const MarkupNode *node, uint64_t key, bool hovered, TramaScope *scope, char *error,
+                          size_t error_size) {
+    if (!ui_frame.events->mouse_moved || (!hovered && !mouse_holds(key))) return true;
+    const char *button = "";
+    for (int i = MOUSE_BUTTONS; i-- > 0;) {
+        if ((button_down(i) || button_released(i)) && !button_pressed(i)) button = button_names[i];
+    }
+    return dispatch_mouse(node, "onmousemove", button, ui_frame.events->mouse_position, scope, error, error_size);
+}
+
+bool trama_ui_mouse_info(TramaMouseInfo *info) {
+    if (mouse.busy) *info = mouse.info;
+    return mouse.busy;
+}
+
 bool ui_dispatch_element_events(
     const MarkupNode *node,
+    uint64_t key,
     bool hovered,
     bool text_event_order,
     TramaScope *scope,
@@ -69,8 +169,6 @@ bool ui_dispatch_element_events(
     const char *event_names[5];
     bool hover_started = hovered && ui_frame.hover_node != node;
     bool clicked = hovered && ui_frame.events->mouse_clicked;
-    bool pressed = hovered && ui_frame.events->mouse_pressed;
-    bool released = hovered && ui_frame.events->mouse_released;
     bool wheeled = hovered && ui_frame.events->wheel_moved;
     bool event_active[5];
     if (text_event_order) {
@@ -78,24 +176,30 @@ bool ui_dispatch_element_events(
             "onClick", "onhover", "onmousedown", "onmouseup", "onwheel"
         };
         memcpy(event_names, text_names, sizeof(text_names));
-        bool text_active[] = { clicked, hover_started, pressed, released, wheeled };
+        bool text_active[] = { clicked, hover_started, true, true, wheeled };
         memcpy(event_active, text_active, sizeof(text_active));
     } else {
         const char *element_names[] = {
             "onClick", "onmousedown", "onmouseup", "onwheel", "onhover"
         };
         memcpy(event_names, element_names, sizeof(element_names));
-        bool element_active[] = { clicked, pressed, released, wheeled, hover_started };
+        bool element_active[] = { clicked, true, true, wheeled, hover_started };
         memcpy(event_active, element_active, sizeof(element_active));
     }
     if (hover_started) {
         ui_frame.hover_node = node;
     }
+    if (!dispatch_move(node, key, hovered, scope, error, error_size)) return false;
     for (size_t i = 0; i < 5; i++) {
-        if (event_active[i] &&
-            !ui_dispatch_markup_event(node, event_names[i], scope, error, error_size)) {
-            return false;
-        }
+        if (!event_active[i]) continue;
+        const char *name = event_names[i];
+        bool press = strcmp(name, "onmousedown") == 0;
+        bool ok = press || strcmp(name, "onmouseup") == 0
+            ? dispatch_buttons(node, press, key, hovered, scope, error, error_size)
+            : strcmp(name, "onwheel") == 0
+            ? dispatch_mouse(node, name, "", ui_frame.events->mouse_position, scope, error, error_size)
+            : ui_dispatch_markup_event(node, name, scope, error, error_size);
+        if (!ok) return false;
     }
     if (ui_frame.events->key_pressed &&
         !ui_dispatch_markup_event(node, "onkeydown", scope, error, error_size)) {

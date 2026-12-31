@@ -8,6 +8,7 @@
 #include "tk_route.h"
 #include "tk_values.h"
 #include "tk_watch.h"
+#include "ui.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -247,6 +248,9 @@ static bool view_update(void* self, TramaDocumentChange* change, char* error, si
     tk_document_destroy(view->previous);
     view->previous = NULL;
 
+    for (char* id; (id = trama_ui_scroll_missing()); free(id)) {
+        TK_ERROR("trama.scroll: there is no <scroll> with id \"%s\"\n", id);
+    }
     tk_events_resume(&view->events);   // manejadores que esperaban (await)
     follow_route(view);
     tk_watch_check(view->vm);

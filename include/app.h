@@ -15,6 +15,7 @@ typedef struct {
     int width, height;        // tamaño de la ventana
     int screen_x, screen_y;   // la pantalla en la que está la ventana
     int screen_width, screen_height;
+    bool focused;             // la ventana tiene el foco del teclado
 } TramaFrameInfo;
 
 typedef struct {
@@ -25,6 +26,7 @@ typedef struct {
     unsigned long max_frames; // 0 = hasta cerrar la ventana (pruebas: N frames)
     const char *capture_path; // si no es NULL, al cerrar guarda el último frame (PNG, BMP, QOI)
     bool fullscreen;          // pantalla completa (trama.screen, --screen); Ctrl+Q la cierra
+    bool no_keyboard;         // con KMS/DRM, se abre aunque no haya teclado: la cierra quien la abrió
     const char *video_driver; // driver de vídeo de SDL ("kmsdrm"...); NULL: el de SDL
     bool position_provided;   // x, y: dónde abrir la ventana (si no, centrada)
     // La app necesita saber dónde está la ventana en el escritorio (onframe).
@@ -37,6 +39,9 @@ typedef struct {
     // construir la interfaz (fuera del layout: puede cambiar el estado).
     void (*on_frame)(void *self, const TramaFrameInfo *info);
     void *on_frame_self;
+    // Opcional: se llama tras mostrar cada frame, antes de esperar al siguiente.
+    // Para lo que puede tardar un poco sin retrasar lo que se ve.
+    void (*on_shown)(void);
     // Visor de fotogramas desde el principio (si no, TRAMA_FPS=1 o F3).
     bool show_fps;
     // Máximo de fotogramas por segundo (animaciones incluidas). 0: el de
@@ -63,6 +68,9 @@ typedef struct {
     // Otro programa que pinta debajo de la interfaz (trama_layer.h), o NULL.
     // Tiene que vivir hasta que trama_app_run vuelva.
     const TramaLayer *layer;
+    // La letra de font="mono" en esta ventana (un TTF u OTF). NULL: la del
+    // tema o una del sistema. TRAMA_FONT_MONO gana a todas.
+    const char *font_mono;
 } TramaWindowOptions;
 
 // Driver para la pantalla completa: "kmsdrm" si no hay escritorio (ni

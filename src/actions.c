@@ -592,8 +592,9 @@ static bool validate_node_actions(
         return false;
     }
     static const char *const event_attributes[] = {
-        "onClick", "onhover", "onwheel", "onmousedown", "onmouseup",
-        "onkeydown", "onkeyup", "onkey", "onresize", "onChange", "onSubmit", "onClose"
+        "onClick", "onhover", "onwheel", "onmousedown", "onmouseup", "onmousemove",
+        "onkeydown", "onkeyup", "onkey", "onresize", "onend", "onChange", "onSubmit", "onClose",
+        "onselection", "onselect", "onunselect"
     };
     for (size_t i = 0; i < sizeof(event_attributes) / sizeof(event_attributes[0]); i++) {
         const char *source = markup_get_attribute(node, event_attributes[i]);

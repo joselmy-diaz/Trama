@@ -1,0 +1,13 @@
+// Helper functions:  !# import "./lib/format.pz" in fmt
+// Only what !# export lists can be used from other files.
+!# export numbered, progress
+
+function numbered(i, text) {
+    return (i + 1) + ". " + text;
+}
+
+// "2 of 3 done (67 %)"
+function progress(done, total) {
+    var percent = total == 0 ? 0 : done * 100 / total;
+    return done + " of " + total + " done (" + percent.toFixed(0) + " %)";
+}

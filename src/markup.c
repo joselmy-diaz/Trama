@@ -330,7 +330,7 @@ const char *markup_get_attribute(const MarkupNode *node, const char *name) {
 static const char *const STATE_NAMES[] = {
     [MARKUP_STATE_HOVER] = "hover",       [MARKUP_STATE_ACTIVE] = "active", [MARKUP_STATE_FOCUS] = "focus",
     [MARKUP_STATE_DRAGGING] = "dragging", [MARKUP_STATE_DROP] = "drop",
-    [MARKUP_STATE_DISABLED] = "disabled",
+    [MARKUP_STATE_DISABLED] = "disabled", [MARKUP_STATE_SELECTED] = "selected",
 };
 
 static MarkupState state_named(const char *prefix, size_t length) {
@@ -629,7 +629,7 @@ bool markup_can_focus(const char *tag) {
 
 bool markup_attribute_allowed(const char *tag, const char *attribute) {
     static const char *const base_attributes[] = {
-        "id", "onClick", "onhover", "onwheel", "onmousedown", "onmouseup",
+        "id", "onClick", "onhover", "onwheel", "onmousedown", "onmouseup", "onmousemove",
         "onkeydown", "onkeyup", "onkey", "onresize", "menu"
     };
     static const char *const motion_attributes[] = {
@@ -645,7 +645,9 @@ bool markup_attribute_allowed(const char *tag, const char *attribute) {
         "position", "top", "right", "bottom", "left", "z", "anchor", "drag", "drag-handle", "resize",
         // Arrastrar y soltar.
         "draggable", "drag-data", "drag-type", "drop-accept", "drop-zone",
-        "ondragstart", "ondragend", "ondragenter", "ondragleave", "ondrop"
+        "ondragstart", "ondragend", "ondragenter", "ondragleave", "ondrop",
+        // Lo que se selecciona en un <selection>.
+        "select-data", "onselect", "onunselect"
     };
     // Lo que tiene toda caja: fondo, relleno (también por lados), esquinas,
     // borde y sombra. Cada etiqueta lo admite entero salvo donde no tiene
@@ -658,11 +660,11 @@ bool markup_attribute_allowed(const char *tag, const char *attribute) {
         "gap", "width", "height", "direction", "align", "valign", "justify", "as", "action"
     };
     static const char *const container_attributes[] = {
-        MARKUP_BOX_ATTRIBUTES, "gap", "width", "height", "direction", "align", "valign", "justify", "clip",
+        MARKUP_BOX_ATTRIBUTES, "gap", "width", "height", "direction", "align", "valign", "justify", "clip", "lazy",
         "modal", "onClose", "as", "href", "action"
     };
     static const char *const grid_attributes[] = {
-        MARKUP_BOX_ATTRIBUTES, "gap", "width", "height", "columns", "clip", "modal", "onClose",
+        MARKUP_BOX_ATTRIBUTES, "gap", "width", "height", "columns", "clip", "lazy", "modal", "onClose",
         "as", "href", "action"
     };
     static const char *const text_attributes[] = {
@@ -680,7 +682,7 @@ bool markup_attribute_allowed(const char *tag, const char *attribute) {
     // colors: el texto del campo con colores y texto virtual (solo <textarea>).
     static const char *const textarea_attributes[] = {
         MARKUP_BOX_ATTRIBUTES, "color", "size", "width", "height", "bind", "placeholder", "placeholder-color",
-        "colors", "font", "bold", "disabled", "onChange"
+        "colors", "wrap", "font", "bold", "disabled", "onChange"
     };
     static const char *const rect_attributes[] = {
         "color", "width", "height", "radius", "border", "border-width", "shadow", "shadow-color"
@@ -692,13 +694,13 @@ bool markup_attribute_allowed(const char *tag, const char *attribute) {
         "color", "thickness", "orientation", "width", "height"
     };
     static const char *const image_attributes[] = {
-        "src", "width", "height", "fit", "border", "border-width"
+        "src", "srcset", "alt", "width", "height", "fit", "border", "border-width"
     };
     static const char *const video_attributes[] = {
         "src", "width", "height", "fit", "autoplay", "loop", "muted", "controls", "border", "border-width"
     };
     static const char *const canvas_attributes[] = {
-        "points", "background", "width", "height", "radius", "border", "border-width"
+        "points", "lines", "background", "width", "height", "radius", "border", "border-width"
     };
     static const char *const outlet_attributes[] = {
         MARKUP_BOX_ATTRIBUTES, "src", "gap", "width", "height", "direction"
@@ -737,6 +739,9 @@ bool markup_attribute_allowed(const char *tag, const char *attribute) {
          strcmp(base_name, "href") == 0 ||
          strcmp(base_name, "action") == 0 ||
          strcmp(base_name, "colors") == 0 ||
+         strcmp(base_name, "wrap") == 0 ||
+         strcmp(base_name, "stick") == 0 ||
+         strcmp(base_name, "lazy") == 0 ||
          strcmp(base_name, "disabled") == 0 ||
          strcmp(base_name, "modal") == 0 ||
          strcmp(base_name, "onClose") == 0 ||
@@ -750,6 +755,8 @@ bool markup_attribute_allowed(const char *tag, const char *attribute) {
          strcmp(base_name, "fit") == 0 ||
          strcmp(base_name, "placeholder") == 0 ||
          strcmp(base_name, "src") == 0 ||
+         strcmp(base_name, "srcset") == 0 ||
+         strcmp(base_name, "alt") == 0 ||
          strcmp(base_name, "autoplay") == 0 ||
          strcmp(base_name, "loop") == 0 ||
          strcmp(base_name, "muted") == 0 ||
@@ -759,6 +766,9 @@ bool markup_attribute_allowed(const char *tag, const char *attribute) {
 
     if (!responsive && strcmp(tag, "context") == 0) {
         return true;
+    }
+    if (strcmp(base_name, "onselection") == 0) {
+        return !responsive && strcmp(tag, "selection") == 0;
     }
     if (!responsive) {
         for (size_t i = 0; i < sizeof(base_attributes) / sizeof(base_attributes[0]); i++) {
@@ -790,10 +800,14 @@ bool markup_attribute_allowed(const char *tag, const char *attribute) {
             }
         }
     }
+    // stick="bottom": sigue al final mientras no se suba (un chat).
+    if (strcmp(tag, "scroll") == 0 && strcmp(base_name, "stick") == 0) return true;
+    // onend: queda poco por ver (traer lo siguiente de una lista larga).
+    if (!responsive && strcmp(tag, "scroll") == 0 && strcmp(base_name, "onend") == 0) return true;
     if (strcmp(tag, "ui") == 0) {
         allowed = ui_attributes;
         count = sizeof(ui_attributes) / sizeof(ui_attributes[0]);
-    } else if (strcmp(tag, "column") == 0 || strcmp(tag, "row") == 0) {
+    } else if (strcmp(tag, "column") == 0 || strcmp(tag, "row") == 0 || strcmp(tag, "selection") == 0) {
         allowed = container_attributes;
         count = sizeof(container_attributes) / sizeof(container_attributes[0]);
     } else if (strcmp(tag, "grid") == 0) {
@@ -882,6 +896,7 @@ static bool markup_validate_node(
         strcmp(node->name, "row") != 0 &&
         strcmp(node->name, "grid") != 0 &&
         strcmp(node->name, "scroll") != 0 &&
+        strcmp(node->name, "selection") != 0 &&
         strcmp(node->name, "text") != 0 &&
         strcmp(node->name, "button") != 0 &&
         strcmp(node->name, "input") != 0 &&
@@ -923,6 +938,14 @@ static bool markup_validate_node(
             char message[160];
             snprintf(message, sizeof message, "focus: needs an onClick on <%s> (without it, it never has the focus): "
                      "'%s'", node->name, node->attributes[i].name);
+            markup_set_error(document, node->line, message);
+            return false;
+        }
+        if (markup_attribute_state(node->attributes[i].name) == MARKUP_STATE_SELECTED &&
+            !markup_get_attribute(node, "select-data")) {
+            char message[160];
+            snprintf(message, sizeof message, "selected: needs select-data on <%s> (without it, it is never "
+                     "selected): '%s'", node->name, node->attributes[i].name);
             markup_set_error(document, node->line, message);
             return false;
         }

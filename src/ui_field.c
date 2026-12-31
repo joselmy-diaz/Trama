@@ -11,12 +11,14 @@ UiField ui_field;
 
 void ui_clear_input_focus(void) {
     ui_field.bind[0] = '\0';
+    ui_field.element[0] = '\0';
     ui_field.node = NULL;
     ui_field.scope = NULL;
     ui_field.id_found = false;
     ui_field.placeholder = false;
     ui_field.viewport_width = 0.0f;
     ui_field.viewport_height = 0.0f;
+    ui_field.wrap_width = 0.0f;
     ui_field.multiline = false;
     ui_field.spec = (TramaInputSpec){ 0 };
     ui_field.draft.active = false;
@@ -173,15 +175,16 @@ static bool delete_input_selection(
     return replace_input_selection(scope, "", error, error_size);
 }
 
-// <textarea>: dónde empieza y acaba la línea que contiene `offset`.
+// <textarea>: dónde empieza la línea del texto (de '\n' a '\n') que contiene `offset`.
 static size_t line_start_at(const char *text, size_t offset) {
     while (offset > 0 && text[offset - 1] != '\n') offset--;
     return offset;
 }
 
-static size_t line_end_at(const char *text, size_t length, size_t offset) {
-    while (offset < length && text[offset] != '\n') offset++;
-    return offset;
+// Las líneas que se ven del campo con foco.
+static UiLines field_lines(const char *text, size_t length) {
+    ui_text.font_id = ui_field.font_id;
+    return ui_wrap_lines(text, length, ui_field.wrap_width, ui_field.font_size);
 }
 
 // La posición de la línea [start, end) más cerca de `x` píxeles desde su inicio.
@@ -206,17 +209,15 @@ static size_t offset_near_x(const char *text, size_t start, size_t end, float x)
 // Arriba/abajo en un <textarea>: la misma posición horizontal en la línea de
 // al lado (o el principio/final del texto si no hay más líneas).
 static size_t vertical_cursor(const char *text, size_t length, size_t cursor, bool up) {
-    size_t start = line_start_at(text, cursor);
-    ui_text.font_id = ui_field.font_id;
+    UiLines lines = field_lines(text, length);
+    size_t line = ui_line_of(lines, cursor), start = lines.starts[line];
     float x = ui_measure_text_prefix(text + start, cursor - start, ui_field.font_size);
     if (up) {
-        if (start == 0) return 0;
-        size_t previous_start = line_start_at(text, start - 1);
-        return offset_near_x(text, previous_start, start - 1, x);
+        if (line == 0) return 0;
+        return offset_near_x(text, lines.starts[line - 1], ui_line_last(lines, text, length, line - 1), x);
     }
-    size_t end = line_end_at(text, length, cursor);
-    if (end >= length) return length;
-    return offset_near_x(text, end + 1, line_end_at(text, length, end + 1), x);
+    if (line + 1 >= lines.count) return length;
+    return offset_near_x(text, lines.starts[line + 1], ui_line_last(lines, text, length, line + 1), x);
 }
 
 static void move_input_cursor(const TramaEventState *events, const char *current) {
@@ -225,10 +226,14 @@ static void move_input_cursor(const TramaEventState *events, const char *current
     size_t end = ui_selection_high();
     size_t cursor = ui_field.caret;
     bool multiline = ui_field.multiline;
-    // Inicio/fin: de la línea en un <textarea> (con Ctrl, del texto).
-    bool whole_text = !multiline || events->ctrl_down;
-    size_t home = whole_text ? 0 : line_start_at(current, cursor);
-    size_t finish = whole_text ? length : line_end_at(current, length, cursor);
+    // Inicio/fin: de la línea que se ve en un <textarea> (con Ctrl, del texto).
+    size_t home = 0, finish = length;
+    if (multiline && !events->ctrl_down && (events->move_home || events->move_end)) {
+        UiLines lines = field_lines(current, length);
+        size_t line = ui_line_of(lines, cursor);
+        home = lines.starts[line];
+        finish = ui_line_last(lines, current, length, line);
+    }
     if (multiline && (events->move_up || events->move_down)) {
         cursor = vertical_cursor(current, length, cursor, events->move_up);
     } else if (!events->shift_down && start != end) {
@@ -345,7 +350,10 @@ const char *ui_input_text(const MarkupNode *node, const TramaScope *scope) {
 // ¿Es este <input> el que tiene el foco?
 bool ui_input_has_focus(const MarkupNode *node, const TramaScope *scope) {
     const char *binding = markup_get_attribute(node, "bind");
-    return ui_field.scope == scope && binding && strcmp(ui_field.bind, binding) == 0;
+    if (ui_field.scope != scope || !binding || !ui_field.bind[0]) return false;
+    const char *id = markup_get_attribute(node, "id");
+    if (id || ui_field.element[0]) return id && strcmp(ui_field.element, id) == 0;
+    return strcmp(ui_field.bind, binding) == 0;
 }
 
 // Pone el foco en un campo, con todo su texto seleccionado (`select_all`, el
@@ -358,24 +366,23 @@ void ui_focus_input(const MarkupNode *node, TramaScope *scope, const char *value
         ui_field.rejected = false;
     }
     snprintf(ui_field.bind, sizeof(ui_field.bind), "%s", markup_get_attribute(node, "bind"));
+    const char *id = markup_get_attribute(node, "id");
+    snprintf(ui_field.element, sizeof ui_field.element, "%s", id ? id : "");
     ui_field.scope = scope;
     ui_field.caret = strlen(value);
     ui_field.anchor = select_all ? 0 : ui_field.caret;
     ui_field.viewport_width = 0.0f;
     ui_field.viewport_height = 0.0f;
     ui_focus.button = 0;
-    ui_selection.node = NULL;
-    ui_selection.scope = NULL;
-    ui_selection.dragging = false;
+    ui_selection_clear();
 }
 
 // Un clic fuera de un <input> o texto seleccionable quita el foco y la selección.
 void ui_clear_focus_and_selection(void) {
-    ui_clear_input_focus();
+    // Pulsar otra vez en el campo con foco no lo suelta (ni su desplazamiento).
+    if (!ui_field.clicked_again) ui_clear_input_focus();
     ui_focus.button = 0;
-    ui_selection.node = NULL;
-    ui_selection.scope = NULL;
-    ui_selection.dragging = false;
+    ui_selection_clear();
 }
 
 // Desplaza el texto del campo con foco para que el cursor siempre se vea
@@ -393,7 +400,7 @@ void ui_keep_caret_visible(const ElementStyle *st, Clay_ElementDeclaration *d) {
         if (ui_field.scroll_y < 0.0f) ui_field.scroll_y = 0.0f;
         d->clip.childOffset.y = -ui_field.scroll_y;
     }
-    float available_width = ui_field.viewport_width - st->pad_left - st->pad_right - st->lead - 4.0f;
+    float available_width = ui_field.viewport_width - st->pad_left - st->pad_right - st->lead - UI_CARET_ROOM;
     if (available_width > 0.0f) {
         if (st->input_caret_width < ui_field.scroll_x) {
             ui_field.scroll_x = st->input_caret_width;
@@ -442,6 +449,19 @@ static size_t field_cursor_index(const Clay_RenderCommand *hit) {
     return value ? trama_input_unmask_offset(value, index) : 0;
 }
 
+// Lo que se coge en ese sitio: nada, la palabra o la línea. Una contraseña,
+// entera: no se dice dónde acaban sus palabras.
+static void field_span(size_t at, size_t *low, size_t *high) {
+    const char *value = ui_focused_text(ui_field.scope);
+    size_t length = value ? strlen(value) : 0;
+    if (ui_field.spec.type == TRAMA_INPUT_TYPE_PASSWORD && ui_field.clicks > 1) {
+        *low = 0;
+        *high = length;
+        return;
+    }
+    ui_text_span(value ? value : "", length, at, ui_field.clicks, low, high);
+}
+
 // Con el texto ya colocado: la caja del campo y el ratón en él.
 void ui_field_end_frame(Clay_RenderCommandArray commands) {
     if (ui_field.id_found) {
@@ -462,7 +482,11 @@ void ui_field_end_frame(Clay_RenderCommandArray commands) {
             false
         );
         if (hit) {
-            ui_field.caret = field_cursor_index(hit);
+            size_t low, high;
+            field_span(field_cursor_index(hit), &low, &high);
+            bool backwards = low < ui_field.from;
+            ui_field.anchor = backwards ? ui_field.to : ui_field.from;
+            ui_field.caret = backwards ? low : high > ui_field.to ? high : ui_field.to;
         }
     }
     if (ui_frame.events->mouse_released || !ui_frame.events->mouse_down) {
@@ -476,10 +500,23 @@ void ui_field_end_frame(Clay_RenderCommandArray commands) {
             false
         );
         if (hit) {
-            ui_field.anchor = ui_field.placeholder
-                ? 0
-                : field_cursor_index(hit);
-            ui_field.caret = ui_field.anchor;
+            size_t at = ui_field.placeholder ? 0 : field_cursor_index(hit);
+            const char *value = ui_field.multiline && !ui_field.placeholder ? ui_focused_text(ui_field.scope) : NULL;
+            if (value && ui_field.wrap_width > 0.0f) {
+                // A la derecha de una línea partida: en ella, no al principio de la de abajo.
+                const TramaTextRenderState *state = hit->userData;
+                size_t length = strlen(value);
+                UiLines lines = field_lines(value, length);
+                size_t last = ui_line_last(lines, value, length, ui_line_of(lines, state->source_offset));
+                if (at > last) at = last;
+            }
+            // Mayúsculas y clic: hasta ahí desde donde empezaba.
+            bool extend = ui_field.clicked_again && ui_frame.events->mouse_shift;
+            ui_field.clicks = extend || ui_field.placeholder ? 1 : ui_frame.clicks;
+            field_span(at, &ui_field.from, &ui_field.to);
+            if (extend) ui_field.from = ui_field.to = ui_field.anchor_before;
+            ui_field.anchor = ui_field.from;
+            ui_field.caret = extend ? at : ui_field.to;
         }
     }
 }

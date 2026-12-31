@@ -1,0 +1,26 @@
+!# import "trama"
+// Lo que `kintsugictl check` tiene que decir (wrong.expected).
+var text = "";
+var n = 3;
+var size = {width: 20};
+function App() {
+    return <ui>
+        <rect width="fill" height="10"/>
+        <row colr="red"/>
+        <rowx/>
+        <row gap="wide" p-4/>
+        <row p-huge={n > 2}/>
+        <text><row/></text>
+        <rect>words</rect>
+        <column w-full><ui/></column>
+        <input bind={text} type="color" min="3"/>
+        <row nothing {...size}/>
+        <row {...size} align="middle"/>
+        <text focus:bg-primary>x</text>
+        {n > 2 && <text size={900}>x</text>}
+        <Card wrong="yes"><image src="" width="8" height="8"/></Card>
+        <row href="/a"><column><row href="/b"/></column></row>
+    </ui>;
+}
+function Card(props) { return <column cursor="hand">{props.children}</column>; }
+await trama.window(App);
